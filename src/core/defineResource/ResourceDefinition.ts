@@ -108,6 +108,7 @@ export class ResourceDefinition<TDoc = AnyRecord> {
   readonly idempotency?: ResourceIdempotencyConfig;
   readonly httpCache?: import("../../http-cache/policy/policy.types.js").ResourceHttpCacheConfig;
   readonly lookupFields?: readonly string[];
+  readonly facets?: import("../facets.js").ResourceFacetsConfig;
   readonly audit?: boolean | { operations?: ("create" | "update" | "delete")[] };
   readonly updateMethod?: "PUT" | "PATCH" | "both";
   readonly pipe?: import("../../pipeline/types.js").PipelineConfig;
@@ -307,6 +308,7 @@ export class ResourceDefinition<TDoc = AnyRecord> {
     this.idempotency = config.idempotency;
     this.httpCache = config.httpCache;
     this.lookupFields = config.lookupFields;
+    this.facets = config.facets;
     this.audit = config.audit;
     this.updateMethod = config.updateMethod;
     this.pipe = config.pipe;

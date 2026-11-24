@@ -1,7 +1,7 @@
 /**
- * `lookupFields` beside an ObjectId `_id`: `GET /:id` accepts a business number (no ObjectId
- * pattern on its params), a value matching no key is 404 — not a schema 400 — and the write
- * routes, which resolve by `_id` only, keep the pattern.
+ * `lookupFields` beside an ObjectId `_id`: `GET`, `PATCH` and `DELETE /:id` accept a business
+ * number (no ObjectId pattern on their params), and a value matching no key is 404, not a
+ * schema 400.
  */
 
 import { createMongooseAdapter } from "@classytic/mongokit/adapter";
@@ -66,13 +66,19 @@ describe("GET /:id with lookupFields", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it("write routes resolve by _id only and keep their ObjectId param check", async () => {
+  it("write routes resolve the same keys: a business number updates, an unknown one is 404", async () => {
     const res = await app.inject({
       method: "PATCH",
       url: "/rmas/RMA-2026-0040",
       payload: { status: "closed" },
     });
-    expect(res.statusCode).toBe(400);
-    expect(res.json().code).toBe("arc.validation_error");
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await RmaModel.findById(docId).lean())?.status).toBe("closed");
+    const missing = await app.inject({
+      method: "PATCH",
+      url: "/rmas/RMA-NOPE",
+      payload: { status: "closed" },
+    });
+    expect(missing.statusCode).toBe(404);
   });
 });

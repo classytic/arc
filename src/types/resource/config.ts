@@ -352,8 +352,9 @@ export interface ResourceConfig<TDoc = AnyRecord> {
    */
   idField?: (keyof TDoc & string) | (string & {});
   /**
-   * Further unique keys `GET /:id` and an action's `:id` accept, tried in order after `idField`
-   * — a business number beside `_id`. Same tenant and row-policy scope as the primary lookup.
+   * Further unique keys `GET`, `PATCH`, `DELETE /:id` and an action's `:id` accept, tried in
+   * order after `idField` — a business number beside `_id`. Same tenant and row-policy scope as
+   * the primary lookup; a `writes` verb receives the row's repository key.
    */
   lookupFields?: readonly ((keyof TDoc & string) | (string & {}))[];
   /** For grouping in registry */
@@ -498,6 +499,12 @@ export interface ResourceConfig<TDoc = AnyRecord> {
    * the resource's CRUD events purge them. Requires `httpCachePlugin` (`@classytic/arc/http-cache`).
    */
   httpCache?: import("../../http-cache/policy/policy.types.js").ResourceHttpCacheConfig;
+  /**
+   * `GET /<resource>/facets?fields=a,b&<list filters>` → `{ a: [{ value, count }], … }`: counts
+   * per value under the list's filter compilation, row policy and tenant scope, each field's
+   * own filter excluded. A closed field list; needs a repository with `facetCounts`.
+   */
+  facets?: import("../../core/facets.js").ResourceFacetsConfig;
   /**
    * QueryCache configuration for this resource. Enables
    * stale-while-revalidate and auto-invalidation. Requires

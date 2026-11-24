@@ -92,6 +92,8 @@ export interface CrudRouterOptions {
   idempotency?: import("./resource/index.js").ResourceIdempotencyConfig;
   /** HTTP caching for the built-in list/get routes. */
   httpCache?: import("../http-cache/policy/policy.types.js").ResourceHttpCacheConfig;
+  /** `GET /facets` under the list route's permission; see `ResourceConfig.facets`. */
+  facets?: import("../core/facets.js").ResourceFacetsConfig;
   /** PreHandler guards applied to every route (CRUD + custom + preset). */
   routeGuards?: RouteHandlerMethod[];
   /**

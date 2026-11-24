@@ -522,16 +522,17 @@ export function buildResourcePlugin<TDoc>(resource: ResourceDefinition<TDoc>): F
           resource.customSchemas as AnyRecord,
         );
 
-        // `GET /:id` resolves `lookupFields` keys too, so its id need not be an ObjectId.
-        const getParams = schemas?.get?.params as AnyRecord | undefined;
-        if (resource.lookupFields?.length && schemas?.get && getParams) {
-          schemas.get = {
-            ...(schemas.get as AnyRecord),
-            params: withoutObjectIdPattern(
-              getParams,
-              `${resource.idField ?? "_id"} or ${resource.lookupFields.join(" / ")}`,
-            ),
-          };
+        // `GET`, `PATCH` and `DELETE /:id` resolve `lookupFields` keys too, so the id need
+        // not be an ObjectId.
+        if (resource.lookupFields?.length && schemas) {
+          const keys = `${resource.idField ?? "_id"} or ${resource.lookupFields.join(" / ")}`;
+          for (const op of ["get", "update", "delete"] as const) {
+            const opSchema = schemas[op] as AnyRecord | undefined;
+            const params = opSchema?.params as AnyRecord | undefined;
+            if (opSchema && params) {
+              schemas[op] = { ...opSchema, params: withoutObjectIdPattern(params, keys) };
+            }
+          }
         }
 
         // The parser's listQuery schema replaces the default querystring schema,
@@ -563,6 +564,7 @@ export function buildResourcePlugin<TDoc>(resource: ResourceDefinition<TDoc>): F
           rateLimit: resource.rateLimit,
           idempotency: resource.idempotency,
           httpCache: resource.httpCache,
+          facets: resource.facets,
           updateMethod: resource.updateMethod,
           pipe: resource.pipe,
           fields: resource.fields,

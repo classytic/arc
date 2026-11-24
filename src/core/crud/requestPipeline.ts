@@ -253,15 +253,9 @@ export function detectOverriddenWriteSlots<TOp extends string>(
 // ============================================================================
 
 /**
- * Resolve the repository primary key for mutation calls.
- *
- * When the resource declares a custom `idField` (slug, jobId, UUID), the
- * default behavior is to translate the route id → the fetched doc's `_id`
- * because most Mongo repositories key mutation methods off `_id`.
- *
- * Exception: if the repo exposes a matching `idField` property (e.g.
- * MongoKit's `new Repository(Model, [], {}, { idField: 'id' })`), the
- * repo handles lookup itself — pass the route id through unchanged.
+ * The repository key of the fetched row, whichever key (`idField` or a `lookupFields` key)
+ * the route carried: the row's own `idField` value when the repo declares that same
+ * `idField`, else its `_id` (most Mongo repositories key mutation methods off `_id`).
  */
 export function resolveMutationRepoId(
   id: string,
@@ -269,11 +263,11 @@ export function resolveMutationRepoId(
   idField: string,
   repository: RepositoryLike,
 ): string {
-  if (idField === DEFAULT_ID_FIELD) return id;
   if (!existing) return id;
   const repoIdField = repository.idField;
-  if (repoIdField && repoIdField === idField) return id;
-  return String(existing[DEFAULT_ID_FIELD] ?? id);
+  const key = repoIdField && repoIdField === idField ? idField : DEFAULT_ID_FIELD;
+  const value = existing[key];
+  return value === undefined || value === null ? id : String(value);
 }
 
 /**

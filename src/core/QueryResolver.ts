@@ -136,6 +136,11 @@ export class QueryResolver {
     this.tenantField = config.tenantField !== undefined ? config.tenantField : DEFAULT_TENANT_FIELD;
   }
 
+  /** The fields the list parser accepts as URL filters; `undefined` when it declares none. */
+  get allowedFilterFields(): readonly string[] | undefined {
+    return this.queryParser.allowedFilterFields;
+  }
+
   /**
    * Swap the underlying parser. Mutates in place so the resolver instance
    * stays referentially stable (hosts capturing a `queryResolver` ref via

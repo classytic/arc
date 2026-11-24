@@ -66,6 +66,15 @@ import {
   runExistsVerb,
 } from "./crud/resourceVerbs.js";
 import type { ActionTargetCheck } from "./entityHelpers.js";
+import {
+  FACETS_FIELDS_PARAM,
+  FACETS_TRUNCATED_HEADER,
+  type FacetsResponse,
+  facetQuery,
+  hasFacetCounts,
+  type NormalizedFacets,
+  readFacetFields,
+} from "./facets.js";
 import { collectReadBlockedFields, pathTouchesBlocked } from "./fieldRulePredicates.js";
 import { resolveTenancy } from "./tenancy.js";
 
@@ -379,9 +388,10 @@ export class BaseCrudController<
   }
 
   /**
-   * Shared preflight for mutations: extract `:id`, fetch under access control +
-   * tenant scope, verify ownership, translate the route id to the repo primary
-   * key. One path so `update` and `delete` cannot drift.
+   * Shared preflight for mutations: extract `:id`, fetch it by every key `GET /:id` resolves
+   * (the primary key, then `lookupFields`) under access control + tenant scope, verify
+   * ownership, translate the route id to the repo primary key. One path so `update` and
+   * `delete` cannot drift. Pinned in `tests/core/lookup-fields-mutations.test.ts`.
    *
    * `extraFetchOptions` widens the fetch (e.g. restore's `{ includeDeleted: true }`).
    */
@@ -392,12 +402,7 @@ export class BaseCrudController<
     const id = this.requireIdParam(req);
     const baseOptions = this.tenantRepoOptions(req);
     const fetchOptions = extraFetchOptions ? { ...baseOptions, ...extraFetchOptions } : baseOptions;
-    const { doc, reason } = await this.accessControl.fetchDetailed<TDoc>(
-      id,
-      req,
-      this.repository,
-      fetchOptions,
-    );
+    const { doc, reason } = await this.fetchByAnyKey(id, req, fetchOptions as QueryOptions);
     if (!doc) this.throwNotFound(reason);
     if (!this.accessControl.checkOwnership(doc as AnyRecord, req)) {
       throw new ForbiddenError("You do not have permission to modify this resource");
@@ -915,6 +920,72 @@ export class BaseCrudController<
     // Collapse via the overridable `isExistsTruthy` so subclass rules apply.
     const result = await runExistsVerb(this.repository, () => this.resolveDispatchScope(req));
     return { data: { exists: this.isExistsTruthy(result) }, status: 200 };
+  }
+
+  /**
+   * Why the declared facets cannot be served, or `null`: the repository implements
+   * `facetCounts`, and every field is readable and one the list parser accepts as a filter.
+   */
+  facetsRefusal(spec: NormalizedFacets): string | null {
+    if (!hasFacetCounts(this.repository)) {
+      return "its repository does not implement facetCounts (repo-core StandardRepo.facetCounts)";
+    }
+    const filterable = this.queryResolver.allowedFilterFields;
+    for (const field of spec.fields) {
+      if (!this.isFieldExposedForRead(field)) return `"${field}" is hidden`;
+      if (filterable && filterable.length > 0 && !filterable.includes(field)) {
+        return `"${field}" is not in the list parser's allowedFilterFields`;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * `GET /facets`: counts per value of each requested field. Every facet's filter is the list's
+   * own (`QueryResolver.resolve`: parser, blocked keys, row policy, tenant) over the query
+   * without that field's filter; the search term applies to every facet.
+   */
+  async facets(
+    req: IRequestContext,
+    spec: NormalizedFacets,
+  ): Promise<IControllerResponse<FacetsResponse>> {
+    const query = (req.query ?? {}) as AnyRecord;
+    const fields = readFacetFields(query[FACETS_FIELDS_PARAM], spec);
+    const meta = this.meta(req);
+    const resolveWithout = (field?: string) =>
+      this.queryResolver.resolve({ ...req, query: facetQuery(query, field) }, meta);
+    const search = resolveWithout().search;
+    const facetSpecs = fields.map((field) => ({ field, filter: resolveWithout(field).filters }));
+    const repo = this.repository;
+    if (!hasFacetCounts(repo)) {
+      throw createDomainError(
+        ARC_ERROR_CODES.ADAPTER_CAPABILITY_REQUIRED,
+        "Facets need a repository that implements facetCounts.",
+        501,
+      );
+    }
+    const counted = await repo.facetCounts(
+      {
+        facets: facetSpecs,
+        ...(typeof search === "string" && search.length > 0 ? { search } : {}),
+        limit: spec.maxBuckets,
+        ...(spec.timeoutMs !== undefined ? { executionHints: { maxTimeMs: spec.timeoutMs } } : {}),
+      },
+      this.tenantRepoOptions(req),
+    );
+    const data: FacetsResponse = {};
+    const truncated: string[] = [];
+    for (const field of fields) {
+      data[field] = counted[field]?.buckets ?? [];
+      if (counted[field]?.truncated) truncated.push(field);
+    }
+    return {
+      data,
+      status: 200,
+      ...(truncated.length > 0
+        ? { headers: { [FACETS_TRUNCATED_HEADER]: truncated.join(",") } }
+        : {}),
+    };
   }
 
   /**

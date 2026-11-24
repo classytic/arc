@@ -25,6 +25,12 @@ import type {
 import { getDefaultCrudSchemas } from "../utils/responseSchemas.js";
 import { convertRouteSchema } from "../utils/schemaConverter.js";
 import { isReadableStream, pipeUIMessageStreamToReply } from "../utils/streaming.js";
+import {
+  FACETS_FIELDS_PARAM,
+  type FacetsResponse,
+  type NormalizedFacets,
+  normalizeFacets,
+} from "./facets.js";
 import { createCrudHandlers, createFastifyHandler } from "./fastifyAdapter.js";
 import {
   buildArcDecorator,
@@ -46,6 +52,24 @@ import {
   selectPluginMw,
   tryRegisterRoute,
 } from "./routerShared.js";
+
+/** What the facets route needs of a controller; `BaseController` implements both. */
+interface FacetsCapableController {
+  facets(
+    req: IRequestContext,
+    spec: NormalizedFacets,
+  ): Promise<IControllerResponse<FacetsResponse>>;
+  facetsRefusal(spec: NormalizedFacets): string | null;
+}
+
+function isFacetsCapable(controller: unknown): controller is FacetsCapableController {
+  return (
+    typeof controller === "object" &&
+    controller !== null &&
+    typeof Reflect.get(controller, "facets") === "function" &&
+    typeof Reflect.get(controller, "facetsRefusal") === "function"
+  );
+}
 
 // ============================================================================
 // Custom route registration
@@ -419,6 +443,7 @@ export function createCrudRouter<TDoc = unknown>(
     extensions,
     idempotency,
     httpCache,
+    facets: facetsConfig,
   } = options;
 
   // A fence on a route that is not mounted protects nothing — refuse it at boot.
@@ -581,6 +606,59 @@ export function createCrudRouter<TDoc = unknown>(
         );
       }
     }
+  }
+
+  // `GET /facets` answers what the list answers, so it carries the list's permission and chain.
+  if (facetsConfig) {
+    if (disableDefaultRoutes || disabledRoutes.includes("list")) {
+      throw new Error(
+        `[arc] Resource "${resourceName}" declares facets, but its list route is not mounted; ` +
+          "facets run under the list's permission — mount list or drop facets.",
+      );
+    }
+    const spec = normalizeFacets(resourceName, facetsConfig);
+    if (!isFacetsCapable(controller)) {
+      throw new Error(
+        `[arc] Resource "${resourceName}" declares facets, but its controller has no facets() — ` +
+          "use BaseController or implement facets(req, spec) and facetsRefusal(spec).",
+      );
+    }
+    const capable = controller;
+    const refusal = capable.facetsRefusal(spec);
+    if (refusal) {
+      throw new Error(`[arc] Resource "${resourceName}" facets cannot be served: ${refusal}.`);
+    }
+    const listPermission = permissions.list;
+    tryRegisterRoute(
+      fastify,
+      {
+        method: "GET",
+        url: "/facets",
+        schema: {
+          tags: [tag],
+          summary: `Facet counts for ${tag}`,
+          querystring: {
+            type: "object",
+            properties: { [FACETS_FIELDS_PARAM]: { type: "string" } },
+            required: [FACETS_FIELDS_PARAM],
+            additionalProperties: true,
+          },
+        } as FastifySchema,
+        ...routeHookOptions(
+          buildRouteHooks({
+            arcDecorator,
+            authMw: buildAuthMiddleware(fastify, listPermission),
+            permissionMw: buildCrudPermissionMw(listPermission, resourceName, "list"),
+            pluginMw: selectPluginMw("GET", pluginMw),
+            routeGuards,
+            customMws: mw.list,
+          }),
+        ),
+        handler: createFastifyHandler((ctx) => capable.facets(ctx, spec)),
+        ...buildRouteConfig(rateLimitConfig, extensions, undefined, undefined),
+      },
+      { resourceName, op: "facets" },
+    );
   }
 
   // Custom routes work independently of CRUD (`disableDefaultRoutes: true` + `routes`).
