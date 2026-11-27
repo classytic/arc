@@ -5,8 +5,8 @@
  *
  * Serves MCP protocol revision 2026-07-28 ONLY, through the SDK's
  * `createMcpHandler` with `legacy: 'reject'`: a fresh server per request, no
- * sessions. A 2025-era `initialize` is answered with the SDK's
- * unsupported-protocol-version error naming 2026-07-28.
+ * sessions. Any other revision's opening is answered with the SDK's
+ * unsupported-protocol-version error (-32022) naming 2026-07-28.
  *
  * Auth is NOT enforced — the plugin respects whatever auth mode you choose:
  * - `auth: false` — no auth, anonymous access (dev/testing/stdio)
@@ -23,11 +23,11 @@
  * ```
  */
 
-import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
-import { warnDeprecated } from "../../logger/deprecation.js";
 import {
   createMemoryResourceRateLimiter,
+  type ResourceRateLimiter,
   resolveResourceRateLimiter,
 } from "../../permissions/resourceRateLimit.js";
 import { declareRuntimeCapability } from "../../utils/runtimeCapabilities.js";
@@ -43,7 +43,7 @@ import {
 import { type AuthRef, createMcpServer, type McpServerInstance } from "./createMcpServer.js";
 import { resourceToTools } from "./resourceToTools.js";
 import { registerSchemaResources } from "./schemaResources.js";
-import type { CrudOperation, McpPluginOptions } from "./types.js";
+import type { CrudOperation, McpExecutionWiring, McpPluginOptions } from "./types.js";
 
 type NodeModule = typeof import("@modelcontextprotocol/node");
 
@@ -68,13 +68,7 @@ export interface McpRegistration {
 export interface McpDecorator {
   /** Map of prefix → registration info. Iterate for all endpoints. */
   registrations: Map<string, McpRegistration>;
-  /**
-   * Tool names of the FIRST registered prefix.
-   *
-   * @deprecated Use `get(prefix)?.toolNames` (or iterate `registrations`).
-   * Warns once per process; removed in the next minor.
-   */
-  readonly toolNames: string[];
+  /** Resource names of the FIRST registered prefix. */
   readonly resourceNames: string[];
   /** Look up a specific prefix */
   get(prefix: string): McpRegistration | undefined;
@@ -91,14 +85,6 @@ declare module "fastify" {
 // ============================================================================
 
 const mcpPluginImpl: FastifyPluginAsync<McpPluginOptions> = async (fastify, options) => {
-  // ── 0. The removed session mode fails the boot rather than being ignored ──
-  if ((options as { stateful?: unknown }).stateful === true) {
-    throw new Error(
-      `mcpPlugin: \`stateful: true\` was removed — MCP ${MCP_PROTOCOL_VERSION} has no sessions, ` +
-        "so every request is served statelessly. Delete `stateful`, `sessionTtlMs` and `maxSessions`.",
-    );
-  }
-
   // ── 1. Dynamic import guard ──
   // Emit separate diagnostics for SDK vs zod so install hints are actionable.
   let nodeSdk: NodeModule;
@@ -123,60 +109,14 @@ const mcpPluginImpl: FastifyPluginAsync<McpPluginOptions> = async (fastify, opti
   });
 
   // ── 3. Generate tool definitions ──
-  //
-  // Execution wiring — the app-level services HTTP requests get via Fastify
-  // decorators. Lazy getters so registration ORDER doesn't matter for
-  // execution (hooks/events/audit resolve at call time even when mcpPlugin
-  // registers before the events plugin). The ONE order-sensitive piece is
-  // `_idempotencyKey` schema advertising: input schemas bake at generation,
-  // so register `idempotencyPlugin` BEFORE `mcpPlugin` to surface the field
-  // (execution-side idempotency still works either way via the getter).
-  const fastifyAny = fastify as {
-    arc?: { hooks?: unknown };
-    events?: unknown;
-    audit?: unknown;
-    idempotency?: {
-      store?: unknown;
-      allowUnfencedCompletion?: boolean;
-      ttlMs?: number;
-      lockTimeoutMs?: number;
-    };
-  };
-  const rateLimiter = resolveResourceRateLimiter(fastify) ?? createMemoryResourceRateLimiter();
+  const wiring = createMcpExecutionWiring(fastify);
   if (enabledResources.some((resource) => resource.rateLimit)) {
     declareRuntimeCapability(fastify, {
       subsystem: "mcp.resource-rate-limit",
-      durability: rateLimiter.durability,
+      durability: wiring.rateLimiter.durability,
       detail: "REST and MCP resource budgets require a shared rate-limit backend across replicas.",
     });
   }
-  const wiring = {
-    rateLimiter,
-    get hooks() {
-      return fastifyAny.arc?.hooks;
-    },
-    get events() {
-      return fastifyAny.events;
-    },
-    get audit() {
-      return fastifyAny.audit;
-    },
-    get log() {
-      return fastify.log;
-    },
-    get allowUnfencedCompletion() {
-      return fastifyAny.idempotency?.allowUnfencedCompletion;
-    },
-    get idempotencyTtlMs() {
-      return fastifyAny.idempotency?.ttlMs;
-    },
-    get idempotencyLockTimeoutMs() {
-      return fastifyAny.idempotency?.lockTimeoutMs;
-    },
-    get idempotencyStore() {
-      return fastifyAny.idempotency?.store;
-    },
-  };
 
   const overrides = options.overrides ?? {};
   const allTools = enabledResources.flatMap((r) => {
@@ -321,10 +261,11 @@ const mcpPluginImpl: FastifyPluginAsync<McpPluginOptions> = async (fastify, opti
   fastify.get(`${prefix}/health`, async (request, reply) => {
     const liveness = { status: "ok", protocolVersion: MCP_PROTOCOL_VERSION };
     if (options.auth) {
+      // A resolver that cannot answer leaves liveness up and the enumeration withheld.
       const authResult = await resolveMcpAuth(
         request.headers as Record<string, string | undefined>,
         options.auth,
-      );
+      ).catch(() => null);
       if (!authResult) return reply.send(liveness);
     }
     reply.send({
@@ -367,13 +308,6 @@ const mcpPluginImpl: FastifyPluginAsync<McpPluginOptions> = async (fastify, opti
       get(p: string) {
         return registrations.get(p);
       },
-      get toolNames() {
-        warnDeprecated(
-          "`fastify.mcp.toolNames`",
-          "Use `fastify.mcp.get(prefix)?.toolNames` (or iterate `fastify.mcp.registrations`).",
-        );
-        return first()?.toolNames ?? [];
-      },
       get resourceNames() {
         return first()?.resourceNames ?? [];
       },
@@ -405,7 +339,7 @@ async function registerRoutes(
 ): Promise<void> {
   const { createMcpHandler } = await import("@modelcontextprotocol/server");
   const onerror = (err: Error) => fastify.log.error({ err }, "mcpPlugin: MCP request failed");
-  // `legacy: 'reject'` — a 2025-era request gets the SDK's
+  // `legacy: 'reject'` — any other revision gets the SDK's
   // unsupported-protocol-version error naming 2026-07-28, never a fallback.
   // The factory runs once per request; arc's identity reaches it through the
   // SDK's `authInfo` pass-through rather than a shared mutable ref.
@@ -428,7 +362,7 @@ async function registerRoutes(
     await serve(raw, reply.raw, request.body);
   });
 
-  // GET / DELETE were 2025-era session operations; 2026-07-28 is POST only.
+  // 2026-07-28 is POST only.
   const methodNotAllowed = async (_request: FastifyRequest, reply: FastifyReply) =>
     reply
       .code(405)
@@ -458,6 +392,64 @@ function sendUnauthorized(
   return reply
     .code(401)
     .send({ jsonrpc: "2.0", error: { code: -32000, message: "Unauthorized" }, id: null });
+}
+
+// ============================================================================
+// Execution wiring
+// ============================================================================
+
+/** The app-level services a generated tool runs with; `mcpPlugin` passes this same object. */
+export interface McpAppExecutionWiring extends McpExecutionWiring {
+  readonly rateLimiter: ResourceRateLimiter;
+}
+
+/**
+ * The execution wiring HTTP routes get from Fastify decorators — hooks, events,
+ * audit, idempotency store and the SHARED resource rate limiter — for a host that
+ * builds tools itself (`resourceToTools(r, { wiring: createMcpExecutionWiring(app) })`).
+ * Getters resolve at call time, so plugin order only matters for `_idempotencyKey`
+ * advertising, which bakes at generation: register `idempotencyPlugin` first.
+ */
+export function createMcpExecutionWiring(fastify: FastifyInstance): McpAppExecutionWiring {
+  const app = fastify as {
+    arc?: { hooks?: unknown };
+    events?: unknown;
+    audit?: unknown;
+    idempotency?: {
+      store?: unknown;
+      allowUnfencedCompletion?: boolean;
+      ttlMs?: number;
+      lockTimeoutMs?: number;
+    };
+  };
+  const rateLimiter = resolveResourceRateLimiter(fastify) ?? createMemoryResourceRateLimiter();
+  return {
+    rateLimiter,
+    get hooks() {
+      return app.arc?.hooks;
+    },
+    get events() {
+      return app.events;
+    },
+    get audit() {
+      return app.audit;
+    },
+    get log() {
+      return fastify.log;
+    },
+    get allowUnfencedCompletion() {
+      return app.idempotency?.allowUnfencedCompletion;
+    },
+    get idempotencyTtlMs() {
+      return app.idempotency?.ttlMs;
+    },
+    get idempotencyLockTimeoutMs() {
+      return app.idempotency?.lockTimeoutMs;
+    },
+    get idempotencyStore() {
+      return app.idempotency?.store;
+    },
+  };
 }
 
 // ============================================================================

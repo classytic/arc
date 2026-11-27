@@ -1,8 +1,6 @@
 /**
  * MCP Plugin — hardening regressions
  *
- *  - The removed session mode (`stateful: true`) fails the boot instead of
- *    being silently ignored.
  *  - The fastify decorator is a per-prefix Map, so registering mcpPlugin at
  *    several prefixes exposes every prefix's tool list, not just the first.
  *  - DNS-rebinding protection (Host / Origin) on the MCP routes.
@@ -22,21 +20,6 @@ async function loadMcpPlugin() {
   const mod = await import("../../../src/integrations/mcp/mcpPlugin.js");
   return mod.mcpPlugin;
 }
-
-// ============================================================================
-// Removed session options
-// ============================================================================
-
-describe("MCP hardening — removed session mode", () => {
-  it("`stateful: true` fails the boot instead of silently serving statelessly", async () => {
-    const mcpPlugin = await loadMcpPlugin();
-    const app = Fastify({ logger: false });
-    await expect(
-      app.register(mcpPlugin, { resources: [], auth: false, ...{ stateful: true } }),
-    ).rejects.toThrow("mcpPlugin: `stateful: true` was removed — MCP 2026-07-28 has no sessions");
-    await app.close().catch(() => {});
-  });
-});
 
 // ============================================================================
 // #7 — Per-prefix decorator map
@@ -93,28 +76,15 @@ describe("MCP hardening — per-prefix decorator registrations", () => {
     expect(catalog).not.toBe(orders);
   });
 
-  it("top-level getters (toolNames, resourceNames) read the first registration", async () => {
-    // Back-compat for apps that only register one mcpPlugin and read
-    // `app.mcp.toolNames` directly.
+  it("the top-level resourceNames getter reads the first registration", async () => {
     const mcpPlugin = await loadMcpPlugin();
 
     app = Fastify({ logger: false });
     await app.register(mcpPlugin, { resources: [], auth: false });
     await app.ready();
 
-    // `toolNames` is deprecated (one-minor window): warns once, naming `get(prefix)`.
-    const { resetDeprecationWarnings } = await import("../../../src/logger/deprecation.js");
-    resetDeprecationWarnings();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect(Array.isArray(app.mcp?.toolNames)).toBe(true);
-    expect(Array.isArray(app.mcp?.toolNames)).toBe(true);
-    expect(Array.isArray(app.mcp?.resourceNames)).toBe(true);
-    const deprecations = warn.mock.calls
-      .map((c) => c.join(" "))
-      .filter((l) => l.includes("`fastify.mcp.toolNames` is deprecated"));
-    warn.mockRestore();
-    expect(deprecations).toHaveLength(1);
-    expect(deprecations[0]).toContain("fastify.mcp.get(prefix)?.toolNames");
+    expect(app.mcp?.resourceNames).toEqual([]);
+    expect(app.mcp?.get("/mcp")?.toolNames).toEqual([]);
   });
 
   it("duplicate prefix registration is rejected (either by mcpPlugin guard or fastify's route-conflict detection)", async () => {

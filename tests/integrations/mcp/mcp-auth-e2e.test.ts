@@ -354,13 +354,12 @@ describe("Auth rejection scenarios", () => {
     expect(result).toBeNull();
   });
 
-  it("auth resolver exception returns null (doesn't crash)", async () => {
+  it("an auth resolver that throws fails the call instead of reading as 401", async () => {
     const { resolveMcpAuth } = await import("../../../src/integrations/mcp/authBridge.js");
     const badResolver = async () => {
       throw new Error("Auth service down");
     };
-    const result = await resolveMcpAuth({}, badResolver);
-    expect(result).toBeNull();
+    await expect(resolveMcpAuth({}, badResolver)).rejects.toThrow("Auth service down");
   });
 
   it("gateway header auth extracts identity from custom headers", async () => {

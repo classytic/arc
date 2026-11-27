@@ -349,6 +349,15 @@ export interface ArcModule<
    * acquisition. `onClose` runs FIRST, ahead of deferred disposers.
    */
   onClose?: (fastify: FastifyInstance) => void | Promise<void>;
+
+  /**
+   * Drop in-memory state derived from stored data — caches, memoised versions, sequence
+   * counters — after the data under it was emptied. Run by `resetAppData(app)` (and
+   * `ModuleTestApp.reset()`) from `@classytic/arc/testing`, in composition order, when one
+   * booted app serves many test files. The module that owns a cache clears it here; the cache
+   * never imports the testkit. A throwing hook fails the reset, naming its module.
+   */
+  onDataReset?: (fastify: FastifyInstance) => void | Promise<void>;
 }
 
 /**

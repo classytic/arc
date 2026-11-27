@@ -28,7 +28,7 @@ await client.close();
 | `auth` | `McpAuthResult` for the session; `null` runs anonymous; omitted is `{ userId: 'test-user' }` |
 | `serverName` | default `test-mcp` |
 
-`callTool` returns `{ content: [{ type, text }], isError? }`; parse `content[0].text` as JSON.
+`callTool` returns `{ content: [{ type, text }], structuredContent?, isError? }`; assert on `structuredContent` (the same JSON as the text; an error's is the `ErrorContract`).
 
 ## connectMcpTestClient
 
@@ -38,7 +38,7 @@ For a server you built with `createMcpServer`:
 import { connectMcpTestClient } from '@classytic/arc/mcp/testing';
 
 const server = await createMcpServer({ name: 't', tools: [notifyTool] });
-const { client, close } = await connectMcpTestClient(server); // one connection per server
+const { client, close } = await connectMcpTestClient(server); // or a per-request factory: () => createMcpServer(...)
 const result = await client.callTool({ name: 'send_notification', arguments: { /* ... */ } });
 await close();
 ```

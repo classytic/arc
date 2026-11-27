@@ -297,7 +297,7 @@ Generate with CLI: `arc generate resource order --mcp`
 Arc's MCP endpoint serves protocol revision **2026-07-28** and nothing older. It runs on the MCP SDK's `createMcpHandler` with `legacy: 'reject'`: every `POST /mcp` gets a fresh server, there are no sessions, and it scales horizontally and on serverless without sticky routing.
 
 - A client must negotiate 2026-07-28 (the SDK `Client` with `versionNegotiation: { mode: 'auto' }` or `{ pin: '2026-07-28' }`).
-- A 2025-era client's `initialize` is answered `400` with JSON-RPC error `-32022`, whose `data.supported` is `["2026-07-28"]`.
+- Any other revision's opening is answered `400` with JSON-RPC error `-32022`, whose `data.supported` is `["2026-07-28"]`. A client must pin it: `versionNegotiation: { mode: { pin: '2026-07-28' } }` (the SDK client's default is the older handshake).
 - `GET` and `DELETE` answer `405` with `Allow: POST`.
 - Tool handlers see the caller's identity as `ctx.session` and, through the SDK's pass-through, as `ctx.extra.http.authInfo`.
 - `ctx.log(level, message)` writes to the app logger (`fastify.log`), tagged with the tool name. Nothing is sent to the client: 2026-07-28 deprecates protocol logging.
@@ -306,7 +306,6 @@ Arc's MCP endpoint serves protocol revision **2026-07-28** and nothing older. It
 await app.register(mcpPlugin, { resources, auth: false });
 ```
 
-`stateful: true` was removed with 2025-era support; passing it fails the boot. Delete `stateful`, `sessionTtlMs` and `maxSessions`.
 
 ## Health Endpoint
 
@@ -343,7 +342,7 @@ expect(result.isError).toBeFalsy();
 await client.close();
 ```
 
-The client speaks 2026-07-28 and connects in memory: no port, no socket. The server side runs through the SDK's version-aware entry with 2025 serving off, so the test negotiates exactly as a production client does. To connect a server you built with `createMcpServer`, use `connectMcpTestClient(server)`, which returns `{ client, close }`. For the HTTP leg itself (status codes, headers, auth challenges), register `mcpPlugin` and use `app.inject()`.
+The client speaks 2026-07-28 to the SDK's `createMcpHandler` (the entry `mcpPlugin` deploys) through its in-process `fetch`: no port, no socket. To connect a server you built with `createMcpServer`, use `connectMcpTestClient(server)` or, for a fresh server per request as in production, `connectMcpTestClient(() => createMcpServer(...))`; it returns `{ client, close }`. For the HTTP leg itself (status codes, headers, auth challenges), register `mcpPlugin` and use `app.inject()`.
 
 ### E2E with Claude CLI
 

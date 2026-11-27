@@ -30,7 +30,7 @@
  * | `resources`, `eventHandlers`, `scheduledJobs`, `workflows`, `healthChecks`, `errorMappers` | CONCATENATED, module's first |
  * | `dependsOn`, `owns`, `requires` | UNION, order-preserving (a port required on either side stays required) |
  * | `kind` | set when the module has none; a DIFFERENT declared kind throws |
- * | `plugins`, `afterResources`, `onClose` | BOTH run, module's first; disposers composed |
+ * | `plugins`, `afterResources`, `onClose`, `onDataReset` | BOTH run, module's first; disposers composed |
  * | `bootstrap` | cannot be merged — pass a WRAPPER `(inner) => …` |
  * | `name` | not extendable; identity is the module's |
  *
@@ -78,6 +78,7 @@ export interface ModuleExtension<TExports = unknown> {
   plugins?: ArcModule<TExports>["plugins"];
   afterResources?: ArcModule<TExports>["afterResources"];
   onClose?: ArcModule<TExports>["onClose"];
+  onDataReset?: ArcModule<TExports>["onDataReset"];
   /** Host-emitted facts added to the module's owned events — concatenated. */
   publishes?: ArcModule<TExports>["publishes"];
   /** Extra owner prefixes for those facts — unioned with the module's. */
@@ -177,6 +178,19 @@ function mergeOwns(
  * Run both lifecycle hooks, module's first, composing whatever disposers they
  * return. Teardown runs in REVERSE, matching arc's own module teardown order.
  */
+/** Both data-reset hooks run, the module's own first: the host's extension may read what it cleared. */
+function mergeDataReset(
+  own: ArcModule["onDataReset"],
+  extra: ArcModule["onDataReset"],
+): ArcModule["onDataReset"] | undefined {
+  if (own === undefined) return extra;
+  if (extra === undefined) return own;
+  return async (fastify: FastifyInstance) => {
+    await own(fastify);
+    await extra(fastify);
+  };
+}
+
 function mergeHook(
   own: ArcModule["plugins"] | undefined,
   extra: ArcModule["plugins"] | undefined,
@@ -280,6 +294,7 @@ export function extendModule<TExports = unknown>(
   set("plugins", mergeHook(mod.plugins, extension.plugins));
   set("afterResources", mergeHook(mod.afterResources, extension.afterResources));
   set("onClose", mergeOnClose(mod.onClose, extension.onClose));
+  set("onDataReset", mergeDataReset(mod.onDataReset, extension.onDataReset));
   set("publishes", mergeArray(mod.publishes, extension.publishes));
   if (extension.eventNamespace !== undefined) {
     // The module's implicit namespace is its name — keep it when a host adds more.

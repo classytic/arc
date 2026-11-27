@@ -32,6 +32,7 @@ import { createApp } from "../factory/createApp.js";
 import type { ArcModuleInput, ArcPorts } from "../factory/module/index.js";
 import { getModuleExports } from "../factory/module/index.js";
 import type { CreateAppOptions } from "../factory/types/index.js";
+import { resetAppData } from "./dataReset.js";
 import {
   launchMongoMemory,
   stopOnProcessExit,
@@ -51,6 +52,11 @@ export interface TestDatabase<TConn = unknown> {
   uri: string;
   /** Driver connection handle passed to the modules factory. */
   connection: TConn;
+  /**
+   * Empty the database and keep its schema (indexes, collection options), so one booted app can
+   * serve the next test file. Optional: `ModuleTestApp.reset()` refuses when the factory has none.
+   */
+  reset?(): Promise<void>;
   /** Stop/disconnect everything this factory started. MUST be idempotent-safe to call once. */
   teardown(): Promise<void>;
 }
@@ -124,6 +130,11 @@ export interface ModuleTestApp<TConn = unknown> {
    * list when the name is unknown — same contract hosts get).
    */
   exports<TExports = unknown>(name: string): TExports;
+  /**
+   * Start the next test file on the same app: the database factory's `reset()` empties the data
+   * (indexes kept), then every module's `onDataReset` drops in-memory state derived from it.
+   */
+  reset(): Promise<void>;
   /** Close app → disconnect mongoose → stop the in-memory server. Idempotent. */
   close(): Promise<void>;
 }
@@ -176,6 +187,7 @@ export async function mongoMemoryDatabase(opts: {
   return {
     uri,
     connection: mongoose.connection,
+    reset: () => emptyMongoDatabase(mongoose.connection),
     teardown: async () => {
       if (mongoose.connection.readyState !== 0) {
         await mongoose.disconnect().catch(() => undefined);
@@ -184,6 +196,30 @@ export async function mongoMemoryDatabase(opts: {
       await launched.stop().catch(() => undefined);
     },
   };
+}
+
+/**
+ * Empty every collection of a mongoose connection's database, keeping indexes: `deleteMany`, never
+ * `drop` — a dropped collection loses the unique indexes that fence duplicates, and the app built
+ * them once at boot. `system.*` belongs to the server.
+ */
+async function emptyMongoDatabase(connection: {
+  db?: {
+    listCollections(
+      filter: object,
+      opts: { nameOnly: boolean },
+    ): { toArray(): Promise<{ name: string; type?: string }[]> };
+    collection(name: string): { deleteMany(filter: object): Promise<unknown> };
+  };
+}): Promise<void> {
+  const db = connection.db;
+  if (!db) throw new Error("[arc-testing] reset: the connection is not open");
+  const collections = await db.listCollections({}, { nameOnly: true }).toArray();
+  await Promise.all(
+    collections
+      .filter((c) => !c.name.startsWith("system.") && c.type !== "view")
+      .map((c) => db.collection(c.name).deleteMany({})),
+  );
 }
 
 export async function bootModuleApp<TConn = unknown>(
@@ -239,6 +275,16 @@ export async function bootModuleApp<TConn = unknown>(
     uri: db.uri,
     connection: db.connection,
     exports: <TExports = unknown>(name: string) => getModuleExports<TExports>(app, name),
+    reset: async () => {
+      if (!db.reset) {
+        throw new Error(
+          "[arc-testing] reset(): this database factory cannot reset — give its TestDatabase a reset() " +
+            "that empties the data and keeps the schema, or boot a fresh app per file",
+        );
+      }
+      await db.reset();
+      await resetAppData(app);
+    },
     close: async () => {
       if (closed) return;
       closed = true;

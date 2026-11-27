@@ -347,7 +347,7 @@ describe("resourceToTools", () => {
               method: "GET",
               path: "/stats",
               rawHandler: () => {},
-              permissions: () => ({ allowed: true }),
+              permissions: () => true,
               operation: "stats",
               summary: "Get product stats",
               mcpHandler,
@@ -365,7 +365,34 @@ describe("resourceToTools", () => {
         { session: null, log: vi.fn().mockResolvedValue(undefined), extra: {} },
       );
       expect(result.isError).toBeFalsy();
-      expect(mcpHandler).toHaveBeenCalledWith({ filter: "active" });
+      expect(mcpHandler).toHaveBeenCalledWith(
+        { filter: "active" },
+        expect.objectContaining({ session: null }),
+      );
+    });
+
+    it("runs the route's permission gate before mcpHandler", async () => {
+      const mcpHandler = vi.fn().mockResolvedValue({ content: [{ type: "text", text: "{}" }] });
+      const tools = resourceToTools(
+        mockResource({
+          routes: [
+            {
+              method: "GET",
+              path: "/stats",
+              rawHandler: () => {},
+              permissions: () => ({ effect: "deny", reason: "admins only" }),
+              operation: "stats",
+              mcpHandler,
+            } as any,
+          ],
+        }),
+      );
+      const result = await tools
+        .find((t) => t.name === "stats_product")
+        ?.handler({}, { session: { userId: "u1" }, log: vi.fn(), extra: {} } as any);
+      expect(result?.isError).toBe(true);
+      expect(result?.structuredContent).toMatchObject({ code: "arc.forbidden", status: 403 });
+      expect(mcpHandler).not.toHaveBeenCalled();
     });
 
     it("ignores rawHandler routes without mcpHandler", () => {

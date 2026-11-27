@@ -3,12 +3,10 @@
  *
  * Helpers for testing MCP tool integration without raw JSON-RPC parsing.
  *
- * The client speaks MCP 2026-07-28, the only revision `mcpPlugin` serves, over
- * the SDK's in-memory linked pair: no port, no socket. The server side is the
- * SDK's version-aware `serveStdio` entry with `legacy: 'reject'`, so the
- * harness negotiates exactly as a production endpoint does. For tests about
- * the HTTP leg (headers, 401s, 405s), register `mcpPlugin` and use
- * `app.inject()` or a listening app.
+ * The client speaks MCP 2026-07-28 to the SDK's `createMcpHandler` — the entry
+ * `mcpPlugin` deploys, with `legacy: 'reject'` — through the handler's in-process
+ * `fetch`: no port, no socket. For tests about the plugin's own HTTP leg
+ * (auth, 401s, 405s, Host checks), register `mcpPlugin` and use `app.inject()`.
  *
  * @example
  * ```typescript
@@ -39,42 +37,47 @@ import type { McpAuthResult, McpPluginOptions, ToolDefinition } from "./types.js
 export interface ConnectedMcpTestClient {
   /** The connected SDK client — full `listTools` / `callTool` / `listPrompts` surface. */
   client: Client;
-  /** Closes the client and the server's connection. Always await it. */
+  /** Closes the client, then the handler. Always await it. */
   close: () => Promise<void>;
 }
 
+/** A server, or the per-request factory `createMcpHandler` calls. */
+export type McpTestServerSource =
+  | McpServerInstance
+  | (() => McpServerInstance | Promise<McpServerInstance>);
+
 /**
- * Connect a 2026-07-28 client to an already-built `McpServer`.
+ * Connect a 2026-07-28 client to a server through `createMcpHandler`, in process.
  *
- * Split out from {@link createTestMcpClient} because arc's own MCP suites build
- * a server directly and only need the connection. The server serves this one
- * connection; build a fresh one per test.
+ * Pass a factory to get the production model (a fresh server per request); a
+ * built server is served to every request of this one client.
  */
 export async function connectMcpTestClient(
-  server: McpServerInstance,
+  source: McpTestServerSource,
 ): Promise<ConnectedMcpTestClient> {
-  const { Client, InMemoryTransport } = await import("@modelcontextprotocol/client");
-  const { serveStdio } = await import("@modelcontextprotocol/server/stdio");
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const { Client, StreamableHTTPClientTransport } = await import("@modelcontextprotocol/client");
+  const { createMcpHandler } = await import("@modelcontextprotocol/server");
 
-  // `serveStdio` takes any Transport; with `legacy: 'reject'` it pins the
-  // connection to the modern era, calling the factory once.
-  const handle = serveStdio(() => server, { transport: serverTransport, legacy: "reject" });
+  const factory = typeof source === "function" ? source : () => source;
+  const handler = createMcpHandler(factory, { legacy: "reject" });
+  const transport = new StreamableHTTPClientTransport(new URL("http://arc-mcp.test/mcp"), {
+    fetch: (url, init) => handler.fetch(new Request(url, init)),
+  });
   const client = new Client(
     { name: "test-client", version: "1.0" },
     { versionNegotiation: { mode: { pin: MCP_PROTOCOL_VERSION } } },
   );
   try {
-    await client.connect(clientTransport);
+    await client.connect(transport);
   } catch (err) {
-    await handle.close();
+    await handler.close();
     throw err;
   }
   return {
     client,
     async close() {
       await client.close();
-      await handle.close();
+      await handler.close();
     },
   };
 }
@@ -109,7 +112,11 @@ export interface TestMcpClient {
   callTool(
     name: string,
     args?: Record<string, unknown>,
-  ): Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }>;
+  ): Promise<{
+    content: Array<{ type: string; text: string }>;
+    structuredContent?: unknown;
+    isError?: boolean;
+  }>;
   /** Disconnect and clean up */
   close(): Promise<void>;
 }
@@ -172,20 +179,20 @@ export async function createTestMcpClient(
   });
   if (pluginOpts.extraTools) tools.push(...pluginOpts.extraTools);
 
-  // Create server
+  // A fresh server per request, as `mcpPlugin` serves.
   const authRef = { current: auth };
-  const server = await createMcpServer(
-    {
-      name: serverName,
-      version: "1.0.0",
-      instructions: pluginOpts.instructions,
-      tools,
-      prompts: pluginOpts.extraPrompts,
-    },
-    authRef,
+  const { client, close } = await connectMcpTestClient(() =>
+    createMcpServer(
+      {
+        name: serverName,
+        version: "1.0.0",
+        instructions: pluginOpts.instructions,
+        tools,
+        prompts: pluginOpts.extraPrompts,
+      },
+      authRef,
+    ),
   );
-
-  const { client, close } = await connectMcpTestClient(server);
 
   return {
     async listTools() {
@@ -198,7 +205,11 @@ export async function createTestMcpClient(
 
     async callTool(name: string, args?: Record<string, unknown>) {
       const result = await client.callTool({ name, arguments: args ?? {} });
-      return result as { content: Array<{ type: string; text: string }>; isError?: boolean };
+      return result as {
+        content: Array<{ type: string; text: string }>;
+        structuredContent?: unknown;
+        isError?: boolean;
+      };
     },
 
     close,

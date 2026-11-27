@@ -57,18 +57,17 @@ export async function resolveMcpAuth(
 
   let result: McpAuthResult | null = null;
 
-  // Custom resolver function
+  // Custom resolver: `null` is "no identity" (401); a throw is a failure to
+  // answer (500) and propagates uncached, never read as a refusal.
   if (typeof auth === "function") {
-    try {
-      result = await auth(headers);
-    } catch {
-      result = null;
-    }
+    result = await auth(headers);
   }
   // Better Auth mode
   else if (isBetterAuth(auth)) {
     try {
-      const session = await auth.api.getMcpSession({ headers });
+      // Bearer only: a cookie never authenticates an MCP call.
+      const { cookie: _cookie, ...bearerHeaders } = headers;
+      const session = await auth.api.getMcpSession({ headers: bearerHeaders });
       if (!session?.userId) {
         result = null;
       } else {

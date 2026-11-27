@@ -87,6 +87,7 @@ export {
   getEntityIdField,
   getEntityQuery,
 } from "./entityHelpers.js";
+export type { FacetsResponse, NormalizedFacets, ResourceFacetsConfig } from "./facets.js";
 // Fastify ↔ arc-controller seam (also consumed by MCP integration)
 export {
   createFastifyHandler,

@@ -1,6 +1,6 @@
 # MCP: plugin setup and generated tools
 
-Peer deps: `@modelcontextprotocol/server` (>=2), `zod`. Tests also use `@modelcontextprotocol/client`.
+Peer deps: `@modelcontextprotocol/server` ^2.4 and `@modelcontextprotocol/node` ^2.1.2, `zod`. Tests also use `@modelcontextprotocol/client`.
 
 ```typescript
 import { mcpPlugin } from '@classytic/arc/mcp';
@@ -102,7 +102,8 @@ The endpoint speaks MCP **2026-07-28 only** (SDK `createMcpHandler` with 2025 se
 
 - `POST /mcp` serves 2026-07-28. A 2025-era `initialize` gets `400`, JSON-RPC `-32022`, `data.supported: ["2026-07-28"]`.
 - `GET`/`DELETE /mcp` return 405 with `Allow: POST`.
-- `stateful: true` is removed and throws at boot; delete `stateful`, `sessionTtlMs`, `maxSessions`.
+- Clients must speak 2026-07-28: `new Client(info, { versionNegotiation: { mode: { pin: '2026-07-28' } } })` (or `mode: 'auto'`). The SDK client's default is the 2025 handshake, which is refused.
+- Every generated result carries `structuredContent` (errors: the `ErrorContract`). A custom route's `config.idempotency.required` demands `_idempotencyKey` on MCP too.
 - `ctx.log` writes to `fastify.log` tagged `{ mcpTool }`, never to the client.
 - `GET /mcp/health` returns `{ status, protocolVersion }`; with valid auth (or `auth: false`) it also returns `tools`, `resources`, `toolNames`.
 - Resources `arc://schemas` and `arc://schemas/{name}` expose resource schemas to agents.

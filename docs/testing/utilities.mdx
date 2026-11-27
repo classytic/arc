@@ -202,6 +202,24 @@ await db.teardown(); // disconnects and stops the server
 
 Pass `replset: true` for a single-node replica set (transactions). A test that also needs an app gets the same database from `createTestApp({ db: 'in-memory' })`; see [Test App](./test-app).
 
+### Reset: one app for many test files
+
+`db.reset()` empties every collection and keeps its indexes. `bootModuleApp(...).reset()` runs it, then every module's `onDataReset` arm in composition order, so a module drops in-memory state derived from the data (a config cache, a memoised version, a sequence counter):
+
+```typescript
+defineModule({
+  name: 'settings',
+  bootstrap: () => ({ cache }),
+  onDataReset: () => cache.clear(), // the module owns the cache; it never imports the testkit
+});
+
+const t = await bootModuleApp([settingsModule]);
+// ... one test file ...
+await t.reset(); // data emptied, indexes kept, every onDataReset run
+```
+
+A host that leases its own database (a pool, a template clone) empties it through that lease and calls `resetAppData(app)` for the hooks. A database factory without `reset()` makes `t.reset()` throw; a throwing hook fails the reset and names its module.
+
 ## Async Helpers
 
 ```typescript

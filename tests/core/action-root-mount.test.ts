@@ -28,6 +28,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineResource } from "../../src/core/defineResource.js";
 import { resourceToTools } from "../../src/integrations/mcp/resourceToTools.js";
+import { toolInputShape } from "../../src/integrations/mcp/route-input-schema.js";
 import { allowPublic } from "../../src/permissions/index.js";
 import { errorHandlerPlugin } from "../../src/plugins/errorHandler.js";
 import { ResourceRegistry } from "../../src/registry/ResourceRegistry.js";
@@ -259,12 +260,13 @@ describe("resource-root actions — MCP tool surface", () => {
     expect(record).toBeDefined();
     expect(propose).toBeDefined();
     // Id-bound action: `id` is in the input shape.
-    expect(record?.inputSchema).toHaveProperty("id");
-    expect(record?.inputSchema).toHaveProperty("amount");
+    // A strict action schema registers whole (`z.strictObject`); read its shape.
+    expect(toolInputShape(record?.inputSchema)).toHaveProperty("id");
+    expect(toolInputShape(record?.inputSchema)).toHaveProperty("amount");
     // Id-less action: `id` is NOT advertised — agents pass only the
     // schema-declared fields.
-    expect(propose?.inputSchema).not.toHaveProperty("id");
-    expect(propose?.inputSchema).toHaveProperty("brief");
+    expect(toolInputShape(propose?.inputSchema)).not.toHaveProperty("id");
+    expect(toolInputShape(propose?.inputSchema)).toHaveProperty("brief");
   });
 });
 

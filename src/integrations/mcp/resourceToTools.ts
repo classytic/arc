@@ -26,6 +26,7 @@ import {
   resolveActionTargetFence,
 } from "../../core/defineResource/plugin.js";
 import type { ResourceDefinition } from "../../core/defineResource.js";
+import { actionSchemaIR, shouldRejectAdditionalProperties } from "../../core/schemaIR.js";
 import {
   routeTenantMiddlewares,
   withoutTenantInjection,
@@ -57,7 +58,9 @@ import { buildRouteInputSchema } from "./route-input-schema.js";
 import {
   createCustomRouteHandler,
   createMcpHandlerPassthrough,
+  routeIdempotency,
   slugifyRoute,
+  withIdempotencyKeyField,
 } from "./route-tools.js";
 import { createMcpController } from "./tool-helpers.js";
 import type {
@@ -67,6 +70,7 @@ import type {
   McpExecutionWiring,
   McpResourceConfig,
   ToolAnnotations,
+  ToolContext,
   ToolDefinition,
 } from "./types.js";
 
@@ -251,7 +255,7 @@ export function resourceToTools(
     if (route.mcp === false) continue;
 
     const mcpHandler = route.mcpHandler as
-      | ((input: Record<string, unknown>) => Promise<CallToolResult>)
+      | ((input: Record<string, unknown>, ctx: ToolContext) => Promise<CallToolResult>)
       | undefined;
 
     // A `rawHandler` route owns its own response, so there is no arc pipeline
@@ -312,10 +316,25 @@ export function resourceToTools(
       ? { ...mcpConfig.annotations }
       : routeAnnotations(route.method);
 
-    // The route's own schema is the tool's input contract — see route-input-schema.ts.
-    const inputShape = buildRouteInputSchema(route, hasId);
-
     const toolName = prefix ? `${prefix}_${opName}_${resource.name}` : `${opName}_${resource.name}`;
+
+    // The route's own schema is the tool's input contract — see route-input-schema.ts.
+    // Its `config.idempotency` holds on MCP as on HTTP; an `mcpHandler` route owns its own.
+    const routeLabel = `${route.method} ${route.path}`;
+    const idempotency = mcpHandler ? undefined : routeIdempotency(route.config);
+    const mutating = route.method.toUpperCase() !== "GET";
+    if (idempotency?.required && !idempotency.handlerDedup && !hasIdempotencyStore) {
+      throw new Error(
+        `[Arc/MCP] Resource '${resource.name}': route '${routeLabel}' declares ` +
+          "config.idempotency.required but no idempotency store is wired — register " +
+          "idempotencyPlugin before mcpPlugin, or the key would be demanded and never deduplicated.",
+      );
+    }
+    const baseInput = buildRouteInputSchema(route, hasId);
+    const inputShape =
+      idempotency?.required || (!mcpHandler && mutating && hasIdempotencyStore)
+        ? withIdempotencyKeyField(baseInput, idempotency?.required === true, routeLabel)
+        : baseInput;
 
     // Tag preset-emitted routes (softDelete's `restore` / `listDeleted`,
     // tree presets, etc.) distinctly from user-authored ones so the
@@ -337,7 +356,13 @@ export function resourceToTools(
       resource.name,
       rateLimiter,
     );
-    const passthrough = mcpHandler ? createMcpHandlerPassthrough(mcpHandler) : undefined;
+    const passthrough = mcpHandler
+      ? createMcpHandlerPassthrough(mcpHandler, {
+          permissions: route.permissions,
+          resourceName: resource.name,
+          operationName: opName,
+        })
+      : undefined;
     tools.push({
       name: toolName,
       description: toolDescription,
@@ -372,6 +397,8 @@ export function resourceToTools(
               tenantMiddlewares: routeTenantMiddlewares(route, resource.middlewares),
               schemaOptions: resource.schemaOptions,
               idField: resource.idField,
+              toolName,
+              ...(idempotency ? { idempotency } : {}),
             },
           ),
     });
@@ -476,11 +503,18 @@ export function resourceToTools(
         );
       }
 
+      // `additionalProperties: false` must reach the SDK's validation: a plain `z.object`
+      // strips unknown keys there, before the handler could refuse them.
+      const strict =
+        rawSchema && typeof rawSchema === "object"
+          ? shouldRejectAdditionalProperties(actionSchemaIR(rawSchema as Record<string, unknown>))
+          : false;
+
       tools.push({
         name: toolName,
         description: String(description),
         annotations,
-        inputSchema: inputShape,
+        inputSchema: strict ? z.strictObject(inputShape) : inputShape,
         source: `action:${resource.name}:${actionName}`,
         handler: createActionToolHandler(
           actionName,

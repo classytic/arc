@@ -273,9 +273,13 @@ export interface RouteDefinition {
   readonly mcp?: boolean | RouteMcpConfig;
   /**
    * MCP handler for raw routes — parallel entry point for MCP without
-   * changing the HTTP handler.
+   * changing the HTTP handler. The route's `permissions` gate runs first;
+   * `ctx.session` is the caller's MCP identity.
    */
-  readonly mcpHandler?: (input: Record<string, unknown>) => Promise<{
+  readonly mcpHandler?: (
+    input: Record<string, unknown>,
+    ctx: { readonly session: unknown },
+  ) => Promise<{
     content: Array<{ type: string; text: string }>;
     isError?: boolean;
   }>;

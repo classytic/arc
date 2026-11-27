@@ -79,7 +79,7 @@ export interface CallToolResult {
     | { type: string; [key: string]: unknown }
   >;
   isError?: boolean;
-  /** Structured output for typed tool results (MCP spec extension) */
+  /** The machine-readable result (any JSON value); arc's generated tools set it to the text's value. */
   structuredContent?: unknown;
 }
 
@@ -102,8 +102,11 @@ export interface ToolDefinition<TSession = McpAuthResult> {
    * when unknown keys must be refused or the input is a union of objects.
    */
   inputSchema?: ToolInputSchema;
-  /** Flat Zod shape for structured output validation */
-  outputSchema?: Record<string, z.ZodTypeAny>;
+  /**
+   * The `structuredContent` contract: a flat Zod shape (wrapped in `z.object()`)
+   * or a whole Zod schema registered as-is (an array, a union).
+   */
+  outputSchema?: ToolInputSchema;
   annotations?: ToolAnnotations;
   handler: (input: Record<string, unknown>, ctx: ToolContext<TSession>) => Promise<CallToolResult>;
   /**
@@ -194,7 +197,7 @@ export type CrudDescriptionOverride = string | ((meta: CrudDescriptionMeta) => s
  * `mcpPlugin` builds this automatically from its Fastify instance (lazy
  * getters — decorator registration order doesn't matter). Standalone
  * `resourceToTools()` / `createMcpServer()` callers pass their own, or
- * omit it to keep the legacy dispatch-only behavior.
+ * omit it for dispatch-only tools (no hooks, events or idempotency).
  */
 export interface McpExecutionWiring {
   /** Same resource budget and backend used by REST routes. */
@@ -251,7 +254,9 @@ export interface McpResourceConfig {
 
 /**
  * Auth resolver function — user provides their own auth logic.
- * Receives request headers, returns identity or null (unauthorized).
+ * Receives request headers, returns identity or null (unauthorized, 401).
+ * A throw means the resolver could not answer: the request fails 500 and
+ * nothing is cached.
  *
  * @example
  * ```ts

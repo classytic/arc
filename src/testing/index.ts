@@ -88,6 +88,7 @@ export type {
   TestkitContext,
 } from "./bootModuleApp.js";
 export { bootModuleApp, mongoMemoryDatabase } from "./bootModuleApp.js";
+export { resetAppData } from "./dataReset.js";
 // --- Fixtures ---------------------------------------------------------------
 export type {
   FixtureDestroyer,

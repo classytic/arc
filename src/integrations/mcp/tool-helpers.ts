@@ -6,6 +6,7 @@
  * move into the matching *-tools.ts file instead.
  */
 
+import { isProductionEnv } from "@classytic/primitives/environment";
 import type { ErrorContract } from "@classytic/repo-core/errors";
 import { isHttpError, toErrorContract } from "@classytic/repo-core/errors";
 import { BaseController } from "../../core/BaseController.js";
@@ -123,7 +124,18 @@ export function applyMcpReadMasking<T>(
  */
 export function toCallToolResult(result: IControllerResponse): CallToolResult {
   const output = result.meta ? { data: result.data, ...result.meta } : result.data;
-  return { content: [{ type: "text", text: JSON.stringify(output, null, 2) }] };
+  return withStructured(JSON.stringify(output, null, 2));
+}
+
+/**
+ * Text plus `structuredContent` holding the SAME JSON value, so an agent reads
+ * fields instead of re-parsing text. Nothing serializable → text only.
+ */
+function withStructured(text: string | undefined, isError?: true): CallToolResult {
+  const result: CallToolResult = { content: [{ type: "text", text: text ?? "" }] };
+  if (text !== undefined) result.structuredContent = JSON.parse(text);
+  if (isError) result.isError = true;
+  return result;
 }
 
 /**
@@ -136,7 +148,7 @@ export function toCallToolResult(result: IControllerResponse): CallToolResult {
  * is the success/error discriminant for MCP, mirroring HTTP status.
  */
 export function toCallToolSuccess(value: unknown): CallToolResult {
-  return { content: [{ type: "text", text: JSON.stringify(value) }] };
+  return withStructured(JSON.stringify(value));
 }
 
 /**
@@ -162,9 +174,14 @@ export function toCallToolError(
     if (isArcError(input) || isHttpError(input)) {
       contract = toErrorContract(input);
     } else {
+      // Same masking as the HTTP errorHandler: an unexpected error's text
+      // (driver messages, internals) stays server-side in production.
       contract = {
         code: "arc.internal_error",
-        message: input.message || "Internal Server Error",
+        message:
+          isProductionEnv(process.env.NODE_ENV) || !input.message
+            ? "Internal Server Error"
+            : input.message,
         status: 500,
       };
     }
@@ -176,10 +193,7 @@ export function toCallToolError(
       ...(input.details ? { details: input.details } : {}),
     };
   }
-  return {
-    content: [{ type: "text", text: JSON.stringify(contract) }],
-    isError: true,
-  };
+  return withStructured(JSON.stringify(contract), true);
 }
 
 /**

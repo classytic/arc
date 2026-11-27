@@ -18,4 +18,5 @@ Full history: `git log -- wiki/` · release detail: [changelog/v2.md](../changel
 - 2026-10-31 — core, mcp — arc owns the action discriminator (`actionSchemaIR`; `parse: true` re-adds a declared `action`); `routeInput`/`crudInput` `mapIssues`.
 - 2026-10-31 — utils, factory, core, events — ⚠ `openSseStream` waits for `drain` (byte/time budget); replay `retry` verdicts; `createApp({ http })`; `CrudInput`; ⚠ CORS `methods` default; `requestDrain({ types })`.
 - 2026-10-30 — utils, core, events — `createReplayHub` SSE replay; `writes.update` gets If-Match + `expectedVersion`; `maxPassesPerTick`.
+- 2026-11-27 — mcp — SDK v2 review: structuredContent, route idempotency + mcpHandler gate, strict action schemas on the wire, resolver throw → 500, harness over createMcpHandler, peers ^2. wiki/mcp.md.
 - 2026-10-28 — mcp — ⚠ 2026-07-28 only: 2025 era + stateful mode removed, `ctx.log` server-side, harness speaks 2026. wiki/mcp.md.

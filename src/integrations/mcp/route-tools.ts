@@ -11,6 +11,7 @@
  * 3. String handler — looks up a method on the controller by name.
  */
 
+import { z } from "zod";
 import { resolvePipelineSteps } from "../../core/routerShared.js";
 import type { FieldPermissionMap } from "../../permissions/fields.js";
 import type { PermissionCheck } from "../../permissions/types.js";
@@ -23,7 +24,14 @@ import {
   type McpContextExtras,
   type McpOperation,
 } from "./buildRequestContext.js";
-import { rateLimitedResult, type ToolAdmission } from "./http-parity.js";
+import {
+  idempotencyKeyRequiredResult,
+  idempotencyStoreOf,
+  rateLimitedResult,
+  runIdempotentTool,
+  type ToolAdmission,
+} from "./http-parity.js";
+import { isZodTypeSchema } from "./route-input-schema.js";
 import {
   applyMcpReadMasking,
   evaluatePermission,
@@ -31,7 +39,13 @@ import {
   toCallToolError,
   toCallToolResult,
 } from "./tool-helpers.js";
-import type { CallToolResult, McpExecutionWiring, ToolDefinition } from "./types.js";
+import type {
+  CallToolResult,
+  McpExecutionWiring,
+  ToolContext,
+  ToolDefinition,
+  ToolInputSchema,
+} from "./types.js";
 
 type ControllerMethod = (ctx: unknown) => Promise<IControllerResponse>;
 
@@ -110,6 +124,55 @@ export interface CustomRouteToolOptions {
   readonly schemaOptions?: unknown;
   /** Resource `idField` — rides on `metadata.arc` for `getEntityIdField()`. */
   readonly idField?: string;
+  /** Tool name, for the key-required refusal. */
+  readonly toolName?: string;
+  /** The route's `config.idempotency`, resolved at tool generation. */
+  readonly idempotency?: RouteToolIdempotency;
+}
+
+/** What a route's `config.idempotency` demands of its MCP tool. */
+export interface RouteToolIdempotency {
+  /** `required: true`: a keyless call is refused (400), as on HTTP. */
+  readonly required: boolean;
+  /** `dedup: 'handler'`: the key is passed to the handler, never stored by arc. */
+  readonly handlerDedup: boolean;
+}
+
+/** The route's `config.idempotency` slot, when it declares one. */
+export function routeIdempotency(config: unknown): RouteToolIdempotency | undefined {
+  if (typeof config !== "object" || config === null) return undefined;
+  const idem: unknown = Reflect.get(config, "idempotency");
+  if (typeof idem !== "object" || idem === null) return undefined;
+  return {
+    required: Reflect.get(idem, "required") === true,
+    handlerDedup: Reflect.get(idem, "dedup") === "handler",
+  };
+}
+
+/** The tool input with `_idempotencyKey` advertised; a union input cannot carry a REQUIRED key (throws). */
+export function withIdempotencyKeyField(
+  schema: ToolInputSchema,
+  required: boolean,
+  routeLabel: string,
+): ToolInputSchema {
+  const field = required
+    ? z
+        .string()
+        .min(1)
+        .describe("Required idempotency key — reuse it on a retry; the first result replays.")
+    : z
+        .string()
+        .optional()
+        .describe(
+          "Optional idempotency key — retrying with the same key and input replays the first successful result.",
+        );
+  if (!isZodTypeSchema(schema)) return { ...schema, _idempotencyKey: field };
+  if (schema instanceof z.ZodObject) return schema.extend({ _idempotencyKey: field });
+  if (!required) return schema;
+  throw new Error(
+    `[Arc/MCP] Route '${routeLabel}' declares config.idempotency but its input is a union, which ` +
+      "cannot carry `_idempotencyKey`. Declare `mcpHandler` for this route or set `mcp: false`.",
+  );
 }
 
 /**
@@ -162,8 +225,16 @@ export function createCustomRouteHandler(
       }
     : { tenantMiddlewares: options.tenantMiddlewares };
 
-  return async (input, _ctx) => {
+  const idempotency = options.idempotency;
+  return async (rawInput, _ctx) => {
     const session = _ctx.session;
+
+    // `_idempotencyKey` is executor metadata, never handler input.
+    const { _idempotencyKey: rawKey, ...input } = rawInput;
+    const idempotencyKey = typeof rawKey === "string" && rawKey !== "" ? rawKey : undefined;
+    if (idempotency?.required && idempotencyKey === undefined) {
+      return idempotencyKeyRequiredResult(options.toolName ?? operationName);
+    }
 
     // Permission evaluation — SAME path as CRUD/action tools. Without this
     // a route declared with `permissions: requireRoles(['admin'])` was
@@ -207,71 +278,94 @@ export function createCustomRouteHandler(
       )
         return rateLimitedResult(operationName);
 
-      // Field-read masking at the serialization boundary — same policy
-      // step `sendControllerResponse` runs for this route's REST twin.
-      const emit = (envelope: IControllerResponse): CallToolResult => {
-        const data = applyMcpReadMasking(envelope.data, {
-          fields,
-          session,
-          scopeOverride: permResult?.scope,
-        });
-        return toCallToolResult(data === envelope.data ? envelope : { ...envelope, data });
-      };
+      // The key rides where the HTTP route puts it (`request.idempotencyKey`).
+      const callCtx = idempotencyKey === undefined ? reqCtx : { ...reqCtx, idempotencyKey };
+      const run = async (): Promise<CallToolResult> => {
+        // Field-read masking at the serialization boundary — same policy
+        // step `sendControllerResponse` runs for this route's REST twin.
+        const emit = (envelope: IControllerResponse): CallToolResult => {
+          const data = applyMcpReadMasking(envelope.data, {
+            fields,
+            session,
+            scopeOverride: permResult?.scope,
+          });
+          return toCallToolResult(data === envelope.data ? envelope : { ...envelope, data });
+        };
 
-      // Function-handler case — arc's pipeline-wrapped handler is the route's
-      // own `handler`. No controller lookup needed.
-      if (typeof route.handler === "function") {
-        const fn = route.handler as (req: typeof reqCtx) => Promise<unknown>;
+        // Function-handler case — arc's pipeline-wrapped handler is the route's
+        // own `handler`. No controller lookup needed.
+        if (typeof route.handler === "function") {
+          const fn = route.handler as (req: typeof reqCtx) => Promise<unknown>;
 
-        // Pipeline parity: resolve steps keyed by the route's operation name
-        // (same key REST uses), wrap the handler in `executePipeline`. When
-        // no steps are configured the handler runs directly — identical
-        // behaviour to the REST router's fast path.
-        if (pipelineSteps.length > 0) {
-          const pipeCtx: PipelineContext = {
-            ...reqCtx,
-            resource: resourceName,
-            operation: operationName,
-          };
-          const response = await executePipeline(
-            pipelineSteps,
-            pipeCtx,
-            async (ctx) => {
-              const raw = await fn(ctx as typeof reqCtx);
-              // New IControllerResponse shape: `{ data, status?, headers?, meta? }`.
-              // Wrap raw return values; pass through full envelopes that already
-              // carry a `data` slot.
-              return raw !== null && typeof raw === "object" && "data" in raw
-                ? (raw as IControllerResponse)
-                : ({ data: raw } as IControllerResponse);
-            },
-            operationName,
-          );
-          return emit(response);
+          // Pipeline parity: resolve steps keyed by the route's operation name
+          // (same key REST uses), wrap the handler in `executePipeline`. When
+          // no steps are configured the handler runs directly — identical
+          // behaviour to the REST router's fast path.
+          if (pipelineSteps.length > 0) {
+            const pipeCtx: PipelineContext = {
+              ...callCtx,
+              resource: resourceName,
+              operation: operationName,
+            };
+            const response = await executePipeline(
+              pipelineSteps,
+              pipeCtx,
+              async (ctx) => {
+                const raw = await fn(ctx as typeof reqCtx);
+                // New IControllerResponse shape: `{ data, status?, headers?, meta? }`.
+                // Wrap raw return values; pass through full envelopes that already
+                // carry a `data` slot.
+                return raw !== null && typeof raw === "object" && "data" in raw
+                  ? (raw as IControllerResponse)
+                  : ({ data: raw } as IControllerResponse);
+              },
+              operationName,
+            );
+            return emit(response);
+          }
+          const out = (await fn(callCtx)) as unknown;
+          const envelope =
+            out !== null && typeof out === "object" && "data" in out
+              ? (out as IControllerResponse)
+              : ({ data: out } as IControllerResponse);
+          return emit(envelope);
         }
-        const out = (await fn(reqCtx)) as unknown;
-        const envelope =
-          out !== null && typeof out === "object" && "data" in out
-            ? (out as IControllerResponse)
-            : ({ data: out } as IControllerResponse);
-        return emit(envelope);
-      }
 
-      // String-handler case — look up on the controller.
-      if (!ctrl) {
-        return {
-          content: [{ type: "text", text: `Handler "${handlerName}" has no controller available` }],
-          isError: true,
-        };
+        // String-handler case — look up on the controller.
+        if (!ctrl) {
+          return {
+            content: [
+              { type: "text", text: `Handler "${handlerName}" has no controller available` },
+            ],
+            isError: true,
+          };
+        }
+        const method = ctrl[handlerName];
+        if (typeof method !== "function") {
+          return {
+            content: [{ type: "text", text: `Handler "${handlerName}" not found on controller` }],
+            isError: true,
+          };
+        }
+        return emit(await method(callCtx));
+      };
+      const store = idempotencyStoreOf(wiring?.idempotencyStore);
+      if (idempotencyKey !== undefined && store && !idempotency?.handlerDedup) {
+        return await runIdempotentTool({
+          store,
+          allowUnfencedCompletion: wiring?.allowUnfencedCompletion,
+          idempotencyTtlMs: wiring?.idempotencyTtlMs,
+          idempotencyLockTimeoutMs: wiring?.idempotencyLockTimeoutMs,
+          key: idempotencyKey,
+          resourceName,
+          operation: `route.${route.method.toUpperCase()} ${route.path}`,
+          input,
+          session,
+          scope: (reqCtx.metadata as ArcInternalMetadata)._scope,
+          dispatch: run,
+        });
       }
-      const method = ctrl[handlerName];
-      if (typeof method !== "function") {
-        return {
-          content: [{ type: "text", text: `Handler "${handlerName}" not found on controller` }],
-          isError: true,
-        };
-      }
-      return emit(await method(reqCtx));
+      return await run();
     } catch (err) {
       // Canonical error contract — same shape CRUD/action/aggregation tools
       // emit. Raw `Error: ${msg}` strings lost ArcError code/status and
@@ -287,11 +381,32 @@ export function createCustomRouteHandler(
  * `CallToolResult`. Only surfaces errors as tool-error results.
  */
 export function createMcpHandlerPassthrough(
-  mcpHandler: (input: Record<string, unknown>) => Promise<CallToolResult>,
+  mcpHandler: (input: Record<string, unknown>, ctx: ToolContext) => Promise<CallToolResult>,
+  gate: {
+    readonly permissions: PermissionCheck | undefined;
+    readonly resourceName: string;
+    readonly operationName: string;
+  },
 ): ToolDefinition["handler"] {
-  return async (input) => {
+  return async (input, ctx) => {
+    // The route's own gate, exactly as for a pipeline-backed route tool.
+    const permResult = await evaluatePermission(
+      gate.permissions,
+      ctx.session,
+      gate.resourceName,
+      gate.operationName,
+      input,
+    );
+    if (permResult && permResult.effect !== "allow") {
+      return permissionDeniedResult({
+        resource: gate.resourceName,
+        operation: gate.operationName,
+        reason: permResult.reason,
+        session: ctx.session,
+      });
+    }
     try {
-      return await mcpHandler(input);
+      return await mcpHandler(input, ctx);
     } catch (err) {
       // Same canonical contract as the pipeline-backed handlers above.
       return toCallToolError(err instanceof Error ? err : new Error(String(err)));

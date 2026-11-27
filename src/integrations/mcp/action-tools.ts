@@ -63,10 +63,9 @@ export interface ActionToolParity {
  *
  * Delegates to the shared schema IR ([../../core/schemaIR.ts]). Same
  * normalization path AJV sees on the HTTP side via `buildActionBodySchema`,
- * so authors get one schema declaration for both surfaces. If the author
- * declares `additionalProperties: false`, the flag is preserved on the IR;
- * the MCP tool handler enforces it at request time (MCP's flat-shape input
- * format can't express strict mode natively — see [./types.ts]).
+ * so authors get one schema declaration for both surfaces. An
+ * `additionalProperties: false` schema registers as `z.strictObject` (see
+ * `resourceToTools`), so the SDK refuses unknown keys before the handler runs.
  */
 export function convertActionSchemaToZod(
   raw: Record<string, unknown>,
@@ -148,14 +147,9 @@ export function createActionToolHandler(
     : { tenantMiddlewares: extras?.tenantMiddlewares };
   const ir = rawSchema ? actionSchemaIR(rawSchema) : undefined;
   const strict = ir ? shouldRejectAdditionalProperties(ir) : false;
-  // Pre-compute the allowed key set ONCE — every action call re-reads it to
-  // reject unknown keys, matching HTTP AJV strict-mode semantics. The MCP
-  // SDK's flat `inputSchema` can't express z.object().strict() on its own,
-  // so strict enforcement lives here at the handler boundary.
-  //
-  // For id-less actions, `id` is NOT a legal key — the tool's input schema
-  // doesn't advertise one, so an agent passing it indicates a contract
-  // mismatch worth flagging.
+  // The same refusal for a direct `tool.handler(...)` caller (realtime bridge,
+  // tests) that never passes the SDK's strict schema. An id-less action's `id`
+  // is an unknown key.
   const allowedBaseKeys = [
     ...(idLess ? [] : ["id"]),
     ...(parity?.keyRequired ? ["_idempotencyKey"] : []),

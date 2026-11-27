@@ -224,7 +224,7 @@ function registerTool(
   const config = {
     ...(tool.title ? { title: tool.title } : {}),
     ...(tool.description ? { description: tool.description } : {}),
-    ...(tool.outputSchema ? { outputSchema: z.object(tool.outputSchema) } : {}),
+    ...(tool.outputSchema ? { outputSchema: toObjectSchema(tool.outputSchema) } : {}),
     ...(tool.annotations ? { annotations: tool.annotations } : {}),
   };
 

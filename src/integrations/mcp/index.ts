@@ -17,9 +17,6 @@
  *   Floors and their reasons: wiki/peer-deps.md.
  *   zod (any version already in your project)
  *
- * SDK v2 replaced the single `@modelcontextprotocol/sdk` package with this
- * split; there is no 2.x of the old name, and arc does not support v1.
- *
  * @example
  * ```typescript
  * // Level 1 — zero-config
@@ -102,7 +99,12 @@ export {
   mcpHandlerAdapter,
 } from "./invokeController.js";
 // Plugin (Level 1)
-export { filterResourcesForMcp, mcpPlugin } from "./mcpPlugin.js";
+export {
+  createMcpExecutionWiring,
+  filterResourcesForMcp,
+  type McpAppExecutionWiring,
+  mcpPlugin,
+} from "./mcpPlugin.js";
 export {
   type DispatchOptions,
   dispatchRealtimeToolCall,
