@@ -226,7 +226,7 @@
       "version",
       "when"
     ],
-    "typesHash": "1f7fc095f2157b4e"
+    "typesHash": "02fecbf4325c0126"
   },
   "./permissions": {
     "stability": "stable",
@@ -529,7 +529,7 @@
       "WriteContext",
       "WriteVerbKey"
     ],
-    "typesHash": "924a4017229d3dde"
+    "typesHash": "cdf0bd2b66ad2d93"
   },
   "./types/storage": {
     "stability": "stable",
@@ -705,7 +705,7 @@
       "sendControllerResponse",
       "validateResourceConfig"
     ],
-    "typesHash": "6aaf00c6d636bd14"
+    "typesHash": "7db0ef0a76062695"
   },
   "./presets": {
     "stability": "stable",
@@ -761,7 +761,7 @@
       "softDeletePreset",
       "treePreset"
     ],
-    "typesHash": "95c3f39380d5b9b4"
+    "typesHash": "9e0b4959d09c8fdd"
   },
   "./presets/tenant": {
     "stability": "stable",
@@ -773,7 +773,7 @@
       "TenantFieldSpec",
       "multiTenantPreset"
     ],
-    "typesHash": "3e79cce92c4604cf"
+    "typesHash": "c5e9b211b0ed4aff"
   },
   "./presets/files-upload": {
     "stability": "stable",
@@ -793,7 +793,7 @@
       "StorageUploadInput",
       "filesUploadPreset"
     ],
-    "typesHash": "15340f65c191a807"
+    "typesHash": "75fd65ac45c76ea5"
   },
   "./presets/search": {
     "stability": "stable",
@@ -808,7 +808,7 @@
       "SearchableRepository",
       "searchPreset"
     ],
-    "typesHash": "a9adb38b3d012fac"
+    "typesHash": "1df487d9c318e7c0"
   },
   "./auth": {
     "stability": "stable",
@@ -844,7 +844,7 @@
       "extractBetterAuthOpenApi",
       "mirrorTrustedOriginsFromCors"
     ],
-    "typesHash": "a7112485449d90a8"
+    "typesHash": "c5747108aaf37a66"
   },
   "./hooks": {
     "stability": "stable",
@@ -878,7 +878,7 @@
       "createHookSystem",
       "defineHook"
     ],
-    "typesHash": "b756012a9696f22b"
+    "typesHash": "323d09baf187d57f"
   },
   "./middleware": {
     "stability": "stable",
@@ -896,7 +896,7 @@
       "multipartBody",
       "sortMiddlewares"
     ],
-    "typesHash": "a94bc7f36c44d3d6"
+    "typesHash": "a4cc20f193934681"
   },
   "./pipeline": {
     "stability": "stable",
@@ -925,7 +925,7 @@
       "pipe",
       "transform"
     ],
-    "typesHash": "08f6eae87ff1829e"
+    "typesHash": "d3f7f8143c028f79"
   },
   "./context": {
     "stability": "stable",
@@ -1013,7 +1013,7 @@
       "getCascadingResourcesWithMetadata",
       "introspectionPlugin"
     ],
-    "typesHash": "bd268621a4c09d2a"
+    "typesHash": "f9a9e9962c0e4694"
   },
   "./utils": {
     "stability": "stable",
@@ -1198,7 +1198,7 @@
       "toJsonSchema",
       "withCompensation"
     ],
-    "typesHash": "501efc06a3140c11"
+    "typesHash": "fd9c6849280c5cf8"
   },
   "./cli": {
     "stability": "stable",
@@ -1311,7 +1311,7 @@
       "ssePlugin",
       "versioningPlugin"
     ],
-    "typesHash": "923318a4a185c1a1"
+    "typesHash": "417c68273929a774"
   },
   "./plugins/tracing": {
     "stability": "stable",
@@ -1358,7 +1358,7 @@
       "createAuditEntry",
       "repositoryAsAuditStore"
     ],
-    "typesHash": "2d5396bcfe0c1596"
+    "typesHash": "574959e0ad0cdb38"
   },
   "./docs": {
     "stability": "stable",
@@ -1377,7 +1377,7 @@
       "openApiPlugin",
       "scalarPlugin"
     ],
-    "typesHash": "0acd172a254e1d49"
+    "typesHash": "fb5a88b0c1a57941"
   },
   "./encryption": {
     "stability": "stable",
@@ -1689,7 +1689,7 @@
       "testActorHeaders",
       "waitFor"
     ],
-    "typesHash": "38e17ddbfd6f2d02"
+    "typesHash": "0f7904f46296132c"
   },
   "./testing/storage": {
     "stability": "stable",
@@ -1878,7 +1878,7 @@
       "verifyModuleGraph",
       "withRelayNudge"
     ],
-    "typesHash": "ad4350f91fa6656d"
+    "typesHash": "4a414f36935f5f91"
   },
   "./schemas": {
     "stability": "stable",
@@ -1989,7 +1989,7 @@
       "WorkflowLike",
       "WorkflowRunLike"
     ],
-    "typesHash": "5bcbd939d0e1ccb5"
+    "typesHash": "0075cf45be986130"
   },
   "./integrations/streamline": {
     "stability": "stable",
@@ -2481,7 +2481,7 @@
       "toCallToolSuccess",
       "toolInputShape"
     ],
-    "typesHash": "0fdbfe2973a9f67e"
+    "typesHash": "d33eae8ff512eef3"
   },
   "./mcp/testing": {
     "stability": "stable",
@@ -2497,7 +2497,7 @@
       "connectMcpTestClient",
       "createTestMcpClient"
     ],
-    "typesHash": "e024abea4cb01aa2"
+    "typesHash": "e614f6969e80bdb9"
   },
   "./scim": {
     "stability": "stable",
@@ -2682,7 +2682,7 @@
       "createDataCleanupModule",
       "recipeFromSteps"
     ],
-    "typesHash": "fa9898a5b2898a5f"
+    "typesHash": "79dd55fc4491a0f9"
   },
   "./outbox-admin": {
     "stability": "experimental",

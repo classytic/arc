@@ -21,6 +21,7 @@
  *      `console.*` directly outside of `src/cli/`.
  */
 
+import { assertFieldRulePaths } from "@classytic/repo-core/schema";
 import type { ActionDefinition, AnyRecord, ResourceConfig } from "../../types/index.js";
 import { assertValidConfig } from "../validateResourceConfig.js";
 import type { ResourceDiagnostic } from "./diagnostics.js";
@@ -70,6 +71,21 @@ function validateLookupPolicies<TDoc>(config: ResourceConfig<TDoc>): void {
   }
 }
 
+/**
+ * A `fieldRules` key naming a nested path with a write or schema rule applies to nothing (every
+ * consumer matches top-level names), so it is refused here, naming the resource and the key.
+ * Pinned by `tests/core/field-rule-nested-path.test.ts`.
+ */
+function validateFieldRulePaths<TDoc>(config: ResourceConfig<TDoc>): void {
+  try {
+    assertFieldRulePaths(config.schemaOptions?.fieldRules);
+  } catch (err) {
+    throw Object.assign(new Error(`[Arc] Resource '${config.name}': ${(err as Error).message}`), {
+      code: (err as { code?: string }).code,
+    });
+  }
+}
+
 export function validateDefineResourceConfig<TDoc>(
   config: ResourceConfig<TDoc>,
 ): ResourceDiagnostic[] {
@@ -79,6 +95,7 @@ export function validateDefineResourceConfig<TDoc>(
 
   validateSecurityInvariants(config);
   validateRouteCapabilities(config);
+  validateFieldRulePaths(config);
   return [
     ...collectRedundantFieldRuleDiagnostics(config),
     ...collectReservedFilterNameDiagnostics(config),

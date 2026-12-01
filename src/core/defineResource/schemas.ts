@@ -30,10 +30,13 @@ import type {
 import { convertOpenApiSchemas } from "../../utils/schemaConverter.js";
 import { stripSystemManagedFromBodyRequired } from "../schemaOptions.js";
 
+/** repo-core `NestedFieldRuleError.code`: an adapter-level `fieldRules` key on a nested path. */
+const FIELD_RULE_NESTED_PATH = "repo_core.field_rule.nested_path";
+
 /**
  * Phase 7 orchestrator — runs the schema pipeline and returns the
  * registry metadata for the resource. Returns `undefined` (with a
- * structured warn log) if any step throws.
+ * structured warn log) if any step throws, except a nested-path field rule, which is rethrown.
  */
 export function resolveOpenApiSchemas<TDoc>(
   resolvedConfig: ResourceConfig<TDoc>,
@@ -51,6 +54,9 @@ export function resolveOpenApiSchemas<TDoc>(
     if (openApiSchemas) openApiSchemas = convertOpenApiSchemas(openApiSchemas);
     return { module: resolvedConfig.module, openApiSchemas };
   } catch (err) {
+    // A field rule no consumer can apply is a configuration error, not a docs gap: booting
+    // without the schema would also drop the body validation the rule sat beside.
+    if ((err as { code?: string } | null)?.code === FIELD_RULE_NESTED_PATH) throw err;
     // Schema-generation errors are non-fatal but not silent — the resource
     // boots and serves traffic; docs/introspection will be missing.
     // Honors `ARC_SUPPRESS_WARNINGS=1`.
