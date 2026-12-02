@@ -64,8 +64,8 @@ export interface CleanupServiceDeps {
   limits?: Partial<CleanupLimits> | undefined;
   /**
    * Exclusive worker-lease duration. A crashed executor's run becomes
-   * claimable again this long after its last heartbeat (each persisted
-   * progress write renews the lease). Default 5 minutes.
+   * claimable again this long after its last heartbeat (every third of it
+   * while the run executes, and on each persisted progress write). Default 5 minutes.
    */
   leaseMs?: number | undefined;
   /**
@@ -116,6 +116,11 @@ export interface CleanupService {
 }
 
 const EMPTY_PROGRESS: CleanupProgressSummary = { processed: 0, steps: 0 };
+
+/** The newest progress of an executing run, shared with its lease heartbeat. */
+interface LiveProgress {
+  summary: CleanupProgressSummary;
+}
 /** Admission key serializing every destructive run behind one slot. */
 export const GLOBAL_DESTRUCTIVE_KEY = "global-destructive";
 
@@ -189,6 +194,33 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
 
   function context(input: PreviewInput, signal?: AbortSignal): CleanupContext {
     return { actor: input.actor, now: now(), signal, ambient: input.ambient, logger };
+  }
+
+  /**
+   * Renew the lease while a run executes. The store matches the token, so an owner that lost its lease renews
+   * nothing; a failed renewal is retried on the next beat and the lease lapses if none succeeds.
+   */
+  function startLeaseHeartbeat(
+    runId: string,
+    lease: CleanupLease,
+    live: LiveProgress,
+  ): ReturnType<typeof setInterval> {
+    const beat = (): Promise<void> =>
+      runStore.saveProgress(
+        runId,
+        { ...live.summary, heartbeatAt: now() },
+        { token: lease.token, expiresAt: new Date(now().getTime() + leaseMs) },
+      );
+    const timer = setInterval(
+      () => {
+        beat().catch((err: unknown) => {
+          logger?.error?.("cleanup lease renewal failed", { runId, error: errMsg(err) });
+        });
+      },
+      Math.max(1, Math.floor(leaseMs / 3)),
+    );
+    timer.unref?.();
+    return timer;
   }
 
   function freshLease(): CleanupLease {
@@ -382,9 +414,13 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
       }
     }
 
+    // The lease outlives a step that reports no progress for longer than it.
+    const live: LiveProgress = { summary: running.progress ?? EMPTY_PROGRESS };
+    const heartbeat = startLeaseHeartbeat(run.id, lease, live);
     try {
-      await runOperation(running, recipe, running.sealedPlan, lease);
+      await runOperation(running, recipe, running.sealedPlan, lease, live);
     } finally {
+      clearInterval(heartbeat);
       if (writeFence && fenceHeld) {
         try {
           await writeFence.release(run.operationId, fenceToken);
@@ -406,6 +442,7 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
     recipe: CleanupRecipe,
     plan: CleanupPlan,
     lease: CleanupLease,
+    live: LiveProgress,
   ): Promise<void> {
     const controller = new AbortController();
     let processed = 0;
@@ -416,7 +453,6 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
       (run.progress?.stepProgress ?? []).map((s) => [s.stepId, s]),
     );
     let cancelled = false;
-    let lastSummary: CleanupProgressSummary = run.progress ?? EMPTY_PROGRESS;
     let lastPersistMs = 0;
 
     const refreshCancel = async (): Promise<boolean> => {
@@ -455,7 +491,7 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
           ...(step.cursor !== undefined ? { lastCursor: step.cursor } : {}),
           heartbeatAt: now(),
         };
-        lastSummary = summary;
+        live.summary = summary;
         // Each persisted write also renews the lease and re-reads the cancel
         // flag. Failed steps bypass the throttle.
         const nowMs = now().getTime();
@@ -472,8 +508,8 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
        */
       async onStepState(state: CleanupStepProgress) {
         stepStates.set(state.stepId, state);
-        lastSummary = {
-          ...(lastSummary ?? { processed, steps, failed }),
+        live.summary = {
+          ...(live.summary ?? { processed, steps, failed }),
           stepProgress: [...stepStates.values()],
         };
       },
@@ -491,7 +527,7 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
     } catch (err) {
       if (err instanceof CleanupCancelled || cancelled || controller.signal.aborted) {
         // Cooperative cancel: committed chunks remain; record evidence of them.
-        await settleCancelled(run, recipe, lease, [], lastSummary);
+        await settleCancelled(run, recipe, lease, [], live.summary);
         return;
       }
       await failRun(run, recipe, lease, `execute threw: ${errMsg(err)}`);
@@ -500,7 +536,7 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
 
     // A cancel that landed exactly as execute resolved still wins.
     if (cancelled || (await refreshCancel())) {
-      await settleCancelled(run, recipe, lease, result.results, lastSummary);
+      await settleCancelled(run, recipe, lease, result.results, live.summary);
       return;
     }
 
@@ -560,7 +596,7 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
     if (!finalizing) return; // lost to a concurrent cancel/transition
 
     await settleFromPayload(finalizing, recipe, lease, payload, {
-      progress: { ...lastSummary, processed, steps, failed, heartbeatAt: now() },
+      progress: { ...live.summary, processed, steps, failed, heartbeatAt: now() },
     });
   }
 

@@ -98,11 +98,11 @@ Absent `Origin` passes; present-but-unlisted is refused. `${prefix}/health` is e
 
 ## Protocol and endpoints
 
-The endpoint speaks MCP **2026-07-28 only** (SDK `createMcpHandler` with 2025 serving off): fresh server per request, no sessions.
+One endpoint speaks MCP **2026-07-28 and the 2025 revisions** (SDK `createMcpHandler`, stateless 2025 serving): fresh server per request, no sessions.
 
-- `POST /mcp` serves 2026-07-28. A 2025-era `initialize` gets `400`, JSON-RPC `-32022`, `data.supported: ["2026-07-28"]`.
+- `POST /mcp` serves both; auth runs on every request of either.
 - `GET`/`DELETE /mcp` return 405 with `Allow: POST`.
-- Clients must speak 2026-07-28: `new Client(info, { versionNegotiation: { mode: { pin: '2026-07-28' } } })` (or `mode: 'auto'`). The SDK client's default is the 2025 handshake, which is refused.
+- The SDK client's default is the 2025 handshake; `versionNegotiation: { mode: 'auto' }` (or a pin) lands on 2026-07-28. A list `structuredContent` reaches a 2025 client as `{ result: [...] }`.
 - Every generated result carries `structuredContent` (errors: the `ErrorContract`). A custom route's `config.idempotency.required` demands `_idempotencyKey` on MCP too.
 - `ctx.log` writes to `fastify.log` tagged `{ mcpTool }`, never to the client.
 - `GET /mcp/health` returns `{ status, protocolVersion }`; with valid auth (or `auth: false`) it also returns `tools`, `resources`, `toolNames`.

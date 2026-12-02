@@ -117,7 +117,7 @@ try {
   assert("tools count", hBody.tools === 6, `got ${hBody.tools}`);
   assert("protocol 2026-07-28", hBody.protocolVersion === "2026-07-28");
 
-  // ── 2. MCP server/discover via JSON-RPC; a 2025 initialize is refused ──
+  // ── 2. MCP server/discover via JSON-RPC; a 2025 initialize is served ──
   console.log("\n[2/6] MCP server/discover...");
   const rpcHeaders = { "content-type": "application/json", accept: "application/json, text/event-stream" };
   const discoverResp = await app.inject({
@@ -137,7 +137,11 @@ try {
     method: "POST", url: "/mcp", headers: rpcHeaders,
     payload: { jsonrpc: "2.0", id: 2, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1.0" } } },
   });
-  assert("2025 initialize refused", initResp.statusCode === 400 && JSON.parse(initResp.body).error?.code === -32022, `got ${initResp.statusCode}`);
+  assert(
+    "2025 initialize answered in its own revision, no session",
+    initResp.statusCode === 200 && initResp.headers["mcp-session-id"] === undefined && initResp.body.includes('"protocolVersion":"2025-11-25"'),
+    `got ${initResp.statusCode}`,
+  );
 
   // ── 3. Tool calls over the shipped harness ──
   //

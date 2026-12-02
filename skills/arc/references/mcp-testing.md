@@ -1,6 +1,6 @@
 # MCP: testing
 
-`@classytic/arc/mcp/testing` connects an SDK client speaking MCP 2026-07-28 (the only revision arc serves) in memory: no port. Needs `@modelcontextprotocol/client`. Always `await client.close()`. For HTTP status codes and headers, register `mcpPlugin` and use `app.inject()`.
+`@classytic/arc/mcp/testing` connects an SDK client speaking MCP 2026-07-28 in memory: no port. Needs `@modelcontextprotocol/client`. Always `await client.close()`. For HTTP status codes and headers, register `mcpPlugin` and use `app.inject()`.
 
 ## createTestMcpClient
 

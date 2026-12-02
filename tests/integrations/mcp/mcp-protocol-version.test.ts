@@ -1,8 +1,7 @@
 /**
- * mcpPlugin speaks MCP 2026-07-28 only: a modern client connects and tools see
- * arc's identity; a 2025-era client is refused with the SDK's
- * unsupported-protocol-version error; GET / DELETE answer 405; a 401 carries
- * the OAuth challenge under Better Auth.
+ * mcpPlugin serves MCP 2026-07-28 and 2025 clients on one endpoint: both connect and
+ * tools see arc's identity; every request of either is authenticated; GET / DELETE
+ * answer 405; a 401 carries the OAuth challenge under Better Auth.
  */
 
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -30,6 +29,14 @@ const whoami = defineTool("whoami", {
   },
 });
 
+const rows = defineTool("rows", {
+  description: "A list result",
+  handler: async () => ({
+    content: [{ type: "text", text: '[{"id":1}]' }],
+    structuredContent: [{ id: 1 }],
+  }),
+});
+
 let app: FastifyInstance | undefined;
 const clients: Client[] = [];
 afterEach(async () => {
@@ -42,7 +49,7 @@ async function listen(): Promise<URL> {
   app = Fastify({ logger: false });
   await app.register(mcpPlugin, {
     resources: [],
-    extraTools: [whoami],
+    extraTools: [whoami, rows],
     auth: (headers) =>
       headers["x-who"] ? { userId: headers["x-who"], clientId: `${headers["x-who"]}-app` } : null,
   });
@@ -54,7 +61,7 @@ function transport(url: URL) {
   return new StreamableHTTPClientTransport(url, { requestInit: { headers: { "x-who": "alice" } } });
 }
 
-describe("mcpPlugin — protocol 2026-07-28 only", () => {
+describe("mcpPlugin — 2026-07-28 and 2025 on one endpoint", () => {
   it("a negotiating client lands on 2026-07-28 and the tool sees arc's identity", async () => {
     const client = new Client(
       { name: "modern", version: "1.0.0" },
@@ -70,14 +77,41 @@ describe("mcpPlugin — protocol 2026-07-28 only", () => {
     expect(JSON.parse(text)).toEqual({ user: "alice", sdkClientId: "alice-app" });
   });
 
-  it("a 2025-era client is refused with the supported-version error", async () => {
+  it("a 2025-era client (the SDK client's default) connects and every call carries arc's identity", async () => {
     const client = new Client({ name: "legacy", version: "1.0.0" });
-    await expect(client.connect(transport(await listen()))).rejects.toThrow(
-      /Unsupported protocol version: 2025-.*"supported":\["2026-07-28"\]/,
-    );
+    clients.push(client);
+    await client.connect(transport(await listen()));
+    expect(client.getNegotiatedProtocolVersion()).toMatch(/^2025-/);
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["whoami", "rows"]);
+    const result = await client.callTool({ name: "whoami", arguments: {} });
+    const text = (result.content as Array<{ text: string }>)[0]?.text ?? "";
+    expect(JSON.parse(text)).toEqual({ user: "alice", sdkClientId: "alice-app" });
+    // A 2025 client takes an object only: the SDK wraps a list result for it.
+    const listed = await client.callTool({ name: "rows", arguments: {} });
+    expect(listed.structuredContent).toEqual({ result: [{ id: 1 }] });
   });
 
-  it("a raw 2025 `initialize` answers 400 / -32022 naming 2026-07-28", async () => {
+  it("every request of either revision is authenticated", async () => {
+    const url = await listen();
+    for (const options of [undefined, { versionNegotiation: { mode: "auto" as const } }]) {
+      const anonymous = new Client({ name: "anonymous", version: "1.0.0" }, options);
+      await expect(anonymous.connect(new StreamableHTTPClientTransport(url))).rejects.toThrow();
+    }
+    for (const method of ["initialize", "tools/list", "tools/call"]) {
+      const res = await app?.inject({
+        method: "POST",
+        url: "/mcp",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        payload: { jsonrpc: "2.0", id: 1, method, params: {} },
+      });
+      expect(res?.statusCode, method).toBe(401);
+    }
+  });
+
+  it("a raw 2025 `initialize` is answered in the caller's revision, with no session", async () => {
     await listen();
     const res = await app?.inject({
       method: "POST",
@@ -98,12 +132,9 @@ describe("mcpPlugin — protocol 2026-07-28 only", () => {
         },
       },
     });
-    expect(res?.statusCode).toBe(400);
-    expect(res?.json()).toMatchObject({
-      jsonrpc: "2.0",
-      id: 7,
-      error: { code: -32022, data: { supported: ["2026-07-28"], requested: "2025-06-18" } },
-    });
+    expect(res?.statusCode).toBe(200);
+    expect(res?.headers["mcp-session-id"]).toBeUndefined();
+    expect(res?.body).toContain('"protocolVersion":"2025-06-18"');
   });
 
   it("GET and DELETE answer 405 with Allow: POST", async () => {

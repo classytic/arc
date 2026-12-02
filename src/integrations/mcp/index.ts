@@ -8,7 +8,7 @@
  * - Level 1: `mcpPlugin`        → Auto-generate tools from defineResource()
  * - Level 2: `createMcpServer`  → Declarative tool/resource/prompt config
  *
- * `mcpPlugin` speaks MCP protocol revision 2026-07-28 only.
+ * `mcpPlugin` serves MCP 2026-07-28 and the 2025 revisions on one endpoint.
  *
  * Peer dependencies (optional, loaded only when this module is imported):
  *   @modelcontextprotocol/server  (McpServer, createMcpHandler)

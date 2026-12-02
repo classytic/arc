@@ -6,6 +6,7 @@ Release **index** — one line per minor, newest first. Full notes + migration s
 
 | Version | Headline |
 |---|---|
+| [2.56](changelog/v2.md#2560) | MCP: one endpoint serves 2026-07-28 and 2025 clients (the SDK client's default handshake was refused). |
 | [2.55](changelog/v2.md#2550) | ⚠ `defineResource()` refuses a `fieldRules` key on a nested path carrying a write or schema rule (`'items.status': { systemManaged: true }`), on `schemaOptions` or inside the adapter's generator, naming the resource and key (`code: 'repo_core.field_rule.nested_path'`); it applied to nothing and the generator failure booted the resource without its body schema. `hidden` / `aggregable` on a nested path stay valid. Needs repo-core with `assertFieldRulePaths` (repo-core 0.40.0). Test: `tests/core/field-rule-nested-path.test.ts`. |
 | [2.54](changelog/v2.md#2540) | Test reset: `TestDatabase.reset()`, module `onDataReset`, `resetAppData(app)` — one booted app serves many test files. ⚠ MCP wire parity: strict action schemas, route `config.idempotency`, gated `mcpHandler`, resolver throw → 500, `structuredContent`, harness over `createMcpHandler`, peers `^2`. |
 | [2.53](changelog/v2.md#2530) | ⚠ Rate limit keyed per user (anonymous per IP) + `ipCeiling`; ⚠ CORS exposes `x-request-id`; ⚠ tracing on OTel SDK 3 (semconv keys, `{METHOD} {route}`); module `facts`/`invariants`; ⚠ `ArcBootError`; ⚠ readiness drops error text; ⚠ ungated reads fail strict boot; ⚠ legacy spellings deprecated (warn once). |

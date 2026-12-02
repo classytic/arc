@@ -4,7 +4,7 @@
  * Helpers for testing MCP tool integration without raw JSON-RPC parsing.
  *
  * The client speaks MCP 2026-07-28 to the SDK's `createMcpHandler` — the entry
- * `mcpPlugin` deploys, with `legacy: 'reject'` — through the handler's in-process
+ * `mcpPlugin` deploys — through the handler's in-process
  * `fetch`: no port, no socket. For tests about the plugin's own HTTP leg
  * (auth, 401s, 405s, Host checks), register `mcpPlugin` and use `app.inject()`.
  *
@@ -59,7 +59,7 @@ export async function connectMcpTestClient(
   const { createMcpHandler } = await import("@modelcontextprotocol/server");
 
   const factory = typeof source === "function" ? source : () => source;
-  const handler = createMcpHandler(factory, { legacy: "reject" });
+  const handler = createMcpHandler(factory, { legacy: "stateless" });
   const transport = new StreamableHTTPClientTransport(new URL("http://arc-mcp.test/mcp"), {
     fetch: (url, init) => handler.fetch(new Request(url, init)),
   });

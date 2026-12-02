@@ -3,10 +3,11 @@
  *
  * Fastify plugin that auto-generates MCP tools from Arc resources.
  *
- * Serves MCP protocol revision 2026-07-28 ONLY, through the SDK's
- * `createMcpHandler` with `legacy: 'reject'`: a fresh server per request, no
- * sessions. Any other revision's opening is answered with the SDK's
- * unsupported-protocol-version error (-32022) naming 2026-07-28.
+ * Serves MCP 2026-07-28 and the 2025 revisions on ONE endpoint, through the SDK's
+ * `createMcpHandler` (its `legacy: 'stateless'` leg): the same tools, the same auth on
+ * every request, a fresh server per request, no sessions. The SDK projects a result
+ * to the caller's revision. GET and DELETE (2025 session verbs) answer 405.
+ * Pinned in `tests/integrations/mcp/mcp-protocol-version.test.ts`.
  *
  * Auth is NOT enforced — the plugin respects whatever auth mode you choose:
  * - `auth: false` — no auth, anonymous access (dev/testing/stdio)
@@ -47,7 +48,7 @@ import type { CrudOperation, McpExecutionWiring, McpPluginOptions } from "./type
 
 type NodeModule = typeof import("@modelcontextprotocol/node");
 
-/** The one MCP protocol revision arc's endpoint speaks. */
+/** The MCP revision arc prefers; the 2025 revisions are served beside it. */
 export const MCP_PROTOCOL_VERSION = "2026-07-28";
 
 // ============================================================================
@@ -339,13 +340,12 @@ async function registerRoutes(
 ): Promise<void> {
   const { createMcpHandler } = await import("@modelcontextprotocol/server");
   const onerror = (err: Error) => fastify.log.error({ err }, "mcpPlugin: MCP request failed");
-  // `legacy: 'reject'` — any other revision gets the SDK's
-  // unsupported-protocol-version error naming 2026-07-28, never a fallback.
+  // A 2025 client (the SDK client's default handshake) is served by the same factory, statelessly.
   // The factory runs once per request; arc's identity reaches it through the
   // SDK's `authInfo` pass-through rather than a shared mutable ref.
   const handler = createMcpHandler(
     ({ authInfo }) => createServer({ current: fromSdkAuthInfo(authInfo) }),
-    { legacy: "reject", onerror },
+    { legacy: "stateless", onerror },
   );
   const serve = toNodeHandler(handler, { onerror });
   fastify.addHook("onClose", async () => handler.close());
@@ -362,7 +362,7 @@ async function registerRoutes(
     await serve(raw, reply.raw, request.body);
   });
 
-  // 2026-07-28 is POST only.
+  // Stateless on every revision: POST only.
   const methodNotAllowed = async (_request: FastifyRequest, reply: FastifyReply) =>
     reply
       .code(405)
@@ -371,7 +371,7 @@ async function registerRoutes(
         jsonrpc: "2.0",
         error: {
           code: -32000,
-          message: `Method not allowed: MCP ${MCP_PROTOCOL_VERSION} is served over POST only.`,
+          message: "Method not allowed: MCP is served statelessly, over POST only.",
         },
         id: null,
       });
