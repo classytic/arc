@@ -42,7 +42,12 @@ import {
   resolveMcpAuth,
   toSdkAuthInfo,
 } from "./authBridge.js";
-import { type AuthRef, createMcpServer, type McpServerInstance } from "./createMcpServer.js";
+import {
+  type AuthRef,
+  createMcpServer,
+  type McpServerInstance,
+  toSdkLogger,
+} from "./createMcpServer.js";
 import { resourceToTools } from "./resourceToTools.js";
 import { registerSchemaResources, toolsListedFor } from "./schemaResources.js";
 import type { McpExecutionWiring, McpPluginOptions, McpResourceConfig } from "./types.js";
@@ -150,6 +155,7 @@ const mcpPluginImpl: FastifyPluginAsync<McpPluginOptions> = async (fastify, opti
         tools: toolsListedFor(allTools, enabledResources, authRef.current),
         prompts: options.extraPrompts,
         logger: fastify.log,
+        ...(options.openTelemetry ? { openTelemetry: true } : {}),
       },
       authRef,
     );
@@ -353,7 +359,7 @@ async function registerRoutes(
         ...(clientAddress ? { clientAddress } : {}),
       });
     },
-    { legacy: "stateless", onerror },
+    { legacy: "stateless", onerror, logger: toSdkLogger(fastify.log) },
   );
   const serve = toNodeHandler(handler, { onerror });
   fastify.addHook("onClose", async () => handler.close());

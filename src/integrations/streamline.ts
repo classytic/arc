@@ -246,6 +246,7 @@ export const STREAMLINE_BUS_EVENTS = [
   "engine:error",
   "scheduler:error",
   "scheduler:circuit-open",
+  "scheduler:reads", // periodic read counts (streamline `scheduler.telemetryInterval`); carries no runId
 ] as const;
 
 /**

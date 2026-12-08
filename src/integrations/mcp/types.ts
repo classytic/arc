@@ -368,6 +368,8 @@ export interface McpPluginOptions {
   serverVersion?: string;
   /** Instructions for the LLM — guidance on tool usage, constraints */
   instructions?: string;
+  /** Record MCP spans and metrics through the global OpenTelemetry API (SDK `openTelemetry`). Default `false`. */
+  openTelemetry?: boolean;
   /**
    * Resources to exclude by name. Mutually exclusive with `expose`.
    *
@@ -505,8 +507,13 @@ export interface CreateMcpServerConfig {
   instructions?: string;
   tools?: ToolDefinition[];
   prompts?: PromptDefinition[];
-  /** Sink for tools' `ctx.log` — pino-shaped (`fastify.log` fits). Omitted: `ctx.log` is a no-op. */
+  /**
+   * Sink for tools' `ctx.log` and the SDK's own diagnostics — pino-shaped (`fastify.log` fits).
+   * Omitted: `ctx.log` is a no-op and the SDK writes its diagnostics to `console`.
+   */
   logger?: McpToolLogger;
+  /** Record MCP spans and metrics through the global OpenTelemetry API (SDK `openTelemetry`). Default `false`. */
+  openTelemetry?: boolean;
 }
 
 /** The pino-shaped subset `ctx.log` writes through. */

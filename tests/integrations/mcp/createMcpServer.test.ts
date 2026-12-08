@@ -6,7 +6,7 @@
  * client, in memory.
  */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   createMcpServer,
@@ -38,6 +38,33 @@ async function connectMcpClient(server: McpServerInstance) {
   openMcpConnections.push(close);
   return client;
 }
+
+describe("createMcpServer — SDK diagnostics reach the host logger", () => {
+  it("routes the SDK's tool-name warning to config.logger, never console", async () => {
+    const lines: Array<{ obj: object; msg: string }> = [];
+    const sink = (obj: object, msg: string) => lines.push({ obj, msg });
+    const logger = { info: sink, warn: sink, error: sink, debug: sink };
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await createMcpServer({
+        name: "test",
+        logger,
+        tools: [
+          defineTool("bad name", {
+            description: "Name the SDK flags",
+            handler: async () => ({ content: [{ type: "text", text: "x" }] }),
+          }),
+        ],
+      });
+      expect(consoleWarn).not.toHaveBeenCalled();
+    } finally {
+      consoleWarn.mockRestore();
+    }
+    const sdkLines = lines.filter((l) => (l.obj as { mcpSdk?: boolean }).mcpSdk === true);
+    expect(sdkLines.length).toBeGreaterThan(0);
+    expect(sdkLines.some((l) => l.msg.includes("bad name"))).toBe(true);
+  });
+});
 
 describe("createMcpServer — client round-trip", () => {
   it("initializes and lists tools", async () => {

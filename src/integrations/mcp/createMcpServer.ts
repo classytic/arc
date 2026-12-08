@@ -29,6 +29,7 @@ import type {
   McpServer,
   CallToolResult as SdkCallToolResult,
   GetPromptResult as SdkGetPromptResult,
+  SdkLogger,
   ServerContext,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -71,7 +72,11 @@ export async function createMcpServer(
 
   const server = new McpServerCtor(
     { name: config.name, version: config.version ?? "1.0.0" },
-    config.instructions ? { instructions: config.instructions } : undefined,
+    {
+      ...(config.instructions ? { instructions: config.instructions } : {}),
+      ...(config.logger ? { logger: toSdkLogger(config.logger) } : {}),
+      ...(config.openTelemetry ? { openTelemetry: true } : {}),
+    },
   );
 
   if (config.tools) {
@@ -91,6 +96,28 @@ export async function createMcpServer(
   }
 
   return server;
+}
+
+/**
+ * The SDK's console-style diagnostics (`warn('msg', ...rest)`) into a pino-shaped
+ * logger, tagged `mcpSdk` so they are told apart from tools' `ctx.log` lines.
+ */
+export function toSdkLogger(logger: McpToolLogger): SdkLogger {
+  const line =
+    (level: "debug" | "warn") =>
+    (...args: unknown[]) => {
+      const [first, ...rest] = args;
+      const msg = typeof first === "string" ? first : String(first);
+      logger[level](
+        {
+          mcpSdk: true,
+          ...(first instanceof Error ? { err: first } : {}),
+          ...(rest.length > 0 ? { detail: rest } : {}),
+        },
+        msg,
+      );
+    };
+  return { debug: line("debug"), warn: line("warn") };
 }
 
 // ============================================================================

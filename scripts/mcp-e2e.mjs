@@ -165,31 +165,31 @@ try {
 
   // ── 4. CRUD via MCP ──
   console.log("\n[4/6] CRUD operations...");
-  const listResult = await client.callTool({ name: "list_items", arguments: {} });
+  const listResult = await client.callTool({ name: "item_list", arguments: {} });
   const listData = JSON.parse(listResult.content[0].text);
   assert("list returns 3", listData.data?.length === 3, `got ${listData.data?.length}`);
 
-  const createResult = await client.callTool({ name: "create_item", arguments: { name: "Pen", price: 5, category: "office" } });
+  const createResult = await client.callTool({ name: "item_create", arguments: { name: "Pen", price: 5, category: "office" } });
   const createParsed = JSON.parse(createResult.content[0].text);
   const created = createParsed.data ?? createParsed;
   assert("create succeeds", !!created._id, "no _id");
 
-  const getResult = await client.callTool({ name: "get_item", arguments: { id: created._id } });
+  const getResult = await client.callTool({ name: "item_get", arguments: { id: created._id } });
   const getParsed = JSON.parse(getResult.content[0].text);
   const got = getParsed.data ?? getParsed;
   assert("get by id", got.name === "Pen");
 
-  const updateResult = await client.callTool({ name: "update_item", arguments: { id: created._id, name: "Fancy Pen" } });
+  const updateResult = await client.callTool({ name: "item_update", arguments: { id: created._id, name: "Fancy Pen" } });
   const updateParsed = JSON.parse(updateResult.content[0].text);
   const updated = updateParsed.data ?? updateParsed;
   assert("update name", updated.name === "Fancy Pen");
 
-  const deleteResult = await client.callTool({ name: "delete_item", arguments: { id: created._id } });
+  const deleteResult = await client.callTool({ name: "item_delete", arguments: { id: created._id } });
   assert("delete succeeds", !deleteResult.isError);
 
   // ── 5. Filter via QueryParser ──
   console.log("\n[5/6] QueryParser filter integration...");
-  const filterResult = await client.callTool({ name: "list_items", arguments: { category: "gadgets" } });
+  const filterResult = await client.callTool({ name: "item_list", arguments: { category: "gadgets" } });
   const filtered = JSON.parse(filterResult.content[0].text);
   assert("filter by category", filtered.data?.length === 2, `got ${filtered.data?.length}`);
 
