@@ -15,7 +15,7 @@
 | `ownedByUser` | Row-level filter on `userId` |
 | `slugLookup` | `/resource/:slug` in addition to `/:id` |
 | `tree` | Parent-child recursion (category trees etc.) |
-| `multiTenant` | Injects `organizationId` on CREATE **and UPDATE** (v2.9) |
+| `multiTenant` | Injects `organizationId` on CREATE **and UPDATE** |
 | `audited` | Wires [[events]]/audit log for resource ops |
 | `search` | Full-text search route |
 | `filesUpload` | Multipart upload route, S3/local storage |
@@ -44,7 +44,7 @@ Arc's preset only adds the HTTP routes (`GET /deleted`, `POST /:id/restore`) and
 
 For consumer-level coverage, see [tests/adapters/mongokit-soft-delete.test.ts](../tests/adapters/mongokit-soft-delete.test.ts) (HTTP round-trip + TTL index assertions) and [tests/adapters/presets-cross-kit.test.ts](../tests/adapters/presets-cross-kit.test.ts) (sqlitekit parity).
 
-## multiTenant hardening (v2.9)
+## multiTenant hardening
 
 Prior versions ran tenant injection only on CREATE. A member could `PATCH /orders/:id { organizationId: <other-org> }` and move their own doc to another tenant. v2.9 runs injection on UPDATE too — body-supplied `organizationId` is overwritten with caller's scope. Elevated scope still bypasses for admin cross-tenant ops. See [[gotchas]] #12.
 

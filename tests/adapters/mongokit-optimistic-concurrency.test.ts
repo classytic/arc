@@ -51,7 +51,12 @@ describe("optimistic concurrency — ETag / If-Match over mongokit CAS", () => {
         delete: allowPublic(),
       },
     });
-    app = await createApp({ auth: false, logger: false, resources: [resource] });
+    app = await createApp({
+      underPressure: false,
+      auth: false,
+      logger: false,
+      resources: [resource],
+    });
     await app.ready();
   }, 60_000);
 
@@ -140,7 +145,9 @@ describe("optimistic concurrency — refused where it cannot be enforced", () =>
       crud: { list: true, get: true },
     });
     await expect(
-      createApp({ auth: false, logger: false, resources: [resource] }).then((a) => a.ready()),
+      createApp({ underPressure: false, auth: false, logger: false, resources: [resource] }).then(
+        (a) => a.ready(),
+      ),
     ).rejects.toThrow(/optimisticConcurrency/);
   });
 });

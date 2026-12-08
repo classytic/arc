@@ -40,8 +40,10 @@
 
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
+import { clientAddress } from "../scope/clientAddress.js";
 import { getClientId, getOrgId, getUserId } from "../scope/index.js";
 import type { RequestScope } from "../scope/types.js";
+import { ensureAfterResponse } from "../utils/afterResponse.js";
 import { declareRuntimeCapability } from "../utils/runtimeCapabilities.js";
 import type { UsageStore } from "./stores/interface.js";
 import { usagePeriod } from "./stores/interface.js";
@@ -122,7 +124,7 @@ const usagePluginFn: FastifyPluginAsync<UsagePluginOptions> = async (fastify, op
       record: async () => undefined,
       summary: async () => ({}),
       period: usagePeriod,
-      actorOf: (request) => `ip:${request.ip}`,
+      actorOf: (request) => `ip:${clientAddress(request)}`,
       store: noopStore,
     };
     fastify.decorate("usage", noop);
@@ -144,7 +146,7 @@ const usagePluginFn: FastifyPluginAsync<UsagePluginOptions> = async (fastify, op
 
   const defaultActorOf = (request: FastifyRequest): string => {
     const scoped = actorFromScope((request as FastifyRequest & { scope?: RequestScope }).scope);
-    return scoped ?? `ip:${request.ip}`;
+    return scoped ?? `ip:${clientAddress(request)}`;
   };
   const actorOf = (request: FastifyRequest): string =>
     opts.actorOf?.(request) ?? defaultActorOf(request);
@@ -173,20 +175,26 @@ const usagePluginFn: FastifyPluginAsync<UsagePluginOptions> = async (fastify, op
   };
   fastify.decorate("usage", meter);
 
+  // Counts are scheduled through the after-response seam: a serverless platform keeps them alive.
+  const afterResponse = ensureAfterResponse(fastify);
   if (track.requests || track.egress) {
-    fastify.addHook("onResponse", async (request, reply) => {
+    fastify.addHook("onResponse", (request, reply, done) => {
       const path = (request.url ?? "").split("?", 1)[0] ?? "";
-      if (ignores(path)) return;
-      const actor = actorOf(request);
-      if (track.requests) void record(actor, "api.requests", 1);
-      if (track.egress) {
-        const len = Number(reply.getHeader("content-length"));
-        if (Number.isFinite(len) && len > 0) void record(actor, "api.egress.bytes", len);
+      if (!ignores(path)) {
+        const actor = actorOf(request);
+        if (track.requests) afterResponse.schedule(record(actor, "api.requests", 1), request);
+        if (track.egress) {
+          const len = Number(reply.getHeader("content-length"));
+          if (Number.isFinite(len) && len > 0)
+            afterResponse.schedule(record(actor, "api.egress.bytes", len), request);
+        }
       }
+      done();
     });
   }
 
   fastify.addHook("onClose", async () => {
+    await afterResponse.drain();
     await store.close?.();
   });
 };

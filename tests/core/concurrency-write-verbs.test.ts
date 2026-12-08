@@ -66,7 +66,12 @@ async function boot(writes: ResourceWrites, concurrency = true) {
       delete: allowPublic(),
     },
   });
-  app = await createApp({ auth: false, logger: false, resources: [resource] });
+  app = await createApp({
+    underPressure: false,
+    auth: false,
+    logger: false,
+    resources: [resource],
+  });
   await app.ready();
   const patch = (title: string, ifMatch?: string) =>
     (app as FastifyInstance).inject({

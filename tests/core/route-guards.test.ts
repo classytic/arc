@@ -7,6 +7,7 @@
 
 import { methodRegistryPlugin, mongoOperationsPlugin, Repository } from "@classytic/mongokit";
 import { createMongooseAdapter } from "@classytic/mongokit/adapter";
+import type { RouteHandlerMethod } from "fastify";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose, { type Model, Schema } from "mongoose";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -14,7 +15,6 @@ import { BaseController } from "../../src/core/BaseController.js";
 import { defineResource } from "../../src/core/defineResource.js";
 import { createApp } from "../../src/factory/createApp.js";
 import { allowPublic } from "../../src/permissions/index.js";
-import type { RouteHandlerMethod } from "fastify";
 
 interface IItem {
   name: string;

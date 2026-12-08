@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { assertCapacity, evictToSize, touch } from "../../collections/boundedMap.js";
+import { toWebRequest } from "../../utils/webRequest.js";
 import type { BetterAuthHandler, McpAuthResolver, McpAuthResult } from "./types.js";
 
 // ============================================================================
@@ -233,15 +234,6 @@ export { isBetterAuth };
 // ============================================================================
 // Helpers
 // ============================================================================
-
-function toWebRequest(req: FastifyRequest): Request {
-  const protocol = req.protocol ?? "http";
-  const host = req.hostname ?? "localhost";
-  return new Request(`${protocol}://${host}${req.url}`, {
-    method: req.method,
-    headers: req.headers as Record<string, string>,
-  });
-}
 
 async function forwardResponse(reply: FastifyReply, response: Response): Promise<void> {
   reply.status(response.status);

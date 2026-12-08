@@ -144,3 +144,10 @@ export type { EventsDecorator } from "./typeGuards.js";
 export { hasEvents } from "./typeGuards.js";
 // User-object helpers (moved from `/types` in v2.11.0)
 export { getUserId, getUserRoles, normalizeRoles } from "./userHelpers.js";
+// Fastify request → Web Request, for handlers written against the Fetch API
+export {
+  disconnectSignal,
+  type ToWebRequestOptions,
+  toWebRequest,
+  webHeaders,
+} from "./webRequest.js";

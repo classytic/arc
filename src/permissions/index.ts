@@ -147,6 +147,7 @@ import * as presets from "./presets.js";
 
 export {
   buildPermissionMatrix,
+  buildRouteManifest,
   introspectCheck,
   introspectModule,
   introspectRegistry,
@@ -155,6 +156,7 @@ export {
   type PermissionMatrix,
   type PermissionMatrixOptions,
   type PermissionMatrixRegistry,
+  type RouteManifestRegistry,
 } from "./matrix.js";
 export {
   adminOnly,

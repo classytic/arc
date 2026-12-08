@@ -19,7 +19,7 @@
 import { describe, expect, it } from "vitest";
 
 describe("MongoKit 3.5.5 features — built dist smoke test", () => {
-  it("resourceToTools (dist) generates an MCP list_* tool whose handler rewrites geo operator keys", async () => {
+  it("resourceToTools (dist) generates an MCP <resource>_list tool whose handler rewrites geo operator keys", async () => {
     // Indirectly validates the dist's expandOperatorKeys via the public
     // surface — feed a list tool a geo operator arg and inspect what the
     // controller receives. If the dist is missing the geo operator suffixes,
@@ -63,8 +63,8 @@ describe("MongoKit 3.5.5 features — built dist smoke test", () => {
       _pendingHooks: [],
     } as unknown as Parameters<typeof resourceToTools>[0]);
 
-    const listTool = tools.find((t: { name: string }) => t.name === "list_places");
-    if (!listTool) throw new Error("list_places not generated");
+    const listTool = tools.find((t: { name: string }) => t.name === "place_list");
+    if (!listTool) throw new Error("place_list not generated");
 
     await listTool.handler(
       {

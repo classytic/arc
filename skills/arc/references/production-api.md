@@ -91,9 +91,9 @@ rateLimit: { max: 100, keyGenerator: (req) => req.ip }                          
 
 A host `keyGenerator` or `plan` gets no `ipCeiling`. Per-resource budgets: `defineResource({ rateLimit })`.
 
-Shared store down (`redis`/`store`): every call is bounded (`storeFallback.timeoutMs`, 250) and an error or timeout is answered from per-instance memory counters (still limited, never hangs or 500s); one warning per outage, probed every `retryAfterMs` (5000), resumes on its first answer; `storeFallback.onStatus` reports each switch for a health/metrics signal. `storeFallback: false` = the plugin's own behaviour.
+Shared store (`redis`/`store`): `ready` waits for it (`storeFallback.warmupMs`, 5000; then starts degraded, never fails boot); until its first answer a call waits `firstCallTimeoutMs` (2000, a timeout there is no outage), then `timeoutMs` (250). While down, `onOutage` answers: `memory` (default; per instance, `fleetSize: n` → `ceil(max / n)` each), `deny` (503 `arc.rate_limit_unavailable` + Retry-After: OTP/SMS sends, paid quotas, payments), `allow` (no limit, one error log per outage). Probed every `retryAfterMs` (5000); `onStatus` and `GET /_health/ready` (`rateLimit: { mode, since, outages }`) / `getRateLimitStoreStatus(app)` report the mode. `storeFallback: false` = the plugin's own behaviour.
 
-A route's raw `config: { rateLimit: { max, timeWindow, keyGenerator, groupId, allowList } }` runs on arc's resource limiter (same headers, same 429 `arc.rate_limited`). `keyGenerator(req)` replaces the scope/IP key (per device behind one NAT address); `allowList` (keys or `(req, key) => boolean`) skips the limit; `groupId` shares one budget across routes and resources (one group, one `max`/`timeWindow`). Any other option refuses to register.
+A route's raw `config: { rateLimit: { max, timeWindow, keyGenerator, groupId, allowList, onOutage } }` runs on arc's resource limiter (same headers, same 429 `arc.rate_limited`). `keyGenerator(req)` replaces the scope/IP key (per device behind one NAT address); `allowList` (keys or `(req, key) => boolean`) skips the limit; `groupId` shares one budget across routes and resources (one group, one `max`/`timeWindow`); `onOutage` overrides the app's outage answer for that route (also on `rateLimit` of a route or resource). Any other option refuses to register.
 
 ## Bulk preset
 

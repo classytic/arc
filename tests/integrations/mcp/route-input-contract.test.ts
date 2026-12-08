@@ -91,7 +91,7 @@ describe("route tool input = the route's own schema", () => {
   it("a complete union arm reaches ctx.query unchanged", async () => {
     const client = await connect([unionRoute]);
     const result = await client.callTool({
-      name: "summary_report",
+      name: "report_summary",
       arguments: { dateOption: "month", month: "2026-09" },
     });
     expect(isError(result)).toBe(false);
@@ -101,7 +101,7 @@ describe("route tool input = the route's own schema", () => {
   it("an incomplete arm is refused before the handler runs", async () => {
     const client = await connect([unionRoute]);
     const result = await client.callTool({
-      name: "summary_report",
+      name: "report_summary",
       arguments: { dateOption: "month" },
     });
     expect(isError(result)).toBe(true);
@@ -111,7 +111,7 @@ describe("route tool input = the route's own schema", () => {
   it("an unknown key is refused, never stripped into the no-period arm", async () => {
     const client = await connect([unionRoute]);
     const result = await client.callTool({
-      name: "summary_report",
+      name: "report_summary",
       arguments: { period: "2026-Q3" },
     });
     expect(isError(result)).toBe(true);
@@ -121,7 +121,7 @@ describe("route tool input = the route's own schema", () => {
   it("advertises the union arms in tools/list and a GET as read-only", async () => {
     const client = await connect([unionRoute]);
     const { tools } = await client.listTools();
-    const tool = tools.find((t) => t.name === "summary_report");
+    const tool = tools.find((t) => t.name === "report_summary");
     expect(tool?.inputSchema.type).toBe("object");
     expect(JSON.stringify(tool?.inputSchema)).toContain('"month"');
     expect(tool?.annotations?.readOnlyHint).toBe(true);
@@ -138,10 +138,10 @@ describe("route tool input = the route's own schema", () => {
         handler: echo,
       },
     ]);
-    const bad = await client.callTool({ name: "aging_report", arguments: { asOf: "2026-09-30" } });
+    const bad = await client.callTool({ name: "report_aging", arguments: { asOf: "2026-09-30" } });
     expect(isError(bad)).toBe(true);
     const good = await client.callTool({
-      name: "aging_report",
+      name: "report_aging",
       arguments: { asOfDate: "2026-09-30" },
     });
     expect(isError(good)).toBe(false);
@@ -158,9 +158,9 @@ describe("route tool input = the route's own schema", () => {
         handler: echo,
       },
     ]);
-    const bad = await client.callTool({ name: "bare_report", arguments: { month: "2026-09" } });
+    const bad = await client.callTool({ name: "report_bare", arguments: { month: "2026-09" } });
     expect(isError(bad)).toBe(true);
-    const good = await client.callTool({ name: "bare_report", arguments: {} });
+    const good = await client.callTool({ name: "report_bare", arguments: {} });
     expect(isError(good)).toBe(false);
     expect(seen).toHaveLength(1);
   });
@@ -171,13 +171,13 @@ describe("route tool input = the route's own schema", () => {
       controller: { list: async () => ({ data: [] }), get: async () => ({ data: null }) },
     } as unknown as ResourceDefinition;
     const tools = resourceToTools(resource);
-    for (const op of ["list_reports", "get_report"]) {
+    for (const op of ["report_list", "report_get"]) {
       const schema = tools.find((t) => t.name === op)?.inputSchema;
       expect(isZodTypeSchema(schema)).toBe(true);
       if (!isZodTypeSchema(schema)) continue;
       expect(schema.safeParse({ id: "x", statusTypo: "open" }).success).toBe(false);
     }
-    const list = tools.find((t) => t.name === "list_reports")?.inputSchema;
+    const list = tools.find((t) => t.name === "report_list")?.inputSchema;
     expect(toolInputShape(list)).toHaveProperty("page");
     if (isZodTypeSchema(list)) expect(list.safeParse({}).success).toBe(true);
   });
@@ -218,11 +218,11 @@ describe("route tool input = the route's own schema", () => {
   it("the realtime bridge validates a whole schema the same way", async () => {
     const tools = resourceToTools(makeResource([unionRoute]));
     const [bad] = await dispatchRealtimeToolCall(tools, [
-      { id: "1", name: "summary_report", arguments: { period: "Q3" } },
+      { id: "1", name: "report_summary", arguments: { period: "Q3" } },
     ]);
     expect(bad?.isError).toBe(true);
     const [good] = await dispatchRealtimeToolCall(tools, [
-      { id: "2", name: "summary_report", arguments: { dateOption: "year", year: "2026" } },
+      { id: "2", name: "report_summary", arguments: { dateOption: "year", year: "2026" } },
     ]);
     expect(good?.isError).toBeFalsy();
     expect(seen).toEqual([{ dateOption: "year", year: "2026" }]);

@@ -1,0 +1,29 @@
+{
+  "name": "arc-eval-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@classytic/arc": "*",
+    "@classytic/repo-core": "*",
+    "@classytic/sqlitekit": "*",
+    "@fastify/cors": "^11.0.0",
+    "@fastify/helmet": "^13.0.0",
+    "@fastify/rate-limit": "^11.0.0",
+    "@modelcontextprotocol/node": "*",
+    "@modelcontextprotocol/server": "*",
+    "better-sqlite3": "*",
+    "drizzle-orm": "*",
+    "fastify": "^5.12.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "*",
+    "@types/node": "*",
+    "typescript": "*",
+    "vitest": "*"
+  }
+}

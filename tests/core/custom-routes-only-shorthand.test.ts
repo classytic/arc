@@ -2,7 +2,7 @@
  * `customRoutesOnly: true` shorthand on `defineResource`.
  *
  * Pins:
- *   - Expands to disableDefaultRoutes + skipValidation + skipRegistry.
+ *   - Expands to disableDefaultRoutes + skipValidation; the resource stays in the registry.
  *   - Explicit narrow flags win over the shorthand (no clobber).
  *   - Service resource (no adapter, no controller, only custom routes)
  *     boots cleanly under the shorthand — previously required all three
@@ -20,7 +20,7 @@ describe("customRoutesOnly shorthand", () => {
     if (app) await app.close().catch(() => {});
   });
 
-  it("expands to disableDefaultRoutes + skipValidation + skipRegistry", () => {
+  it("expands to disableDefaultRoutes + skipValidation and keeps the registry entry", () => {
     const r = defineResource({
       name: "health",
       customRoutesOnly: true,
@@ -36,16 +36,16 @@ describe("customRoutesOnly shorthand", () => {
 
     expect(r.disableDefaultRoutes).toBe(true);
     expect(r.routes).toHaveLength(1);
-    // Registry skip means no `_registryMeta` populated.
-    expect(r._registryMeta).toBeUndefined();
+    // Served routes stay visible to the registry (manifests, permission matrix, docs).
+    expect(r._registryMeta).toBeDefined();
   });
 
   it("lets explicit narrow flags override the shorthand", () => {
     const r = defineResource({
       name: "audit-view",
       customRoutesOnly: true,
-      // Power user wants OpenAPI docs despite the shorthand.
-      skipRegistry: false,
+      // An explicit skipRegistry is the opt-out.
+      skipRegistry: true,
       routes: [
         {
           method: "GET",
@@ -56,7 +56,7 @@ describe("customRoutesOnly shorthand", () => {
       ],
     });
     expect(r.disableDefaultRoutes).toBe(true);
-    expect(r._registryMeta).toBeDefined();
+    expect(r._registryMeta).toBeUndefined();
   });
 
   it("boots a service resource with no adapter/controller", async () => {

@@ -313,7 +313,9 @@ const ssePlugin: FastifyPluginAsync<SSEOptions> = async (
         | undefined;
       if (typeof authenticate !== "function") {
         // onReady guards against this; fail closed if somehow reached at runtime.
-        void reply.code(401).send({ error: "Unauthorized" });
+        void reply
+          .code(401)
+          .send({ code: "arc.unauthorized", message: "Unauthorized", status: 401 });
         return Promise.resolve();
       }
       return authenticate(request, reply);

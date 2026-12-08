@@ -21,7 +21,9 @@ function flaky() {
     get: async (k: string) => (guard(), inner.get(k)),
     set: async (k: string, v: unknown, ttl?: number) => (guard(), inner.set(k, v, ttl)),
     delete: async (k: string) => (guard(), inner.delete(k)),
-    increment: async (k: string, by?: number, ttl?: number) => (guard(), inner.increment(k, by, ttl)),
+    increment: async (k: string, by?: number, ttl?: number) => (
+      guard(), inner.increment(k, by, ttl)
+    ),
   } as unknown as CacheStore;
   return { store, state };
 }

@@ -43,7 +43,7 @@ describe("MCP tenant preset parity", () => {
   it("enforces every tenant dimension on repository reads", async () => {
     const { repo, call } = fixture({ tenantFields: dimensions });
     await call(
-      "list_tasks",
+      "task_list",
       {},
       { userId: "u1", organizationId: "org-a", context: { branchId: "branch-a" } },
     );
@@ -56,7 +56,7 @@ describe("MCP tenant preset parity", () => {
   });
   it("refuses missing dimensions before reaching the repository", async () => {
     const { repo, call } = fixture({ tenantFields: dimensions });
-    const result = await call("list_tasks", {}, { userId: "u1", organizationId: "org-a" });
+    const result = await call("task_list", {}, { userId: "u1", organizationId: "org-a" });
     expect(result.isError).toBe(true);
     expect(JSON.parse(String(result.content[0]?.text))).toMatchObject({
       status: 403,
@@ -66,13 +66,13 @@ describe("MCP tenant preset parity", () => {
   });
   it("refuses authenticated callers without an organization", async () => {
     const { repo, call } = fixture();
-    const result = await call("list_tasks", {}, { userId: "u1" });
+    const result = await call("task_list", {}, { userId: "u1" });
     expect(result.isError).toBe(true);
     expect(repo.getAll).not.toHaveBeenCalled();
   });
   it("honors declared cross-tenant reads", async () => {
     const { repo, call } = fixture({ crossTenant: ["list"] });
-    await call("list_tasks", {}, { userId: "u1", organizationId: "org-a" });
+    await call("task_list", {}, { userId: "u1", organizationId: "org-a" });
     expect(repo.getAll).toHaveBeenCalledWith(
       expect.objectContaining({ filters: {}, bypassTenant: true }),
     );
@@ -80,7 +80,7 @@ describe("MCP tenant preset parity", () => {
   it("restores all trusted tenant dimensions after create sanitization", async () => {
     const { repo, call } = fixture({ tenantFields: dimensions });
     await call(
-      "create_task",
+      "task_create",
       { title: "new" },
       { userId: "u1", organizationId: "org-a", context: { branchId: "branch-a" } },
     );
@@ -95,7 +95,7 @@ describe("MCP tenant preset parity", () => {
       { tenantFields: dimensions },
       { actions: { process: { id: false, handler } } },
     );
-    const result = await call("process_task", {}, { userId: "u1", organizationId: "org-a" });
+    const result = await call("task_process", {}, { userId: "u1", organizationId: "org-a" });
     expect(result.isError).toBe(true);
     expect(JSON.parse(String(result.content[0]?.text))).toMatchObject({ status: 403 });
     expect(handler).not.toHaveBeenCalled();
@@ -118,7 +118,7 @@ describe("MCP tenant preset parity", () => {
       },
     );
     const result = await call(
-      "inspect_task",
+      "task_inspect",
       {},
       { userId: "u1", organizationId: "org-a", context: { branchId: "branch-a" } },
     );
@@ -144,14 +144,14 @@ describe("MCP tenant preset parity", () => {
       },
     );
     const missing = await call(
-      "aggregation_totals_task",
+      "task_aggregation_totals",
       {},
       { userId: "u1", organizationId: "org-a" },
     );
     expect(missing.isError).toBe(true);
     expect(repo.aggregate).not.toHaveBeenCalled();
     const allowed = await call(
-      "aggregation_totals_task",
+      "task_aggregation_totals",
       {},
       { userId: "u1", organizationId: "org-a", context: { branchId: "branch-a" } },
     );

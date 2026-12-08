@@ -255,8 +255,8 @@ describe("resource-root actions — MCP tool surface", () => {
     });
 
     const tools = resourceToTools(resource);
-    const record = tools.find((t) => t.name === "recordPayment_actionroot-mcp");
-    const propose = tools.find((t) => t.name === "propose_actionroot-mcp");
+    const record = tools.find((t) => t.name === "actionroot-mcp_recordPayment");
+    const propose = tools.find((t) => t.name === "actionroot-mcp_propose");
     expect(record).toBeDefined();
     expect(propose).toBeDefined();
     // Id-bound action: `id` is in the input shape.

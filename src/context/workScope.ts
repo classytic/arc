@@ -25,6 +25,7 @@
  */
 
 import type { DomainEvent } from "@classytic/primitives/events";
+import { closeIdentityMap, settleThen } from "./identityMap.js";
 import { type RequestStore, requestContext, type WorkKind } from "./requestContext.js";
 
 export type { WorkKind } from "./requestContext.js";
@@ -36,7 +37,7 @@ export interface WorkSeed {
   readonly organizationId?: string;
 }
 
-/** Enter a scope for `fn`, or run it inside the active one. */
+/** Enter a scope for `fn`, or run it inside the active one. A scope it opens ends (its identity map closes) when `fn` settles. */
 export function runWorkScope<T>(seed: WorkSeed, fn: () => T): T {
   if (requestContext.get()) return fn();
   const store: RequestStore = {
@@ -45,7 +46,7 @@ export function runWorkScope<T>(seed: WorkSeed, fn: () => T): T {
     startTime: performance.now(),
     ...(seed.organizationId !== undefined ? { organizationId: seed.organizationId } : {}),
   };
-  return requestContext.run(store, fn);
+  return requestContext.run(store, () => settleThen(fn, () => closeIdentityMap(store)));
 }
 
 /**

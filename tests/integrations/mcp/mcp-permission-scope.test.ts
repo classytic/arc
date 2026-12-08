@@ -121,7 +121,7 @@ describe("MCP resourceToTools — AuthorizationDecision.scope propagation", () =
     );
 
     const tools = resourceToTools(resource);
-    const listTool = findTool(tools, "list_jobs");
+    const listTool = findTool(tools, "job_list");
 
     // Session is null (MCP called with auth: false) — the permission check
     // should install the service scope itself.
@@ -152,7 +152,7 @@ describe("MCP resourceToTools — AuthorizationDecision.scope propagation", () =
       controller,
     );
 
-    const getTool = findTool(resourceToTools(resource), "get_job");
+    const getTool = findTool(resourceToTools(resource), "job_get");
     await getTool.handler({ id: "job-1" }, toolCtx(null));
 
     expect(calls[0]?.op).toBe("get");
@@ -191,7 +191,7 @@ describe("MCP resourceToTools — AuthorizationDecision.scope propagation", () =
       controller,
     );
 
-    const listTool = findTool(resourceToTools(resource), "list_jobs");
+    const listTool = findTool(resourceToTools(resource), "job_list");
     await listTool.handler({}, toolCtx(existingSession));
 
     const meta = metadataOf(calls[0]?.req);
@@ -220,7 +220,7 @@ describe("MCP resourceToTools — AuthorizationDecision.scope propagation", () =
       controller,
     );
 
-    const listTool = findTool(resourceToTools(resource), "list_jobs");
+    const listTool = findTool(resourceToTools(resource), "job_list");
     const result = await listTool.handler({}, toolCtx(null));
 
     expect(result.isError).toBe(true);
@@ -250,7 +250,7 @@ describe("MCP resourceToTools — AuthorizationDecision.scope propagation", () =
       controller,
     );
 
-    const listTool = findTool(resourceToTools(resource), "list_jobs");
+    const listTool = findTool(resourceToTools(resource), "job_list");
     await listTool.handler({}, toolCtx(null));
 
     const meta = metadataOf(calls[0]?.req);

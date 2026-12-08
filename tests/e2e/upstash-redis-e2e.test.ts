@@ -19,8 +19,6 @@
  *   npm run test:e2e -- tests/e2e/upstash-redis-e2e.test.ts
  */
 
-import "dotenv/config";
-
 import Fastify, { type FastifyInstance } from "fastify";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

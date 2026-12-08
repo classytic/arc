@@ -1,21 +1,19 @@
 /**
- * Arc CLI - Doctor Command
- *
- * Health check utility that validates the development environment.
- * Checks Node.js version, dependencies, configuration, the env variables the
- * project's own dependencies and `.env.example` imply, and static notes
- * (proxy trust, readiness checks). Static only: it never boots the app.
+ * `arc doctor [entry] [--json] [--fix]`: environment checks, static source notes and, given an
+ * entry, arc's known pitfalls in the resources it exports. It never boots the app. Every check
+ * has a catalogued code; `--json` prints `{ checks }` only; any `fail` sets exit code 1.
  */
 
-import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
+import { type Dirent, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, parse, resolve } from "node:path";
-
-interface CheckResult {
-  /** `info` is a note: printed, never counted as a warning or failure. */
-  status: "pass" | "warn" | "fail" | "info";
-  label: string;
-  detail?: string;
-}
+import { loadResourceDefinitions } from "../utils/loadResourcesFromEntry.js";
+import { currentAgentRulesBlock, upsertAgentRules } from "./agentsMd.js";
+import {
+  type DoctorCheck,
+  type DoctorStatus,
+  doctorCheck,
+  resourceDoctorChecks,
+} from "./doctorResources.js";
 
 /**
  * Env vars implied by an installed dependency. `names[0]` is the one reported; any of `names`
@@ -41,13 +39,22 @@ const ENV_BY_DEPENDENCY: ReadonlyArray<{ deps: string[]; names: string[]; detail
 
 const ENV_TEMPLATES = [".env.example", ".env.sample", ".env.template"];
 
+/** `label (detail)`, the human line and the JSON `message`. */
+function line(label: string, detail?: string): string {
+  return detail ? `${label} (${detail})` : label;
+}
+
+function envCheck(status: DoctorStatus, label: string, detail?: string): DoctorCheck {
+  return doctorCheck({ code: "doctor-env-var", status, message: line(label, detail) });
+}
+
 /** `KEY=` names from a dotenv-style file; empty when it is absent. */
 function readEnvKeys(file: string): string[] {
   if (!existsSync(file)) return [];
   try {
     return readFileSync(file, "utf-8")
       .split(/\r?\n/)
-      .map((line) => /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line)?.[1])
+      .map((l) => /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(l)?.[1])
       .filter((k): k is string => k !== undefined);
   } catch {
     return [];
@@ -57,12 +64,12 @@ function readEnvKeys(file: string): string[] {
 /**
  * Env checks derived from the project, not a fixed list: a var is checked when an installed
  * dependency needs it, or when the project's `.env.example` declares it. A var counts as set
- * when it is in the environment or in `./.env` (doctor never boots or loads the app).
+ * when it is in the environment or in `./.env`.
  */
-function envChecks(allDeps: Record<string, string>, cwd: string): CheckResult[] {
+function envChecks(allDeps: Record<string, string>, cwd: string): DoctorCheck[] {
   const configured = new Set(readEnvKeys(resolve(cwd, ".env")));
   const isSet = (name: string) => Boolean(process.env[name]) || configured.has(name);
-  const out: CheckResult[] = [];
+  const out: DoctorCheck[] = [];
   const covered = new Set<string>();
 
   for (const rule of ENV_BY_DEPENDENCY) {
@@ -71,14 +78,16 @@ function envChecks(allDeps: Record<string, string>, cwd: string): CheckResult[] 
     for (const n of rule.names) covered.add(n);
     const found = rule.names.find(isSet);
     if (found) {
-      out.push({ status: "pass", label: `${found} set` });
+      out.push(envCheck("pass", `${found} set`));
     } else {
       const also = rule.names.slice(1);
-      out.push({
-        status: "warn",
-        label: `${rule.names[0]} not set`,
-        detail: `${rule.detail} (${dep} installed)${also.length ? `; also accepted: ${also.join(", ")}` : ""}`,
-      });
+      out.push(
+        envCheck(
+          "warn",
+          `${rule.names[0]} not set`,
+          `${rule.detail} (${dep} installed)${also.length ? `; also accepted: ${also.join(", ")}` : ""}`,
+        ),
+      );
     }
   }
 
@@ -87,9 +96,7 @@ function envChecks(allDeps: Record<string, string>, cwd: string): CheckResult[] 
     for (const name of readEnvKeys(resolve(cwd, template))) {
       if (covered.has(name)) continue;
       covered.add(name);
-      if (!isSet(name)) {
-        out.push({ status: "warn", label: `${name} not set`, detail: `declared in ${template}` });
-      }
+      if (!isSet(name)) out.push(envCheck("warn", `${name} not set`, `declared in ${template}`));
     }
   }
   return out;
@@ -119,7 +126,7 @@ function readProjectSource(cwd: string): string {
         try {
           chunks.push(readFileSync(full, "utf-8"));
         } catch {
-          // unreadable — skip
+          // unreadable: skip
         }
       }
     }
@@ -128,185 +135,259 @@ function readProjectSource(cwd: string): string {
 }
 
 /** Static notes arc cannot decide at boot: proxy trust and empty readiness. */
-function sourceNotes(cwd: string): CheckResult[] {
+function sourceNotes(cwd: string): DoctorCheck[] {
   const source = readProjectSource(cwd);
   if (!/createApp|createWorker/.test(source)) return [];
-  const notes: CheckResult[] = [];
-  if (!/\btrustProxy\b/.test(source)) {
-    notes.push({
-      status: "info",
-      label: "trustProxy not set in source",
-      detail:
-        "preset 'production' defaults to false; behind a load balancer request.ip is then the proxy's address (rate limits, audit). Set it explicitly",
-    });
+  const notes: DoctorCheck[] = [];
+  if (!/\btrustProxy\b|\btrustedProxies\b/.test(source)) {
+    notes.push(
+      doctorCheck({
+        code: "doctor-trust-proxy-unset",
+        status: "info",
+        message: line(
+          "trustProxy not set in source",
+          "preset 'production' defaults to false; behind a load balancer or Cloudflare request.ip is then the proxy's address (rate limits, audit). Set trustedProxies (cloudflare, hops, cidrs) or trustProxy explicitly",
+        ),
+      }),
+    );
   }
   if (!/\bhealthChecks\b|\bchecks\s*:/.test(source)) {
-    notes.push({
-      status: "info",
-      label: "no readiness checks found in source",
-      detail:
-        "/_health/ready can never report not_ready; add module healthChecks or arcPlugins.health.checks",
-    });
+    notes.push(
+      doctorCheck({
+        code: "doctor-readiness-checks-missing",
+        status: "info",
+        message: line(
+          "no readiness checks found in source",
+          "/_health/ready can never report not_ready; add module healthChecks or arcPlugins.health.checks",
+        ),
+      }),
+    );
   }
   return notes;
 }
 
-export async function doctor(_args: string[] = []): Promise<void> {
-  console.log("\nArc Doctor\n");
+function environmentChecks(cwd: string): DoctorCheck[] {
+  const results: DoctorCheck[] = [];
 
-  const results: CheckResult[] = [];
-  const cwd = process.cwd();
-
-  // 1. Node.js version
   const nodeVersion = process.versions.node;
-  const nodeMajor = parseInt(nodeVersion.split(".")[0] ?? "0", 10);
-  if (nodeMajor >= 22) {
-    results.push({ status: "pass", label: `Node.js ${nodeVersion}`, detail: "required: >=22" });
-  } else {
-    results.push({ status: "fail", label: `Node.js ${nodeVersion}`, detail: "required: >=22" });
-  }
+  const nodeMajor = Number(nodeVersion.split(".")[0] ?? "0");
+  results.push(
+    doctorCheck({
+      code: "doctor-node-version",
+      status: nodeMajor >= 22 ? "pass" : "fail",
+      message: line(`Node.js ${nodeVersion}`, "required: >=22"),
+    }),
+  );
 
-  // 2. Find nearest package.json
   const pkg = findPackageJson(cwd);
-  const allDeps = {
-    ...(pkg?.dependencies ?? {}),
-    ...(pkg?.devDependencies ?? {}),
-  };
+  const allDeps = { ...(pkg?.dependencies ?? {}), ...(pkg?.devDependencies ?? {}) };
 
-  // 3. Arc version
   const arcVersion = allDeps["@classytic/arc"];
-  if (arcVersion) {
-    results.push({ status: "pass", label: `@classytic/arc ${arcVersion}` });
-  } else {
-    results.push({ status: "warn", label: "@classytic/arc not found in dependencies" });
-  }
+  results.push(
+    doctorCheck({
+      code: "doctor-arc-dependency",
+      status: arcVersion ? "pass" : "warn",
+      message: arcVersion
+        ? `@classytic/arc ${arcVersion}`
+        : "@classytic/arc not found in dependencies",
+    }),
+  );
 
-  // 4. Fastify version
   const fastifyVersion = allDeps.fastify;
   if (fastifyVersion) {
     const clean = fastifyVersion.replace(/^[\^~>=<]+/, "").split("-")[0] ?? "0.0.0";
-    const major = parseInt(clean.split(".")[0] ?? "0", 10);
-    if (major >= 5) {
-      results.push({
-        status: "pass",
-        label: `fastify ${fastifyVersion}`,
-        detail: "required: ^5.0.0",
-      });
-    } else {
-      results.push({
+    const ok = Number(clean.split(".")[0] ?? "0") >= 5;
+    results.push(
+      doctorCheck({
+        code: "doctor-fastify-version",
+        status: ok ? "pass" : "fail",
+        message: line(
+          `fastify ${fastifyVersion}`,
+          ok ? "required: ^5.0.0" : "required: ^5.0.0, Arc requires Fastify 5",
+        ),
+      }),
+    );
+  } else {
+    results.push(
+      doctorCheck({
+        code: "doctor-fastify-version",
         status: "fail",
-        label: `fastify ${fastifyVersion}`,
-        detail: "required: ^5.0.0 — Arc requires Fastify 5",
-      });
-    }
-  } else {
-    results.push({
-      status: "fail",
-      label: "fastify not found in dependencies",
-      detail: "required: ^5.0.0",
-    });
+        message: line("fastify not found in dependencies", "required: ^5.0.0"),
+      }),
+    );
   }
 
-  // 5. tsconfig.json
-  const tsconfigPath = resolve(cwd, "tsconfig.json");
-  if (existsSync(tsconfigPath)) {
-    try {
-      const raw = readFileSync(tsconfigPath, "utf-8");
-      // Strip single-line comments for JSON parsing
-      const stripped = raw.replace(/\/\/.*$/gm, "");
-      const tsconfig = JSON.parse(stripped);
-      const moduleRes = tsconfig?.compilerOptions?.moduleResolution;
-      if (moduleRes && !["nodenext", "node16", "bundler"].includes(moduleRes.toLowerCase())) {
-        results.push({
-          status: "warn",
-          label: "tsconfig.json found",
-          detail: `moduleResolution "${moduleRes}" — recommend "NodeNext" or "Bundler"`,
-        });
-      } else {
-        results.push({ status: "pass", label: "tsconfig.json found" });
-      }
-    } catch {
-      results.push({ status: "pass", label: "tsconfig.json found" });
-    }
-  } else {
-    results.push({ status: "warn", label: "tsconfig.json not found" });
-  }
+  results.push(tsconfigCheck(cwd));
 
-  // 6. Peer / optional dependencies
   const optionalDeps: Array<{ name: string; purpose: string }> = [
     { name: "@fastify/rate-limit", purpose: "rate limiting" },
     { name: "@fastify/helmet", purpose: "security headers" },
     { name: "@fastify/cors", purpose: "CORS support" },
   ];
-
   for (const dep of optionalDeps) {
-    if (allDeps[dep.name]) {
-      results.push({ status: "pass", label: `${dep.name} installed` });
-    } else {
-      results.push({
+    results.push(
+      doctorCheck({
+        code: "doctor-optional-dependency",
+        status: allDeps[dep.name] ? "pass" : "warn",
+        message: allDeps[dep.name]
+          ? `${dep.name} installed`
+          : line(`${dep.name} not installed`, `${dep.purpose} disabled`),
+      }),
+    );
+  }
+  if (allDeps["better-auth"]) {
+    results.push(
+      doctorCheck({
+        code: "doctor-optional-dependency",
+        status: "pass",
+        message: `better-auth ${allDeps["better-auth"]}`,
+      }),
+    );
+  }
+
+  results.push(...envChecks(allDeps, cwd));
+  results.push(...sourceNotes(cwd));
+  return results;
+}
+
+function tsconfigCheck(cwd: string): DoctorCheck {
+  const tsconfigPath = resolve(cwd, "tsconfig.json");
+  if (!existsSync(tsconfigPath)) {
+    return doctorCheck({
+      code: "doctor-tsconfig",
+      status: "warn",
+      message: "tsconfig.json not found",
+    });
+  }
+  try {
+    const stripped = readFileSync(tsconfigPath, "utf-8").replace(/\/\/.*$/gm, "");
+    const moduleRes = JSON.parse(stripped)?.compilerOptions?.moduleResolution;
+    if (moduleRes && !["nodenext", "node16", "bundler"].includes(String(moduleRes).toLowerCase())) {
+      return doctorCheck({
+        code: "doctor-tsconfig",
         status: "warn",
-        label: `${dep.name} not installed`,
-        detail: `${dep.purpose} disabled`,
+        message: line(
+          "tsconfig.json found",
+          `moduleResolution "${moduleRes}", recommend "NodeNext" or "Bundler"`,
+        ),
       });
     }
+  } catch {
+    // unparsable tsconfig: tsc reports it; doctor only checks moduleResolution
   }
+  return doctorCheck({ code: "doctor-tsconfig", status: "pass", message: "tsconfig.json found" });
+}
 
-  // 7. Better Auth detection
-  if (allDeps["better-auth"]) {
-    results.push({ status: "pass", label: `better-auth ${allDeps["better-auth"]}` });
+/** Load the entry's resources and run the resource checks; the scan must see at least one. */
+async function entryChecks(entryPath: string): Promise<DoctorCheck[]> {
+  let resources: Awaited<ReturnType<typeof loadResourceDefinitions>>;
+  try {
+    resources = await loadResourceDefinitions(entryPath);
+  } catch (err) {
+    return [
+      doctorCheck({
+        code: "doctor-entry-load-failed",
+        status: "fail",
+        message: `${entryPath}: ${err instanceof Error ? err.message : String(err)}`,
+      }),
+    ];
   }
+  const routes = resources.reduce((n, r) => n + (r.routes?.length ?? 0), 0);
+  const actions = resources.reduce((n, r) => n + Object.keys(r.actions ?? {}).length, 0);
+  const scan = doctorCheck({
+    code: "doctor-resource-scan",
+    status: resources.length > 0 ? "pass" : "fail",
+    message:
+      resources.length > 0
+        ? `scanned ${resources.length} resource${resources.length === 1 ? "" : "s"}, ${routes} routes, ${actions} actions in ${entryPath}`
+        : `no defineResource() results exported by ${entryPath}`,
+  });
+  return [scan, ...resourceDoctorChecks(resources)];
+}
 
-  // 8. Environment variables — only what this project installs or declares
-  results.push(...envChecks(allDeps, cwd));
-
-  // 9. Notes from a static scan of the project's source (no boot)
-  results.push(...sourceNotes(cwd));
-
-  // Print results
-  let passCount = 0;
-  let warnCount = 0;
-  let failCount = 0;
-
-  for (const r of results) {
-    const icon =
-      r.status === "pass"
-        ? "[pass]"
-        : r.status === "warn"
-          ? "[warn]"
-          : r.status === "info"
-            ? "[info]"
-            : "[FAIL]";
-    const detail = r.detail ? ` (${r.detail})` : "";
-    console.log(`  ${icon} ${r.label}${detail}`);
-
-    if (r.status === "pass") passCount++;
-    else if (r.status === "warn") warnCount++;
-    else if (r.status === "fail") failCount++;
+/** The AGENTS.md arc block, when the file exists: current, stale, or rewritten under `--fix`. */
+function agentsMdCheck(cwd: string, fix: boolean): DoctorCheck[] {
+  const target = resolve(cwd, "AGENTS.md");
+  if (!existsSync(target)) return [];
+  const existing = readFileSync(target, "utf8");
+  const next = upsertAgentRules(existing, currentAgentRulesBlock());
+  if (existing === next) {
+    return [
+      doctorCheck({
+        code: "doctor-agents-md-stale",
+        status: "pass",
+        message: "AGENTS.md arc block is current",
+      }),
+    ];
   }
-
-  console.log(`\n${passCount} passed, ${warnCount} warnings, ${failCount} failures\n`);
-
-  if (failCount > 0) {
-    process.exitCode = 1;
+  if (fix) {
+    writeFileSync(target, next);
+    return [
+      doctorCheck({
+        code: "doctor-agents-md-stale",
+        status: "pass",
+        message: "AGENTS.md arc block rewritten for the installed arc",
+      }),
+    ];
   }
+  return [
+    doctorCheck({
+      code: "doctor-agents-md-stale",
+      status: "warn",
+      message: "AGENTS.md arc block is stale or missing",
+    }),
+  ];
+}
+
+const TAG: Record<DoctorStatus, string> = {
+  pass: "[pass]",
+  warn: "[warn]",
+  info: "[info]",
+  fail: "[FAIL]",
+};
+
+function printHuman(checks: readonly DoctorCheck[]): void {
+  console.log("\nArc Doctor\n");
+  const count: Record<DoctorStatus, number> = { pass: 0, warn: 0, fail: 0, info: 0 };
+  for (const c of checks) {
+    const where = [c.resource && `resource '${c.resource}'`, c.route].filter(Boolean).join(" ");
+    console.log(`  ${TAG[c.status]} ${where ? `${where}: ` : ""}${c.message}`);
+    if (c.resource && c.status !== "pass" && c.fix) console.log(`         fix: ${c.fix}`);
+    count[c.status]++;
+  }
+  console.log(`\n${count.pass} passed, ${count.warn} warnings, ${count.fail} failures\n`);
+}
+
+export async function doctor(args: string[] = []): Promise<void> {
+  const json = args.includes("--json");
+  const fix = args.includes("--fix");
+  const entryPath = args.find((a) => !a.startsWith("--"));
+  const cwd = process.cwd();
+
+  const checks: DoctorCheck[] = [
+    ...environmentChecks(cwd),
+    ...(entryPath ? await entryChecks(entryPath) : []),
+    ...agentsMdCheck(cwd, fix),
+  ];
+
+  if (json) console.log(JSON.stringify({ checks }, null, 2));
+  else printHuman(checks);
+
+  if (checks.some((c) => c.status === "fail")) process.exitCode = 1;
 }
 
 function findPackageJson(dir: string): Record<string, Record<string, string>> | null {
-  // Walk up the directory tree until we find package.json or hit the root
   let current = resolve(dir);
   const root = parse(current).root;
-
   while (current !== root) {
     const p = join(current, "package.json");
     try {
-      if (existsSync(p)) {
-        return JSON.parse(readFileSync(p, "utf-8"));
-      }
+      if (existsSync(p)) return JSON.parse(readFileSync(p, "utf-8"));
     } catch {
-      // Skip unreadable files
+      // unreadable package.json: keep walking
     }
     const parent = dirname(current);
-    if (parent === current) break; // reached filesystem root
+    if (parent === current) break;
     current = parent;
   }
   return null;

@@ -69,6 +69,7 @@ describe("streamResponse auto-pipe", () => {
     // missing.
     const resource = defineResource({
       name: "ds",
+      prefix: "/dss",
       customRoutesOnly: true,
       routes: [
         {
@@ -199,6 +200,7 @@ describe("streamResponse execution-model invariant", () => {
     // was switched on.
     const resource = defineResource({
       name: "stream-this",
+      prefix: "/stream-thiss",
       crud: false,
       routes: [
         {

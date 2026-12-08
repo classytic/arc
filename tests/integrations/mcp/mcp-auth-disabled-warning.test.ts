@@ -128,7 +128,7 @@ describe("mcpPlugin — auth: false WARN", () => {
     expect(warning).toBeDefined();
     expect(warning).toContain("/mcp/danger");
     // At least one tool name should appear so the host sees the surface
-    expect(warning).toMatch(/list_products|get_product|create_product/);
+    expect(warning).toMatch(/product_list|product_get|product_create/);
   });
 
   it("does NOT warn when auth is a function (custom auth)", async () => {

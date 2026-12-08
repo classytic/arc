@@ -20,8 +20,9 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadResources } from "../../src/factory/loadResources.js";
+import { runScopedDir } from "../_support/fixture-dir.js";
 
-const TMP = join(import.meta.dirname, "__tmp_zero_match__");
+const TMP = runScopedDir(import.meta.dirname, "__tmp_zero_match__");
 
 describe("loadResources — zero-match WARN (v2.11)", () => {
   beforeAll(() => {

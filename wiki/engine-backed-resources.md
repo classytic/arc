@@ -17,7 +17,7 @@ const txnRepo = engine.repositories.transaction;
 export default defineResource({ adapter: createMongooseAdapter({ ... txnRepo ... }) });
 ```
 
-Pre-2.11 hosts worked around this by writing parallel `createXResource(engine)` factory files imported manually, OR by force-registering each resource as a Fastify plugin AFTER bootstrap. Both leak boot order into business code.
+The workarounds (parallel `createXResource(engine)` factory files imported manually, or force-registering each resource as a Fastify plugin AFTER bootstrap) both leak boot order into business code.
 
 ## Canonical answer — factory exports + `resources` factory
 
@@ -78,13 +78,13 @@ await createApp({
 });
 ```
 
-`resources` accepts an array OR a function (sync or async). The function form runs AFTER `bootstrap[]`, so engines initialised in bootstrap are guaranteed live. The factory contract is the canonical answer to "my repository lives in an async-booted engine"; pre-2.11 hosts wrote per-resource lazy-bridge adapters (boilerplate). Explicit `resources` always wins over `resourceDir` auto-discovery, including when the factory returns `[]`.
+`resources` accepts an array OR a function (sync or async). The function form runs AFTER `bootstrap[]`, so engines initialised in bootstrap are guaranteed live. The factory contract is the canonical answer to "my repository lives in an async-booted engine"; no per-resource lazy-bridge adapter is needed. Explicit `resources` always wins over `resourceDir` auto-discovery, including when the factory returns `[]`.
 
 ## Why this beats manual force-register
 
 - **Single ordering rule.** `bootstrap[]` → `resources` factory → register. No "this resource is special, register it from plugin X."
 - **Auto-discovery still works.** `loadResources` walks the directory and calls each file's factory with the same context — no per-resource `exclude: [...]` lists.
-- **No skip-log noise.** Pre-2.11 the auto-discovery walker would `skip` files whose default export wasn't a `ResourceLike` and emit a confusing diagnostic. The factory branch (path 4) handles those cleanly.
+- **No skip-log noise.** A file whose default export is a factory rather than a `ResourceLike` goes through the factory branch (path 4), not a skip diagnostic.
 - **Failures are typed.** A factory that throws or returns a non-resource is reported separately from "no default export with `toPlugin`" so you can distinguish "I forgot the export" from "the engine wasn't ready."
 
 ## When NOT to use a factory export
@@ -96,4 +96,4 @@ await createApp({
 
 - [[factory]] — `createApp` entry + the broader resource-loading API
 - [[core]] — what `defineResource` produces
-- [[gotchas]] — boot-order traps and the lifecycle slot fixed in 2.11.x
+- [[gotchas]] — boot-order traps and the lifecycle slot

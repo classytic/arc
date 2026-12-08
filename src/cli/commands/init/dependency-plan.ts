@@ -32,52 +32,51 @@ export const SCAFFOLD_DEP_VERSIONS = {
   // pagination, adapter contract, and filter helpers from there).
   // `@classytic/primitives` is REQUIRED for events.
   core: {
-    "@classytic/arc": "^2.33.0",
+    "@classytic/arc": "^2.56.0",
     // 0.x carets never float across minors (^0.9.1 can't resolve 0.11.x),
     // so these MUST track published latest, not just arc's peer floors.
-    "@classytic/primitives": "^0.21.0",
-    "@classytic/repo-core": "^0.21.0",
-    "@fastify/cors": "^11.2.0",
-    "@fastify/helmet": "^13.0.2",
-    "@fastify/rate-limit": "^10.3.0",
-    "@fastify/sensible": "^6.0.4",
-    "@fastify/under-pressure": "^9.0.3",
-    dotenv: "^17.4.2",
-    fastify: "^5.8.5",
+    "@classytic/primitives": "^0.39.0",
+    "@classytic/repo-core": "^0.40.0",
+    "@fastify/cors": "^11.4.3",
+    "@fastify/helmet": "^13.2.1",
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/sensible": "^6.0.8",
+    "@fastify/under-pressure": "^9.2.2",
+    fastify: "^5.12.8",
     // Typed, fail-fast environment validation in src/config/index.ts.
     // Also arc's own validation peer — one schema dialect across the stack.
-    zod: "^4.3.6",
+    zod: "^4.6.7",
   },
   // Auth presets — picked by `config.auth`
   authJwt: {
-    "@fastify/jwt": "^10.1.0",
+    "@fastify/jwt": "^10.2.9",
     bcryptjs: "^3.0.3",
   },
   authBetterAuth: {
-    "better-auth": "^1.6.11",
+    "better-auth": "^1.7.29",
     // mongodb 7 — mongoose 9 ships bson@7, so the top-level mongodb peer
     // must also use bson@7 or BA's mongo-adapter throws
     // `BSONVersionError: bson types must be from bson 7.x.x` on every
     // user/org write.
-    mongodb: "^7.2.0",
+    mongodb: "^7.9.1",
   },
   authBetterAuthApiKey: {
-    "@better-auth/api-key": "^1.6.11",
+    "@better-auth/api-key": "^1.7.29",
   },
   // Adapter presets — picked by `config.adapter`. The kit ships its own
   // arc-compatible adapter at `<kit>/adapter` (arc 2.12+); the kit owns
   // the driver peer (mongoose for mongokit, etc.).
   adapterMongokit: {
     // 3.21+ — adapter defaults schemaGenerator to buildCrudSchemasFromModel
-    "@classytic/mongokit": "^3.21.0",
-    mongoose: "^9.6.2",
+    "@classytic/mongokit": "^3.48.0",
+    mongoose: "^9.13.2",
   },
   // Dev tooling — common to every project
   devCommon: {
     // Biome = formatter + linter in one, zero-config. `npm run lint`.
-    "@biomejs/biome": "^2.4.15",
-    "pino-pretty": "^13.1.3",
-    vitest: "^4.1.7",
+    "@biomejs/biome": "^2.6.10",
+    "pino-pretty": "^13.2.0",
+    vitest: "^5.1.2",
   },
   // Dev tooling — mongokit scaffolds only. mongodb-memory-server downloads
   // a full MongoDB binary on install (~hundreds of MB, network + disk) —
@@ -86,12 +85,12 @@ export const SCAFFOLD_DEP_VERSIONS = {
   // `config.adapter === 'mongokit'` (templates/auth.ts), so the dep group
   // mirrors that exact condition.
   devMongokit: {
-    "mongodb-memory-server": "^11.1.0",
+    "mongodb-memory-server": "^11.4.0",
   },
   devTypescript: {
     // @types/node tracks Node.js major — pin to 22 to match arc's >=22 requirement
-    "@types/node": "^22.10.0",
-    tsx: "^4.22.3",
+    "@types/node": "^22.20.7",
+    tsx: "^4.23.15",
     // TS 7 = the Go-native compiler (GA 2026-07); type-checking is identical
     // to 6.0 but ~10x faster. Scaffolds only use `tsc` (no compiler-API tools),
     // so hosts get the speedup with zero migration surface.

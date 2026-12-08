@@ -11,6 +11,7 @@
  */
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
+import { scheduleAfterResponse } from "../../utils/afterResponse.js";
 import {
   batchedDelivery,
   type InvalidationBatch,
@@ -126,7 +127,12 @@ const httpCachePluginImpl: FastifyPluginAsync<HttpCacheOptions> = async (
     stats.purge(event);
     observer?.onPurge?.(event);
   };
+  // Relays run where the role runs them (createApp sets arc.role); elsewhere each write relays after the response.
+  const role = fastify.arc?.role ?? "all";
+  const relayOnInterval = role === "all" || role === "relay" || role === "scheduler";
+  const schedule = (task: Promise<unknown>): void => scheduleAfterResponse(fastify, task);
   const invalidator = createInvalidator({
+    schedule,
     purger,
     delivery,
     windowMs: opts.batchWindowMs ?? 100,
@@ -144,7 +150,7 @@ const httpCachePluginImpl: FastifyPluginAsync<HttpCacheOptions> = async (
     },
     log: fastify.log,
   });
-  await delivery.start({ purger, report, log: fastify.log });
+  await delivery.start({ purger, report, log: fastify.log, relayOnInterval, schedule });
   fastify.decorateRequest(kBody, null);
   fastify.decorateRequest(kSkip, false);
 

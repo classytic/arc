@@ -61,7 +61,7 @@ export function buildPipelineHandler<T>(
  * failures into a generic `Error` and dropped everything except `statusCode`.
  *
  * Handler throws still bubble out — the caller's try/catch handles `onError`
- * shaping and the generic `ACTION_FAILED` fallback.
+ * shaping; everything else reaches the app error handler.
  */
 export function buildActionPipelineHandler(
   handler: (id: string, data: Record<string, unknown>, req: RequestWithExtras) => Promise<unknown>,

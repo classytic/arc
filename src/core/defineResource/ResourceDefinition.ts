@@ -39,12 +39,13 @@ import type {
   ResourceConfig,
   ResourceExtensions,
   ResourceIdempotencyConfig,
-  ResourceMetadata,
   ResourcePermissions,
   RouteDefinition,
   RouteSchemaOptions,
 } from "../../types/index.js";
 import { pluralize } from "../../utils/pluralize.js";
+import type { ResourceDeclaration } from "../inferResource.js";
+import type { DeclaredConfigFacts } from "./deprecations.js";
 import type { ResourceDiagnostic } from "./diagnostics.js";
 import { buildResourcePlugin } from "./plugin.js";
 
@@ -65,7 +66,9 @@ export interface ResolvedResourceConfig<TDoc = AnyRecord> extends ResourceConfig
   }>;
 }
 
-export class ResourceDefinition<TDoc = AnyRecord> {
+/** `TDeclaration` is type-only and read by `InferResource`; no member may use it (see inferResource.ts). */
+// biome-ignore lint/correctness/noUnusedVariables: a phantom parameter; a member using it makes resources unassignable.
+export class ResourceDefinition<TDoc = AnyRecord, TDeclaration = ResourceDeclaration> {
   // ── Identity ──
   readonly name: string;
   readonly displayName: string;
@@ -144,6 +147,8 @@ export class ResourceDefinition<TDoc = AnyRecord> {
    * `ResourceConfig.mcp` for the host-facing surface.
    */
   readonly mcp: boolean;
+  /** The resource segment of its MCP tool names (`mcp: { name }`); the resource `name` when unset. */
+  readonly mcpName?: string;
 
   // ── Multi-tenant / id config (stored for MCP auto-controller creation) ──
   readonly tenantField?: string | false;
@@ -176,6 +181,9 @@ export class ResourceDefinition<TDoc = AnyRecord> {
     priority: number;
   }>;
   _registryMeta?: RegisterOptions;
+
+  /** What the caller's config spelled that normalisation erases; read by `arc doctor`. */
+  _declared?: DeclaredConfigFacts;
 
   /**
    * Boot-time validation diagnostics (non-fatal — hard errors throw
@@ -261,7 +269,7 @@ export class ResourceDefinition<TDoc = AnyRecord> {
     // `displayName: "Post"` still get a group called "Posts" without
     // declaring the plural twice.
     this.tag = config.tag ?? pluralize(this.displayName);
-    this.prefix = config.prefix ?? `/${config.name}s`;
+    this.prefix = config.prefix ?? `/${pluralize(config.name)}`;
     this.skipGlobalPrefix = config.skipGlobalPrefix ?? false;
 
     this.adapter = config.adapter;
@@ -324,6 +332,7 @@ export class ResourceDefinition<TDoc = AnyRecord> {
 
     // Default-allow for MCP — opt-out is explicit `mcp: false`.
     this.mcp = config.mcp !== false;
+    this.mcpName = typeof config.mcp === "object" ? config.mcp.name : undefined;
 
     // `referenceData` is a thin marker — the actual defaults
     // (read-only `crud`, fetch-all limits, aggressive cache) are
@@ -435,38 +444,6 @@ export class ResourceDefinition<TDoc = AnyRecord> {
       schema: meta.schema,
       description: meta.description,
     }));
-  }
-
-  /** Resource metadata — shape consumed by registry / introspection. */
-  getMetadata(): ResourceMetadata {
-    return {
-      name: this.name,
-      displayName: this.displayName,
-      tag: this.tag,
-      prefix: this.prefix,
-      presets: this._appliedPresets,
-      permissions: this.permissions,
-      customRoutes: this.routes.map((r) => ({
-        method: r.method,
-        path: r.path,
-        handler:
-          typeof r.handler === "string"
-            ? r.handler
-            : (r.handler as { name?: string }).name || "anonymous",
-        operation: r.operation,
-        summary: r.summary,
-        description: r.description,
-        permissions: r.permissions,
-        // Carried so `introspectRegistry` can publish this route's gate. Without
-        // it the gate is enforced but invisible, and a client gating on it denies
-        // everyone — see `capability` on RouteDefinition.
-        capability: r.capability,
-        raw: r.rawHandler !== undefined,
-        schema: r.schema as Record<string, unknown>,
-      })),
-      routes: [], // Populated at runtime during registration
-      events: Object.keys(this.events),
-    };
   }
 }
 

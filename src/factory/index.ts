@@ -28,6 +28,11 @@
 // reflect that without forcing hosts to also import from /plugins.
 import "../types/fastify-augmentation.js";
 
+export {
+  getRateLimitStoreStatus,
+  type RateLimitStoreStatus,
+} from "../permissions/resourceRateLimit.js";
+export type { WaitUntil } from "../utils/afterResponse.js";
 export { ArcBootError, type BootProblem } from "../utils/bootError.js";
 /**
  * The redact paths arc layers into Fastify's pino when a host supplies none.
@@ -54,7 +59,7 @@ export type {
   WorkerHealthOptions,
 } from "./createWorker.js";
 export { createWorker } from "./createWorker.js";
-export type { FetchHandlerOptions } from "./edge.js";
+export type { FetchExecutionContext, FetchHandlerOptions } from "./edge.js";
 export { toFetchHandler } from "./edge.js";
 export {
   type LoadResourcesOptions,

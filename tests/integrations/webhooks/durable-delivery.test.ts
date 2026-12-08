@@ -307,6 +307,7 @@ describe("end to end — enqueue → relay → signed POST → acknowledged", ()
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
 
     app = await createApp({
+      underPressure: false,
       logger: false,
       auth: false,
       modules: [createDurableWebhookModule({ store, fetch: fetchMock, runOnStart: false })],
@@ -335,6 +336,7 @@ describe("end to end — enqueue → relay → signed POST → acknowledged", ()
     const { createApp } = await import("../../../src/factory/index.js");
     await expect(
       createApp({
+        underPressure: false,
         logger: false,
         auth: false,
         modules: [createDurableWebhookModule({ store: new MemoryOutboxStore() })],

@@ -19,10 +19,11 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadResources } from "../../src/factory/loadResources.js";
+import { runScopedDir } from "../_support/fixture-dir.js";
 import { setupTestDatabase, teardownTestDatabase } from "../setup.js";
 
 const ARC_ROOT = resolve(import.meta.dirname, "../..").replace(/\\/g, "/");
-const FIXTURE_DIR = join(import.meta.dirname, "__fixtures_lr_ctx__");
+const FIXTURE_DIR = runScopedDir(import.meta.dirname, "__fixtures_lr_ctx__");
 
 // ============================================================================
 // Fixture builders

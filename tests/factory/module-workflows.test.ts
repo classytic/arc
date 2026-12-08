@@ -16,6 +16,7 @@ describe("defineModule — workflows (opaque, integration-collected)", () => {
   it("collects static + factory workflow contributions in dependency order", async () => {
     // 'b' dependsOn 'a' → 'a' resolves first.
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -31,6 +32,7 @@ describe("defineModule — workflows (opaque, integration-collected)", () => {
 
   it("exposes dependency-ordered, frozen moduleDefinitions on fastify.arc", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [defineModule({ name: "x" }), defineModule({ name: "y" })],
@@ -43,6 +45,7 @@ describe("defineModule — workflows (opaque, integration-collected)", () => {
 
   it("a module with no workflows contributes nothing", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [defineModule({ name: "plain" })],

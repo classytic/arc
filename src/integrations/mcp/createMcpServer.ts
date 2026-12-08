@@ -49,6 +49,8 @@ import type {
  */
 export interface AuthRef {
   current: McpAuthResult | null;
+  /** The HTTP caller's address; keys an anonymous caller's tool rate limit. */
+  clientAddress?: string;
 }
 
 // ============================================================================
@@ -102,8 +104,8 @@ export async function createMcpServer(
  *
  *  1. **Auto-namespace** — when one tool's `source` carries a `preset:<name>`
  *     prefix and the other doesn't, the preset tool is renamed to
- *     `<presetName>_<originalName>` (e.g. softDelete's `restore_post`
- *     becomes `softdelete_restore_post` when the user defines
+ *     `<presetName>_<originalName>` (e.g. softDelete's `post_restore`
+ *     becomes `softdelete_post_restore` when the user defines
  *     `actions.restore`). The user's tool wins the canonical name because
  *     it's the more-specific intent.
  *
@@ -182,7 +184,7 @@ export type McpServerInstance = McpServer;
  * `~standard`, e.g. `z.strictObject(...)`) is registered as-is. The SDK still
  * accepts a raw shape, but only through overloads marked deprecated.
  */
-function toObjectSchema(schema: ToolInputSchema | undefined): z.ZodType | undefined {
+export function toObjectSchema(schema: ToolInputSchema | undefined): z.ZodType | undefined {
   if (schema === undefined) return undefined;
   if ("~standard" in schema) return schema as z.ZodType;
   return z.object(schema as Record<string, z.ZodType>);
@@ -216,6 +218,7 @@ function registerTool(
       session: authRef?.current ?? null,
       log,
       extra: mcpCtx,
+      ...(authRef?.clientAddress ? { clientAddress: authRef.clientAddress } : {}),
     };
     return tool.handler(input, ctx) as Promise<SdkCallToolResult>;
   };

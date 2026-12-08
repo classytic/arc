@@ -21,6 +21,7 @@
 
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import fp from "fastify-plugin";
+import { getRateLimitStoreStatus } from "../permissions/resourceRateLimit.js";
 import { bootError } from "../utils/bootError.js";
 import {
   DURATION_BUCKETS_SECONDS,
@@ -115,6 +116,16 @@ function createHttpMetrics(): HttpMetrics {
     duration: new MetricHistogram(DURATION_BUCKETS_SECONDS.map((seconds) => seconds * 1000)),
   };
 }
+
+/** The shared rate-limit store's mode on `/ready`, present when the app has one. */
+const RATE_LIMIT_STATUS_SCHEMA = {
+  type: "object",
+  properties: {
+    mode: { type: "string", enum: ["shared", "fallback"] },
+    since: { type: "string" },
+    outages: { type: "integer" },
+  },
+} as const;
 
 const healthPlugin: FastifyPluginAsync<HealthOptions> = async (
   fastify: FastifyInstance,
@@ -216,6 +227,7 @@ const healthPlugin: FastifyPluginAsync<HealthOptions> = async (
             properties: {
               status: { type: "string", enum: ["ready", "not_ready"] },
               timestamp: { type: "string" },
+              rateLimit: RATE_LIMIT_STATUS_SCHEMA,
               checks: {
                 type: "array",
                 items: {
@@ -234,6 +246,7 @@ const healthPlugin: FastifyPluginAsync<HealthOptions> = async (
             properties: {
               status: { type: "string", enum: ["not_ready", "draining"] },
               timestamp: { type: "string" },
+              rateLimit: RATE_LIMIT_STATUS_SCHEMA,
               checks: { type: "array" },
             },
           },
@@ -265,9 +278,20 @@ const healthPlugin: FastifyPluginAsync<HealthOptions> = async (
           "[arc] readiness check failed",
         );
       }
+      // Informational: a degraded limiter still serves, so it never fails readiness.
+      const rateLimit = getRateLimitStoreStatus(fastify);
       const response = {
         status: criticalFailed ? "not_ready" : "ready",
         timestamp: new Date().toISOString(),
+        ...(rateLimit
+          ? {
+              rateLimit: {
+                mode: rateLimit.mode,
+                since: rateLimit.since.toISOString(),
+                outages: rateLimit.outages,
+              },
+            }
+          : {}),
         checks: results.map(({ name, healthy, duration }) => ({ name, healthy, duration })),
       };
 

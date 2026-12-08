@@ -1,4 +1,9 @@
 export {
+  closeIdentityMap,
+  requestIdentityMap,
+  withFreshIdentityMap,
+} from "./identityMap.js";
+export {
   getTraceHeaders,
   type RequestStore,
   requestContext,

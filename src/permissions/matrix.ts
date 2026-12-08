@@ -229,3 +229,30 @@ export function buildPermissionMatrix(options: PermissionMatrixOptions = {}): Pe
     modules,
   };
 }
+
+/** A registry that can list its mounted routes (arc's `ResourceRegistry` is assignable). */
+export interface RouteManifestRegistry<TEntry = unknown> {
+  getAll(): ReadonlyArray<TEntry>;
+  enumerateRoutes?(entry: TEntry): ReadonlyArray<{ method: string; path: string }>;
+}
+
+/**
+ * Every `METHOD /path` the registry mounts (after the API prefix), trailing slash dropped, HEAD/OPTIONS left out,
+ * sorted and unique: the route manifest a client gates its controls on. Throws on a registry that cannot
+ * enumerate, since an empty list would read as "serves nothing". Pinned by `tests/permissions/route-manifest.test.ts`.
+ */
+export function buildRouteManifest<TEntry>(registry: RouteManifestRegistry<TEntry>): string[] {
+  if (typeof registry.enumerateRoutes !== "function") {
+    throw new Error("[arc] buildRouteManifest: the registry cannot enumerate its routes.");
+  }
+  const keys = new Set<string>();
+  for (const entry of registry.getAll()) {
+    for (const row of registry.enumerateRoutes(entry)) {
+      const method = row.method.toUpperCase();
+      if (method === "HEAD" || method === "OPTIONS") continue;
+      const path = row.path.length > 1 ? row.path.replace(/\/+$/, "") || "/" : row.path;
+      keys.add(`${method} ${path}`);
+    }
+  }
+  return [...keys].sort();
+}

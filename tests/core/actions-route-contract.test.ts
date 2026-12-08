@@ -26,6 +26,7 @@ import { buildOpenApiSpec } from "../../src/docs/openapi.js";
 import { createApp } from "../../src/factory/createApp.js";
 import { allowPublic, requireRoles } from "../../src/permissions/index.js";
 import type { RegistryEntry } from "../../src/types/index.js";
+import { describedStub } from "../_helpers/described-stub.js";
 import {
   createMockModel,
   createMockRepository,
@@ -408,7 +409,7 @@ describe("v2.8.1: OpenAPI action path generation", () => {
       prefix: "/orders",
       presets: [],
       permissions: {},
-      routes: [],
+      described: describedStub("order", "/orders"),
       actions: [
         {
           name: "approve",
@@ -463,7 +464,7 @@ describe("v2.8.1: OpenAPI action path generation", () => {
       prefix: "/plains",
       presets: [],
       permissions: {},
-      routes: [],
+      described: describedStub("plain", "/plains"),
       plugin: () => {},
       disableDefaultRoutes: true,
       disabledRoutes: [],

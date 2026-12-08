@@ -190,8 +190,7 @@ export function multipartBody(options: MultipartBodyOptions = {}): RouteHandlerM
 
   return async function parseMultipartBody(request, reply) {
     // Skip non-multipart requests (JSON, urlencoded, etc.) — no-op
-    const contentType = request.headers["content-type"] ?? "";
-    if (!contentType.includes("multipart/form-data")) return;
+    if (request.mediaType !== "multipart/form-data") return;
 
     // Verify @fastify/multipart is registered
     if (typeof (request as unknown as Record<string, unknown>).parts !== "function") {

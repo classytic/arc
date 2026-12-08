@@ -76,6 +76,13 @@ export type {
 } from "./pressure.js";
 // Admission control — one policy over registered saturation signals (v3 Phase 2)
 export { default as pressurePlugin } from "./pressure.js";
+export {
+  installProcessExitReport,
+  type ProcessExitCause,
+  type ProcessExitReportOptions,
+  recordExitCause,
+  setProcessExitClose,
+} from "./processExit.js";
 export type { ChangeOperation, RealtimeOptions } from "./realtime.js";
 // Realtime resource change feed — permission-gated SSE per resource
 export { default as realtimePlugin } from "./realtime.js";

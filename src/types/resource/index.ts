@@ -26,6 +26,7 @@ export type {
   CrudController,
   ResourceConfig,
   ResourceIdempotencyConfig,
+  ResourceMcpConfig,
   ResourcePermissions,
 } from "./config.js";
 export type { EventDefinition } from "./events.js";
@@ -38,7 +39,7 @@ export type {
   PresetHook,
   PresetResult,
 } from "./presets.js";
-export type { RateLimitConfig } from "./rate-limit.js";
+export type { RateLimitAlgorithm, RateLimitConfig, RateLimitOutageMode } from "./rate-limit.js";
 export type { RouteDefinition, RouteMcpConfig, RouteMethod } from "./routes.js";
 export type {
   CrudRouteKey,

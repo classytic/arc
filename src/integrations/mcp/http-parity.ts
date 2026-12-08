@@ -161,6 +161,7 @@ export function idempotencyKeyRequiredResult(toolName: string): CallToolResult {
 export type ToolAdmission = (
   session: McpAuthResult | null,
   scope?: RequestScope,
+  clientAddress?: string,
 ) => boolean | Promise<boolean>;
 
 export function createToolRateLimiter(
@@ -170,8 +171,15 @@ export function createToolRateLimiter(
 ): ToolAdmission | undefined {
   if (!config) return undefined;
   resourceRateLimitWindowMs(config.timeWindow);
-  return async (session, scope) =>
-    (await limiter.consume(resourceName, config, { scope: scope ?? buildScope(session) })).allowed;
+  limiter.prepare?.(resourceName, config);
+  // An anonymous caller is keyed by its address, as over HTTP; off HTTP there is none.
+  return async (session, scope, clientAddress) =>
+    (
+      await limiter.consume(resourceName, config, {
+        scope: scope ?? buildScope(session),
+        ...(clientAddress ? { ip: clientAddress } : {}),
+      })
+    ).allowed;
 }
 
 export function rateLimitedResult(toolName: string): CallToolResult {

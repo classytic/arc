@@ -21,6 +21,7 @@
  */
 
 import { toJsonSchema } from "../utils/schemaConverter.js";
+import { definitionsOf, localRefKey } from "../utils/schemaRefs.js";
 
 // ============================================================================
 // IR
@@ -43,6 +44,11 @@ export interface SchemaIR {
    * `object`    → schema describing allowed extra properties (passthrough)
    */
   readonly additionalProperties?: boolean | Record<string, unknown>;
+  /**
+   * The definitions the properties' local `$ref`s (`#/definitions/<id>`) point at: one per Zod
+   * schema registered with `.meta({ id })`. A JSON Schema built from the IR must carry them at its root.
+   */
+  readonly definitions?: Readonly<Record<string, Record<string, unknown>>>;
 }
 
 // ============================================================================
@@ -83,7 +89,11 @@ export function normalizeSchemaIR(raw: Record<string, unknown> | undefined): Sch
   // action schemas feed route VALIDATION — an unconvertible Zod schema
   // silently collapsing to an empty IR means the action accepts anything,
   // which must be a boot error, not a quiet contract hole.
-  const converted = toJsonSchema(raw, "draft-7", "throw");
+  const whole = toJsonSchema(raw, "draft-7", "throw");
+  const definitions = definitionsOf(whole) as SchemaIR["definitions"];
+  // A schema that is itself registered with an id converts to `{ $ref, definitions }`.
+  const rootKey = localRefKey(whole?.$ref);
+  const converted = rootKey !== undefined ? definitions?.[rootKey] : whole;
   if (
     !converted ||
     typeof converted !== "object" ||
@@ -112,6 +122,7 @@ export function normalizeSchemaIR(raw: Record<string, unknown> | undefined): Sch
     properties,
     required,
     ...(additionalProperties !== undefined ? { additionalProperties } : {}),
+    ...(definitions ? { definitions } : {}),
   };
 }
 

@@ -52,7 +52,7 @@ describe("MCP: action permission fallback chain parity with HTTP", () => {
     );
 
     const tools = resourceToTools(resource);
-    const tool = tools.find((t) => t.name === "approve_order");
+    const tool = tools.find((t) => t.name === "order_approve");
     expect(tool).toBeDefined();
 
     // No session → requireAuth() denies. Before the fix, `evaluatePermission`
@@ -72,7 +72,7 @@ describe("MCP: action permission fallback chain parity with HTTP", () => {
       { update: requireAuth() },
     );
     const tools = resourceToTools(resource);
-    const tool = tools.find((t) => t.name === "approve_order")!;
+    const tool = tools.find((t) => t.name === "order_approve")!;
     const result = (await invoke(tool)) as { isError?: boolean };
     expect(result.isError).not.toBe(true);
   });
@@ -84,7 +84,7 @@ describe("MCP: action permission fallback chain parity with HTTP", () => {
       allowPublic(),
     );
     const tools = resourceToTools(resource);
-    const tool = tools.find((t) => t.name === "approve_order")!;
+    const tool = tools.find((t) => t.name === "order_approve")!;
     const result = (await invoke(tool)) as { isError?: boolean };
     expect(result.isError).not.toBe(true);
   });

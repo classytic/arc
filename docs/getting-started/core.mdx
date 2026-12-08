@@ -584,7 +584,7 @@ defineResource({
 - **Fastify route validation** — Arc strips any ObjectId pattern (`^[0-9a-fA-F]{24}$`) from the auto-generated `params.id` schema so custom formats aren't rejected by AJV before reaching the controller.
 - **BaseController lookups** — `get`, `update`, `delete` all query by `{ [idField]: req.params.id }` (with tenant/policy filters merged in via `AccessControl`).
 - **OpenAPI docs** — `spec.paths['/jobs/{id}']` documents `id` as a plain string with the description `"jobId (custom ID field)"`.
-- **MCP tools** — auto-generated `get_job`, `update_job`, `delete_job` tools use `idField` transparently since they go through the same `BaseController`.
+- **MCP tools** — auto-generated `job_get`, `job_update`, `job_delete` tools use `idField` transparently since they go through the same `BaseController`.
 
 **URL path segment stays `:id`** — routes are still `/jobs/:id`, not `/jobs/:jobId`. This is correct REST convention: clients send the custom ID value in the `:id` slot, Arc handles the `idField` mapping on the server side.
 

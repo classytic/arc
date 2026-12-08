@@ -71,6 +71,7 @@ describe("verifyEventDurability", () => {
 describe("createApp — graph durability policy", () => {
   it("refuses strict graphs with a durable publisher lacking a transactional outbox", async () => {
     const error = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       moduleGraph: { events: "strict" },
@@ -88,6 +89,7 @@ describe("createApp — graph durability policy", () => {
   async function bootLines(store: MemoryOutboxStore): Promise<string[]> {
     const lines: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: { level: "warn", stream: { write: (s: string) => void lines.push(s) } },
       moduleGraph: { events: "warn" },

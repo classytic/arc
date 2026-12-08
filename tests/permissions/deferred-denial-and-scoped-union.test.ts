@@ -29,7 +29,10 @@ describe("anyOf keeps a scope every branch demands", () => {
     const req = describePermission(anyOf(hq("admin"), hq("auditor")));
     expect(req.kind).toBe("scoped");
     expect(req.kind === "scoped" ? req.scope : {}).toEqual({ branchRole: "head_office" });
-    expect(req.kind === "scoped" ? [...(req.roles ?? [])].sort() : []).toEqual(["admin", "auditor"]);
+    expect(req.kind === "scoped" ? [...(req.roles ?? [])].sort() : []).toEqual([
+      "admin",
+      "auditor",
+    ]);
     const atBranch = explainAccess(anyOf(hq("admin"), hq("auditor")), {
       roles: ["auditor"],
       scope: { branchRole: "branch" },

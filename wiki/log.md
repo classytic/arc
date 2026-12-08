@@ -5,6 +5,20 @@ Recent decisions only — a **recency signal, not an archive**. This file loads 
 Full history: `git log -- wiki/` · release detail: [changelog/v2.md](../changelog/v2.md) · current contracts: the wiki page itself.
 
 ---
+- 2026-12-08 — events — both Redis transports open the duplicate they own when the host client is `lazyConnect`; close drops only that.
+- 2026-12-08 — events — `RedisStreamTransport` reads with BLOCK on its own `duplicate()`; a publish no longer waits up to `blockTimeMs`.
+- 2026-12-08 — factory, scope — `trustedProxies` (Cloudflare/hops/CIDRs) = one client address; `rateLimit.algorithm: 'token-bucket'`.
+- 2026-12-07 — registry — ⚠ manifest, introspection and `/_resources` are views of describe v2 (`RegistryEntry.described`); `getMetadata` removed.
+- 2026-12-07 — core, cli, mcp — ⚠ default prefix is the English plural; `defaultLimit` honoured; `arc doctor <entry> --json`; `arc-describe/v2`; `defineRoute`/`InferResource`; coded MCP refusals.
+- 2026-12-07 — core, meta, cli — ⚠ unknown/removed config keys refuse boot; strictSchemas default on; `./meta` error catalog + deprecations; `dist/agent-docs/`; `arc agents-md`.
+- 2026-12-07 — factory — rate-limit store: boot warm-up, first-call grace, `onOutage` memory/deny(503)/allow + `fleetSize`, mode on `/ready`.
+- 2026-12-07 — core — ⚠ parser `maxLimit` above the repository's refuses `defineResource` off-prod; a clamped list page carries `warning`.
+- 2026-12-07 — registry — a resource's `GET /facets` is listed in `enumerateRoutes` and route manifests.
+- 2026-12-07 — core, registry — ⚠ `customRoutesOnly` keeps the registry entry; only explicit `skipRegistry` opts out of manifests.
+- 2026-12-07 — factory, auth, mcp — ⚠ disclosure opt-in: only explicit dev/test env (or preset) shows stacks, raw 500s, drops Secure.
+- 2026-12-07 — events — ⚠ outbox `bootCheck`: undelivered at boot logs + red readiness; only an unrunnable relay refuses boot off-prod.
+- 2026-12-07 — events — `OUTBOX_DEAD_LETTERED` alert; outbox-admin `POST /dead-letter/:id/discard` `{ reason }`; store `discard`.
+- 2026-12-03 — core — ⚠ 2.57: action handler throws go to the app error handler untouched (errorMappers, details, 500 masking).
 - 2026-11-21 — presets — preset routes never public by omission; multiTenant guards preset + custom handler routes. wiki/presets.md.
 - 2026-11-21 — presets — `routes(permissions, controller)`; arc presets use function handlers; host preset string dispatch warns. wiki/presets.md.
 - 2026-11-21 — factory, core, permissions — 2.53: per-user rate key, `ArcBootError`, module invariants, strict ungated reads, warn-once deprecations.
@@ -12,11 +26,3 @@ Full history: `git log -- wiki/` · release detail: [changelog/v2.md](../changel
 - 2026-11-07 - auth - `./auth/social`: env presets, verified Google id token, `socialAuth()` bearer handoff + One Tap nonce. wiki/auth.md.
 - 2026-11-06 — auth — opt-in sensitive-session routes (`sensitivePaths`, `requireSensitiveSession`); better-auth peer floor stays >=1.7.15. wiki/auth.md.
 - 2026-11-05 — auth — Better Auth catch-all: GET/POST + plugin-declared verbs (no all()); URL keeps port; `x-arc-client-ip`; devDeps 1.7.18.
-- 2026-11-01 — events — a capped outbox claim warns `OUTBOX_CLAIM_CAPPED`, `batchSize` follows `claimCap` (G-PLAT-1); inbox `transaction` scope documented.
-- 2026-11-01 — events — outbox relay: single-flight passes, lease budget checked before publish, adaptive claim, lease-loss back-off (G-LOAD-2).
-- 2026-11-01 — core — route `config.rateLimit` honours `keyGenerator`/`allowList`/`groupId` on arc's limiter; other options refuse. wiki/core.md.
-- 2026-10-31 — core, mcp — arc owns the action discriminator (`actionSchemaIR`; `parse: true` re-adds a declared `action`); `routeInput`/`crudInput` `mapIssues`.
-- 2026-10-31 — utils, factory, core, events — ⚠ `openSseStream` waits for `drain` (byte/time budget); replay `retry` verdicts; `createApp({ http })`; `CrudInput`; ⚠ CORS `methods` default; `requestDrain({ types })`.
-- 2026-10-30 — utils, core, events — `createReplayHub` SSE replay; `writes.update` gets If-Match + `expectedVersion`; `maxPassesPerTick`.
-- 2026-11-27 — mcp — SDK v2 review: structuredContent, route idempotency + mcpHandler gate, strict action schemas on the wire, resolver throw → 500, harness over createMcpHandler, peers ^2. wiki/mcp.md.
-- 2026-10-28 — mcp — ⚠ 2026-07-28 only: 2025 era + stateful mode removed, `ctx.log` server-side, harness speaks 2026. wiki/mcp.md.

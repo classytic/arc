@@ -78,16 +78,26 @@ async function runtimeExports(distEntry) {
 }
 
 /**
- * Content hash of the declaration file (whitespace-normalized). Name-set
- * diffs can't see SIGNATURE changes (parameter types, generics, overloads,
- * optionality) — the hash turns any declaration edit into a visible,
- * classify-me signal without attempting a semantic diff. A future semantic
- * layer (API Extractor style) can replace it; this script stays the fast
- * first gate.
+ * Content hash of the declaration file. Name-set diffs can't see SIGNATURE
+ * changes (parameter types, generics, overloads, optionality) — the hash turns
+ * any declaration edit into a visible, classify-me signal without a semantic diff.
+ * It hashes declarations only: comments, chunk-file hashes, import order and
+ * import aliases are the bundler's choice and change with a tsdown release.
  */
 function declarationHash(dtsPath) {
   try {
-    const text = readFileSync(dtsPath, "utf8").replace(/\s+/g, " ").trim();
+    const lines = readFileSync(dtsPath, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "")
+      .replace(/-[A-Za-z0-9_-]{8}(\.d)?\.mjs/g, ".mjs")
+      .replace(/\b\w+ as (\w+)/g, "$1")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const imports = lines.filter((line) => line.startsWith("import ")).sort();
+    const text = [...imports, ...lines.filter((line) => !line.startsWith("import "))]
+      .join(" ")
+      .replace(/\s+/g, " ");
     return createHash("sha256").update(text).digest("hex").slice(0, 16);
   } catch {
     return null;

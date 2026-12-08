@@ -57,9 +57,13 @@ const LEASE_CLAIM_FRACTION = 0.5;
 // EventOutbox
 // ============================================================================
 
-/** Reason codes passed to {@link EventOutboxOptions.onError}. */
+/**
+ * Reason codes passed to {@link EventOutboxOptions.onError}. `dead_lettered` is the event leaving
+ * the relay for an operator's decision (the policy said dead-letter and the store recorded it).
+ */
 export type OutboxRelayErrorKind =
   | "publish_failed"
+  | "dead_lettered"
   | "acknowledge_failed"
   | "fail_failed"
   | "ownership_mismatch"
@@ -128,6 +132,8 @@ export type OutboxRelayErrorHandler = (info: {
   readonly kind: OutboxRelayErrorKind;
   readonly event?: DomainEvent;
   readonly error: Error;
+  /** Delivery attempts that led to it; set on `dead_lettered`. */
+  readonly attempts?: number;
 }) => void;
 
 export interface EventOutboxOptions {
@@ -373,11 +379,16 @@ export class EventOutbox {
     await this._store.save(event, effective);
   }
 
-  private _reportError(kind: OutboxRelayErrorKind, error: unknown, event?: DomainEvent): void {
+  private _reportError(
+    kind: OutboxRelayErrorKind,
+    error: unknown,
+    event?: DomainEvent,
+    attempts?: number,
+  ): void {
     if (!this._onError) return;
     const err = error instanceof Error ? error : new Error(String(error));
     try {
-      this._onError({ kind, event, error: err });
+      this._onError({ kind, event, error: err, ...(attempts !== undefined ? { attempts } : {}) });
     } catch {
       // onError must not throw — swallow to protect relay loop
     }
@@ -695,6 +706,7 @@ export class EventOutbox {
         if (failOpts.deadLetter) {
           counts.deadLettered++;
           this._attempts.delete(event.meta.id);
+          this._reportError("dead_lettered", publishErr, event, attempts);
         }
       } catch (failErr) {
         if (failErr instanceof OutboxOwnershipError) {

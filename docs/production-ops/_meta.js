@@ -1,6 +1,7 @@
 export default {
   index: 'Introduction',
   factory: 'Factory and App Bootstrap',
+  'rate-limit-store': 'Rate Limits Across Instances',
   plugins: 'Plugins',
   events: 'Events',
   realtime: 'Realtime',

@@ -83,10 +83,7 @@ describe("BaseController — idField auto-derive from adapter.repository", () =>
       },
     });
 
-    app = await createApp({
-      logger: false,
-      resources: [agentResource],
-    });
+    app = await createApp({ underPressure: false, logger: false, resources: [agentResource] });
   }, 30_000);
 
   beforeEach(async () => {
@@ -228,6 +225,7 @@ describe("fetchWithAccessControl — permission-filter asymmetry is the real 404
     });
 
     tenantApp = await createApp({
+      underPressure: false,
       logger: false,
       resources: [
         defineResource({

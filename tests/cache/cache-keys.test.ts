@@ -58,7 +58,8 @@ describe("buildQueryKey()", () => {
 
 /** Different queries never share a key — a shared key serves one query's cached result for another. */
 describe("buildQueryKey() — distinct queries stay distinct", () => {
-  const key = (params: Record<string, unknown>) => buildQueryKey("product", "list", 1, params, "u1", "o1");
+  const key = (params: Record<string, unknown>) =>
+    buildQueryKey("product", "list", 1, params, "u1", "o1");
   it.each([
     ["a delimiter inside a value", { a: "x,b:y" }, { a: "x", b: "y" }],
     ["a number and its string", { page: 1 }, { page: "1" }],

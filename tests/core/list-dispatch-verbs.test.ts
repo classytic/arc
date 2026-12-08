@@ -115,13 +115,22 @@ describe("BaseController — list() resource-dispatch verbs", () => {
     it.each([
       ["a child of a hidden field", { secret: { hidden: true } }, "secret.token"],
       ["a deep descendant of a hidden field", { secret: { hidden: true } }, "secret.a.b"],
-      ["a parent whose objects carry a hidden child", { "secret.token": { hidden: true } }, "secret"],
+      [
+        "a parent whose objects carry a hidden child",
+        { "secret.token": { hidden: true } },
+        "secret",
+      ],
     ])("refuses %s", async (_label, fieldRules, field) => {
       // biome-ignore lint/suspicious/noExplicitAny: test mock extension
       (repo as any).distinct = vi.fn().mockResolvedValue([{ token: "leak" }]);
-      controller = new BaseController(repo as never, { resourceName: "user", schemaOptions: { fieldRules } });
+      controller = new BaseController(repo as never, {
+        resourceName: "user",
+        schemaOptions: { fieldRules },
+      });
 
-      await expect(controller.list(createReq(hooks, { query: { _distinct: field } }))).rejects.toMatchObject({
+      await expect(
+        controller.list(createReq(hooks, { query: { _distinct: field } })),
+      ).rejects.toMatchObject({
         status: 400,
       });
       // biome-ignore lint/suspicious/noExplicitAny: test mock extension

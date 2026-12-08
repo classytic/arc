@@ -93,7 +93,7 @@ const introspectionPlugin: FastifyPluginAsync<IntrospectionPluginOptions> = asyn
             error: `Resource '${req.params.name}' not found`,
           });
         }
-        return resource;
+        return resource.described;
       },
     );
   };
@@ -102,7 +102,7 @@ const introspectionPlugin: FastifyPluginAsync<IntrospectionPluginOptions> = asyn
   fastify.log?.debug?.(`Introspection API at ${prefix}`);
 };
 
-export default fp(introspectionPlugin, { name: "arc-introspection" });
+export default fp(introspectionPlugin, { name: "arc-introspection", fastify: "5.x" });
 
 export type { IntrospectionPluginOptions };
 export { introspectionPlugin };

@@ -287,8 +287,8 @@ export const queryParams = {
       type: "integer",
       minimum: 1,
       maximum: 100,
-      default: 20,
-      description: "Items per page",
+      // No `default`: AJV would write it into the request, outranking the resource's defaultLimit.
+      description: "Items per page (default: the resource's defaultLimit, else 20)",
     },
   },
 

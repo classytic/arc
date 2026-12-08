@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { DataCleanupModuleDeps, CleanupPermissions } from "../../src/cleanup/index.js";
+import type { CleanupPermissions, DataCleanupModuleDeps } from "../../src/cleanup/index.js";
 import { requirePlatformRole } from "../../src/permissions/index.js";
 import type { PermissionCheck } from "../../src/permissions/types.js";
 

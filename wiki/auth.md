@@ -24,7 +24,7 @@ The Fetch `Request` URL uses `request.host` (keeps the port; BA infers baseURL
 and a trusted origin from it when `baseURL` is unset). Arc overwrites
 `x-arc-client-ip` (`BETTER_AUTH_CLIENT_IP_HEADER`) with `request.ip`, so a host
 listing it in BA `advanced.ipAddress.ipAddressHeaders` gets per-client rate
-limits that follow arc's `trustProxy`. Tests: `tests/auth/better-auth-routes.test.ts`.
+limits that follow arc's client address (`clientAddress`: `trustedProxies`, else `trustProxy`). Tests: `tests/auth/better-auth-routes.test.ts`.
 
 ## Better Auth sensitive-session routes (opt-in)
 

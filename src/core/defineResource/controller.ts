@@ -121,6 +121,9 @@ function threadConfigureLifecycle<TDoc extends object>(
   if (resolvedConfig.defaultSort !== undefined && wasDeclared("defaultSort")) {
     opts.defaultSort = resolvedConfig.defaultSort;
   }
+  if (resolvedConfig.countStrategy !== undefined && wasDeclared("countStrategy")) {
+    opts.countStrategy = resolvedConfig.countStrategy;
+  }
   if (resolvedConfig.cache !== undefined && wasDeclared("cache")) {
     opts.cache = resolvedConfig.cache;
   }
@@ -226,6 +229,9 @@ function warnOnDroppedAuthorOptions<TDoc extends object>(
   if (resolvedConfig.defaultSort !== undefined && isDeclared("defaultSort")) {
     dropped.push("defaultSort");
   }
+  if (resolvedConfig.countStrategy !== undefined && isDeclared("countStrategy")) {
+    dropped.push("countStrategy");
+  }
   if (resolvedConfig.cache !== undefined && isDeclared("cache")) {
     dropped.push("cache");
   }
@@ -311,6 +317,9 @@ function buildBaseController<TDoc extends object>(
     ...(resolvedConfig.lookupFields ? { lookupFields: resolvedConfig.lookupFields } : {}),
     ...(resolvedConfig.defaultSort !== undefined
       ? { defaultSort: resolvedConfig.defaultSort }
+      : {}),
+    ...(resolvedConfig.countStrategy !== undefined
+      ? { countStrategy: resolvedConfig.countStrategy }
       : {}),
     matchesFilter: adapter?.matchesFilter,
     cache: resolvedConfig.cache,

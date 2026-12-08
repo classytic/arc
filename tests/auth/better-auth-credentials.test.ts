@@ -8,9 +8,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { type BetterAuthHandler, createBetterAuthAdapter } from "../../src/auth/betterAuth.js";
 import type { RequestScope } from "../../src/scope/types.js";
 
-const getSession = vi.fn(async () => ({ user: { id: "user-1", role: "user" }, session: { id: "s1" } }));
-const auth = { handler: async () => new Response("{}"), api: { getSession } } as unknown as BetterAuthHandler;
-const device: RequestScope = { kind: "service", clientId: "TILL-1", organizationId: "branch-a", scopes: ["device:pos-terminal"] };
+const getSession = vi.fn(async () => ({
+  user: { id: "user-1", role: "user" },
+  session: { id: "s1" },
+}));
+const auth = {
+  handler: async () => new Response("{}"),
+  api: { getSession },
+} as unknown as BetterAuthHandler;
+const device: RequestScope = {
+  kind: "service",
+  clientId: "TILL-1",
+  organizationId: "branch-a",
+  scopes: ["device:pos-terminal"],
+};
 const verify = vi.fn(async (value: string) => (value === "TILL-1:good" ? device : null));
 
 describe("createBetterAuthAdapter — credentials", () => {
@@ -20,7 +31,10 @@ describe("createBetterAuthAdapter — credentials", () => {
     if (app) await app.close();
   });
 
-  async function call(authorization: string | undefined, hook: "authenticate" | "optionalAuthenticate" = "authenticate") {
+  async function call(
+    authorization: string | undefined,
+    hook: "authenticate" | "optionalAuthenticate" = "authenticate",
+  ) {
     app = Fastify({ logger: false });
     const { plugin } = createBetterAuthAdapter({ auth, credentials: { Device: verify } });
     await app.register(plugin);
@@ -30,7 +44,11 @@ describe("createBetterAuthAdapter — credentials", () => {
       return {};
     });
     await app.ready();
-    const res = await app.inject({ method: "GET", url: "/t", headers: authorization ? { authorization } : {} });
+    const res = await app.inject({
+      method: "GET",
+      url: "/t",
+      headers: authorization ? { authorization } : {},
+    });
     return { status: res.statusCode, scope };
   }
 
@@ -58,7 +76,11 @@ describe("createBetterAuthAdapter — credentials", () => {
   });
 
   it("refuses to register Bearer or a malformed scheme", () => {
-    expect(() => createBetterAuthAdapter({ auth, credentials: { bearer: verify } })).toThrow(/session/);
-    expect(() => createBetterAuthAdapter({ auth, credentials: { "Bad Scheme": verify } })).toThrow(/scheme/);
+    expect(() => createBetterAuthAdapter({ auth, credentials: { bearer: verify } })).toThrow(
+      /session/,
+    );
+    expect(() => createBetterAuthAdapter({ auth, credentials: { "Bad Scheme": verify } })).toThrow(
+      /scheme/,
+    );
   });
 });

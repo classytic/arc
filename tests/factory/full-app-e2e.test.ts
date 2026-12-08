@@ -22,6 +22,7 @@ import { defineResource } from "../../src/core/defineResource.js";
 import { createApp } from "../../src/factory/createApp.js";
 import { loadResources } from "../../src/factory/loadResources.js";
 import { allowPublic } from "../../src/permissions/index.js";
+import { runScopedDir } from "../_support/fixture-dir.js";
 import {
   createMockModel,
   createMockRepository,
@@ -66,7 +67,7 @@ describe("Full App E2E — production simulation", () => {
 
   it("complete boot: loadResources + bootstrap + prefix + CRUD", async () => {
     // ── Setup fixture directory ──
-    const TMP = join(import.meta.dirname, "__tmp_full_e2e__");
+    const TMP = runScopedDir(import.meta.dirname, "__tmp_full_e2e__");
     mkdirSync(join(TMP, "product"), { recursive: true });
     mkdirSync(join(TMP, "order"), { recursive: true });
     mkdirSync(join(TMP, "webhook"), { recursive: true });
@@ -271,7 +272,7 @@ export default defineResource({
   });
 
   it("explicit resources + loadResources can be combined", async () => {
-    const TMP = join(import.meta.dirname, "__tmp_combined_e2e__");
+    const TMP = runScopedDir(import.meta.dirname, "__tmp_combined_e2e__");
     mkdirSync(TMP, { recursive: true });
 
     writeFileSync(

@@ -14,8 +14,6 @@
  * Skipped when UPSTASH_REDIS_URL is not set.
  */
 
-import "dotenv/config";
-
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { RedisWebSocketAdapter } from "../../src/integrations/websocket-redis.js";

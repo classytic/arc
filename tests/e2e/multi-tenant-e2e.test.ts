@@ -44,6 +44,9 @@ const USER_A2 = new mongoose.Types.ObjectId().toString();
 const USER_B1 = new mongoose.Types.ObjectId().toString();
 const SUPERADMIN = new mongoose.Types.ObjectId().toString();
 const USER_NO_ORG = new mongoose.Types.ObjectId().toString();
+/** The create tests' org: their writes never enter another test's counts. */
+const ORG_C = new mongoose.Types.ObjectId().toString();
+const USER_C1 = new mongoose.Types.ObjectId().toString();
 
 /**
  * Test helper: custom authenticator that also resolves `request.scope`.
@@ -96,6 +99,23 @@ function createScopeAwareAuthenticator(superadminRoles: string[] = ["superadmin"
   };
 }
 
+/** A seed write that must land: a failed seed fails its hook instead of shifting a later count. */
+async function seed(
+  app: FastifyInstance,
+  url: string,
+  token: string,
+  payload: Record<string, unknown>,
+): Promise<{ _id: string }> {
+  const res = await app.inject({
+    method: "POST",
+    url,
+    headers: { authorization: `Bearer ${token}` },
+    payload,
+  });
+  if (res.statusCode !== 201) throw new Error(`seed POST ${url} -> ${res.statusCode}: ${res.body}`);
+  return JSON.parse(res.body);
+}
+
 // ============================================================================
 // Multi-Tenant E2E
 // ============================================================================
@@ -117,6 +137,8 @@ describe("Multi-Tenant E2E (data isolation)", () => {
     await setupTestDatabase();
 
     const InvoiceModel = mongoose.models.MTInvoice || mongoose.model("MTInvoice", InvoiceSchema);
+    // The fixture is finished before any test: collection and indexes built, not racing the first request.
+    await InvoiceModel.init();
     const { Repository } = require("@classytic/mongokit");
     const repo = new Repository(InvoiceModel);
     const ctrl = new BaseController(repo);
@@ -183,19 +205,19 @@ describe("Multi-Tenant E2E (data isolation)", () => {
 
   describe("Create — organizationId auto-injection", () => {
     it("should inject organizationId from user context on create", async () => {
-      const token = issueToken({ id: USER_A1, role: ["user"], organizationId: ORG_A });
+      const token = issueToken({ id: USER_C1, role: ["user"], organizationId: ORG_C });
 
       const res = await app.inject({
         method: "POST",
         url: "/invoices",
         headers: authHeader(token),
-        payload: { title: "Invoice A-1", amount: 100 },
+        payload: { title: "Invoice C-1", amount: 100 },
       });
 
       expect(res.statusCode).toBe(201);
       const body = JSON.parse(res.body);
-      expect(body.title).toBe("Invoice A-1");
-      expect(body.organizationId).toBe(ORG_A);
+      expect(body.title).toBe("Invoice C-1");
+      expect(body.organizationId).toBe(ORG_C);
     });
 
     it("should reject create without org context", async () => {
@@ -232,12 +254,7 @@ describe("Multi-Tenant E2E (data isolation)", () => {
         { title: "Org-A Invoice 2", amount: 200 },
         { title: "Org-A Invoice 3", amount: 300 },
       ]) {
-        await app.inject({
-          method: "POST",
-          url: "/invoices",
-          headers: authHeader(tokenA),
-          payload: inv,
-        });
+        await seed(app, "/invoices", tokenA, inv);
       }
 
       // Create 2 invoices for Org-B
@@ -246,12 +263,7 @@ describe("Multi-Tenant E2E (data isolation)", () => {
         { title: "Org-B Invoice 1", amount: 500 },
         { title: "Org-B Invoice 2", amount: 600 },
       ]) {
-        await app.inject({
-          method: "POST",
-          url: "/invoices",
-          headers: authHeader(tokenB),
-          payload: inv,
-        });
+        await seed(app, "/invoices", tokenB, inv);
       }
     });
 
@@ -266,8 +278,7 @@ describe("Multi-Tenant E2E (data isolation)", () => {
 
       expect(res.statusCode).toBe(200);
       const body = JSON.parse(res.body);
-      // 3 seeded + 1 from the create test above = 4
-      expect(body.data.length).toBe(4);
+      expect(body.data.length).toBe(3);
       body.data.forEach((d: any) => {
         expect(d.organizationId).toBe(ORG_A);
       });
@@ -301,7 +312,7 @@ describe("Multi-Tenant E2E (data isolation)", () => {
 
       expect(res.statusCode).toBe(200);
       const body = JSON.parse(res.body);
-      expect(body.data.length).toBe(4);
+      expect(body.data.length).toBe(3);
     });
 
     it("Org-A user cannot get Org-B invoice by ID (cross-tenant)", async () => {
@@ -384,8 +395,17 @@ describe("Multi-Tenant E2E (data isolation)", () => {
 
       expect(res.statusCode).toBe(200);
       const body = JSON.parse(res.body);
-      // 4 Org-A + 2 Org-B = 6 total
-      expect(body.data.length).toBe(6);
+      // every seeded invoice of both orgs (the create tests' org may add more)
+      const titles = body.data.map((d: { title: string }) => d.title);
+      expect(titles).toEqual(
+        expect.arrayContaining([
+          "Org-A Invoice 1",
+          "Org-A Invoice 2",
+          "Org-A Invoice 3",
+          "Org-B Invoice 1",
+          "Org-B Invoice 2",
+        ]),
+      );
     });
 
     it("superadmin should get any invoice regardless of org", async () => {
@@ -457,6 +477,8 @@ describe("Single-Tenant E2E (no org filtering)", () => {
     await setupTestDatabase();
 
     const NoteModel = mongoose.models.STNote || mongoose.model("STNote", NoteSchema);
+    // The fixture is finished before any test: collection and indexes built, not racing the first request.
+    await NoteModel.init();
     const { Repository } = require("@classytic/mongokit");
     const repo = new Repository(NoteModel);
     const ctrl = new BaseController(repo);
@@ -495,21 +517,11 @@ describe("Single-Tenant E2E (no org filtering)", () => {
     const token2 = app.auth.issueTokens({ id: USER_B1, role: ["user"] }).accessToken;
 
     for (const title of ["Note by User-A1 #1", "Note by User-A1 #2"]) {
-      await app.inject({
-        method: "POST",
-        url: "/notes",
-        headers: { authorization: `Bearer ${token1}` },
-        payload: { title, content: "Some content" },
-      });
+      await seed(app, "/notes", token1, { title, content: "Some content" });
     }
 
     for (const title of ["Note by User-B1 #1", "Note by User-B1 #2", "Note by User-B1 #3"]) {
-      await app.inject({
-        method: "POST",
-        url: "/notes",
-        headers: { authorization: `Bearer ${token2}` },
-        payload: { title, content: "Some content" },
-      });
+      await seed(app, "/notes", token2, { title, content: "Some content" });
     }
   });
 
@@ -601,6 +613,8 @@ describe("Flexible Multi-Tenant (allowPublic list/get)", () => {
 
     const CatalogModel =
       mongoose.models.FlexCatalog || mongoose.model("FlexCatalog", CatalogSchema);
+    // The fixture is finished before any test: collection and indexes built, not racing the first request.
+    await CatalogModel.init();
     const { Repository } = require("@classytic/mongokit");
     const repo = new Repository(CatalogModel);
     const ctrl = new BaseController(repo);
@@ -655,24 +669,9 @@ describe("Flexible Multi-Tenant (allowPublic list/get)", () => {
       organizationId: ORG_B,
     }).accessToken;
 
-    await app.inject({
-      method: "POST",
-      url: "/catalog",
-      headers: { authorization: `Bearer ${tokenA}` },
-      payload: { name: "Org-A Product 1", price: 10 },
-    });
-    await app.inject({
-      method: "POST",
-      url: "/catalog",
-      headers: { authorization: `Bearer ${tokenA}` },
-      payload: { name: "Org-A Product 2", price: 20 },
-    });
-    await app.inject({
-      method: "POST",
-      url: "/catalog",
-      headers: { authorization: `Bearer ${tokenB}` },
-      payload: { name: "Org-B Product 1", price: 30 },
-    });
+    await seed(app, "/catalog", tokenA, { name: "Org-A Product 1", price: 10 });
+    await seed(app, "/catalog", tokenA, { name: "Org-A Product 2", price: 20 });
+    await seed(app, "/catalog", tokenB, { name: "Org-B Product 1", price: 30 });
   });
 
   afterAll(async () => {
@@ -780,6 +779,8 @@ describe("Platform-Universal E2E (tenantField: false)", () => {
 
     const CustomerModel =
       mongoose.models.PlatformCustomer || mongoose.model("PlatformCustomer", CustomerSchema);
+    // The fixture is finished before any test: collection and indexes built, not racing the first request.
+    await CustomerModel.init();
     const { Repository } = require("@classytic/mongokit");
     const repo = new Repository(CustomerModel);
 
@@ -874,23 +875,17 @@ describe("Platform-Universal E2E (tenantField: false)", () => {
   // --------------------------------------------------------------------------
 
   describe("Cross-org visibility", () => {
+    /** Both orgs' seeds, whoever asks: the create tests above may add more rows. */
+    const SEEDED_CUSTOMERS = expect.arrayContaining(["Customer from Org-A", "Customer from Org-B"]);
+    const customerNames = (body: { data: Array<{ name: string }> }) => body.data.map((d) => d.name);
+
     beforeAll(async () => {
       // Seed additional data from different orgs
       const tokenA = issueToken({ id: USER_A1, role: ["user"], organizationId: ORG_A });
       const tokenB = issueToken({ id: USER_B1, role: ["user"], organizationId: ORG_B });
 
-      await app.inject({
-        method: "POST",
-        url: "/customers",
-        headers: authHeader(tokenA),
-        payload: { name: "Customer from Org-A", phone: "+111" },
-      });
-      await app.inject({
-        method: "POST",
-        url: "/customers",
-        headers: authHeader(tokenB),
-        payload: { name: "Customer from Org-B", phone: "+222" },
-      });
+      await seed(app, "/customers", tokenA, { name: "Customer from Org-A", phone: "+111" });
+      await seed(app, "/customers", tokenB, { name: "Customer from Org-B", phone: "+222" });
     });
 
     it("Org-A user should see ALL customers (no org filtering)", async () => {
@@ -904,8 +899,7 @@ describe("Platform-Universal E2E (tenantField: false)", () => {
 
       expect(res.statusCode).toBe(200);
       const body = JSON.parse(res.body);
-      // All 4 customers: 2 from Create tests + 2 from seeding
-      expect(body.data.length).toBe(4);
+      expect(customerNames(body)).toEqual(SEEDED_CUSTOMERS);
     });
 
     it("Org-B user should see ALL customers (no org filtering)", async () => {
@@ -919,7 +913,7 @@ describe("Platform-Universal E2E (tenantField: false)", () => {
 
       expect(res.statusCode).toBe(200);
       const body = JSON.parse(res.body);
-      expect(body.data.length).toBe(4);
+      expect(customerNames(body)).toEqual(SEEDED_CUSTOMERS);
     });
 
     it("user without org context should see ALL customers", async () => {
@@ -933,7 +927,7 @@ describe("Platform-Universal E2E (tenantField: false)", () => {
 
       expect(res.statusCode).toBe(200);
       const body = JSON.parse(res.body);
-      expect(body.data.length).toBe(4);
+      expect(customerNames(body)).toEqual(SEEDED_CUSTOMERS);
     });
   });
 
@@ -947,13 +941,9 @@ describe("Platform-Universal E2E (tenantField: false)", () => {
     beforeAll(async () => {
       // Create a customer as Org-A user
       const token = issueToken({ id: USER_A1, role: ["user"], organizationId: ORG_A });
-      const res = await app.inject({
-        method: "POST",
-        url: "/customers",
-        headers: authHeader(token),
-        payload: { name: "Shared Customer", phone: "+333" },
-      });
-      customerId = JSON.parse(res.body)._id;
+      customerId = (
+        await seed(app, "/customers", token, { name: "Shared Customer", phone: "+333" })
+      )._id;
     });
 
     it("Org-B user can get customer created by Org-A user", async () => {

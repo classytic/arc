@@ -46,6 +46,7 @@ describe("module boot rollback — partial boot failure runs module cleanup", ()
     const closed: string[] = [];
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -101,7 +102,12 @@ describe("module boot rollback — partial boot failure runs module cleanup", ()
 
     it("on clean shutdown, the dependant closes before its dependency", async () => {
       const closed: string[] = [];
-      const app = await createApp({ auth: false, logger: false, modules: mixedShapes(closed) });
+      const app = await createApp({
+        underPressure: false,
+        auth: false,
+        logger: false,
+        modules: mixedShapes(closed),
+      });
       await app.ready();
       await app.close();
       expect(closed).toEqual(["billing", "database"]);
@@ -111,6 +117,7 @@ describe("module boot rollback — partial boot failure runs module cleanup", ()
       const closed: string[] = [];
       await expect(
         createApp({
+          underPressure: false,
           auth: false,
           logger: false,
           modules: mixedShapes(closed),
@@ -126,6 +133,7 @@ describe("module boot rollback — partial boot failure runs module cleanup", ()
     it("holds when the dependency is listed LAST and dependsOn does the reordering", async () => {
       const closed: string[] = [];
       const app = await createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         // Listed dependant-first; the topological sort puts database first, so
@@ -144,6 +152,7 @@ describe("module boot rollback — partial boot failure runs module cleanup", ()
     let client: { open: boolean } | undefined;
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -167,6 +176,7 @@ describe("module boot rollback — partial boot failure runs module cleanup", ()
     let socket: { open: boolean } | undefined;
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -190,6 +200,7 @@ describe("module boot rollback — partial boot failure runs module cleanup", ()
     const closed: string[] = [];
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [tracked("a", closed)],
@@ -207,6 +218,7 @@ describe("module boot rollback — partial boot failure runs module cleanup", ()
     const closed: string[] = [];
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [tracked("a", closed)],
@@ -229,6 +241,7 @@ describe("module boot rollback — partial boot failure runs module cleanup", ()
 
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         stores: { events: transport },
@@ -256,6 +269,7 @@ describe("module boot rollback — partial boot failure runs module cleanup", ()
     const closed: string[] = [];
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -286,6 +300,7 @@ describe("module boot rollback — partial boot failure runs module cleanup", ()
     });
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -318,7 +333,12 @@ describe("module boot rollback — partial boot failure runs module cleanup", ()
       },
     });
     await expect(
-      createApp({ auth: false, logger: false, modules: [infraOnly, brokenPlugins] }),
+      createApp({
+        underPressure: false,
+        auth: false,
+        logger: false,
+        modules: [infraOnly, brokenPlugins],
+      }),
     ).rejects.toThrow(/module "broken" plugins\(\) threw/);
     expect(closed).toEqual(["infra"]);
   });
@@ -327,6 +347,7 @@ describe("module boot rollback — partial boot failure runs module cleanup", ()
     const closed: string[] = [];
     let appClosed = false;
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [tracked("a", closed), tracked("b", closed, { closeThrows: true })],
@@ -355,6 +376,7 @@ describe("failed boot closes the partially-built app", () => {
     // takes process-global listeners — so exercise it explicitly.
     const boot = () =>
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         arcPlugins: { gracefulShutdown: true },
@@ -376,6 +398,7 @@ describe("failed boot closes the partially-built app", () => {
   it("a clean boot + close is still listener-neutral (no double-removal regression)", async () => {
     const before = process.listenerCount("SIGTERM");
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       arcPlugins: { gracefulShutdown: true },
@@ -390,6 +413,7 @@ describe("failed boot closes the partially-built app", () => {
   it("cleanup never masks the original boot error", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         arcPlugins: { gracefulShutdown: true },
@@ -421,6 +445,7 @@ describe("contribution factories attribute failures to the owning module + arm",
   it("attributes a scheduledJobs factory throw", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -438,6 +463,7 @@ describe("contribution factories attribute failures to the owning module + arm",
   it("attributes an eventHandlers factory throw", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -455,6 +481,7 @@ describe("contribution factories attribute failures to the owning module + arm",
   it("preserves the original error as `cause`", async () => {
     const original = new Error("connection unavailable");
     const err = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -473,6 +500,7 @@ describe("contribution factories attribute failures to the owning module + arm",
 describe("module lifecycle states — hasModule / getModuleState", () => {
   it("distinguishes composition from exports: a resource-only module IS composed", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [defineModule({ name: "plain", resources: [] })],
@@ -489,6 +517,7 @@ describe("module lifecycle states — hasModule / getModuleState", () => {
 
   it("a module with NO onClose still reaches `closed` — state tracks the app lifecycle", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -507,6 +536,7 @@ describe("module lifecycle states — hasModule / getModuleState", () => {
 
   it("tracks ready → closed across a clean lifecycle", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -524,6 +554,7 @@ describe("module lifecycle states — hasModule / getModuleState", () => {
     const closed: string[] = [];
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -552,6 +583,7 @@ describe("module lifecycle states — hasModule / getModuleState", () => {
     let captured: FastifyInstance | undefined;
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -579,6 +611,7 @@ describe("module lifecycle states — hasModule / getModuleState", () => {
     let captured: FastifyInstance | undefined;
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -608,6 +641,7 @@ describe("module lifecycle states — hasModule / getModuleState", () => {
 
   it("marks a module whose closer threw `failed`", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -630,6 +664,7 @@ describe("lazyRequiredModuleExports — eager graph validation", () => {
   it("throws at COMPOSITION time when the module is not in the composed graph", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -650,6 +685,7 @@ describe("lazyRequiredModuleExports — eager graph validation", () => {
   it("still defers the EXPORT read: a composed-but-not-yet-booted sibling resolves at first call", async () => {
     let readLater: (() => unknown) | undefined;
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [

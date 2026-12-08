@@ -73,14 +73,14 @@ describe("MCP wire parity", () => {
     );
 
     const refused = await client.callTool({
-      name: "charge_payment",
+      name: "payment_charge",
       arguments: { id: "p1", amount: 5, sneaky: true },
     });
     expect(refused.isError).toBe(true);
     expect(handler).not.toHaveBeenCalled();
 
     const ok = await client.callTool({
-      name: "charge_payment",
+      name: "payment_charge",
       arguments: { id: "p1", amount: 5 },
     });
     expect(ok.isError).toBeFalsy();
@@ -106,19 +106,19 @@ describe("MCP wire parity", () => {
     );
 
     const listed = await client.listTools();
-    const settle = listed.tools.find((t) => t.name === "settle_payment");
+    const settle = listed.tools.find((t) => t.name === "payment_settle");
     expect(settle?.inputSchema.required).toContain("_idempotencyKey");
 
-    const keyless = await client.callTool({ name: "settle_payment", arguments: {} });
+    const keyless = await client.callTool({ name: "payment_settle", arguments: {} });
     expect(keyless.isError).toBe(true);
     expect(runs).toBe(0);
 
     const first = await client.callTool({
-      name: "settle_payment",
+      name: "payment_settle",
       arguments: { _idempotencyKey: "k1" },
     });
     const replay = await client.callTool({
-      name: "settle_payment",
+      name: "payment_settle",
       arguments: { _idempotencyKey: "k1" },
     });
     expect(first.structuredContent).toEqual({ run: 1 });
@@ -158,7 +158,7 @@ describe("MCP wire parity", () => {
         ] as unknown as ResourceDefinition["routes"],
       }),
     );
-    const denied = await client.callTool({ name: "locked_payment", arguments: {} });
+    const denied = await client.callTool({ name: "payment_locked", arguments: {} });
     expect(denied.isError).toBe(true);
     expect(denied.structuredContent).toMatchObject({ code: "arc.forbidden", status: 403 });
   });

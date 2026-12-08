@@ -15,6 +15,7 @@ import { defineResource } from "../../src/core/defineResource.js";
 import { createApp } from "../../src/factory/createApp.js";
 import { loadResources } from "../../src/factory/loadResources.js";
 import { allowPublic } from "../../src/permissions/index.js";
+import { runScopedDir } from "../_support/fixture-dir.js";
 import {
   createMockModel,
   createMockRepository,
@@ -25,7 +26,7 @@ import {
 // Resolve Arc root so fixture files can use absolute imports
 const ARC_ROOT = resolve(import.meta.dirname, "../..");
 
-const FIXTURE_DIR = join(import.meta.dirname, "__fixtures_lr__");
+const FIXTURE_DIR = runScopedDir(import.meta.dirname, "__fixtures_lr__");
 
 // ── Fixture resource files use absolute paths to Arc src ──
 
@@ -193,7 +194,7 @@ describe("loadResources()", () => {
 
   it("module that throws during evaluation is imported exactly once", async () => {
     // Isolated dir — not inside FIXTURE_DIR so it doesn't pollute other tests
-    const throwDir = join(import.meta.dirname, "__fixtures_throw__");
+    const throwDir = runScopedDir(import.meta.dirname, "__fixtures_throw__");
     const {
       mkdirSync: mk,
       writeFileSync: wf,
@@ -234,7 +235,7 @@ describe("loadResources()", () => {
   // ── Error scenarios with isolated tmp dirs ──
 
   it("file with missing dependency gives actionable .js hint", async () => {
-    const tmpDir = join(import.meta.dirname, "__fixtures_missing_dep__");
+    const tmpDir = runScopedDir(import.meta.dirname, "__fixtures_missing_dep__");
     const {
       mkdirSync: mk,
       writeFileSync: wf,
@@ -261,7 +262,7 @@ describe("loadResources()", () => {
   });
 
   it("empty resource file (no exports) is skipped", async () => {
-    const tmpDir = join(import.meta.dirname, "__fixtures_empty__");
+    const tmpDir = runScopedDir(import.meta.dirname, "__fixtures_empty__");
     const {
       mkdirSync: mk,
       writeFileSync: wf,
@@ -279,7 +280,7 @@ describe("loadResources()", () => {
   });
 
   it("resource exporting named 'resource' instead of default works", async () => {
-    const tmpDir = join(import.meta.dirname, "__fixtures_named__");
+    const tmpDir = runScopedDir(import.meta.dirname, "__fixtures_named__");
     const {
       mkdirSync: mk,
       writeFileSync: wf,
@@ -301,7 +302,7 @@ describe("loadResources()", () => {
   });
 
   it("deeply nested resources discovered", async () => {
-    const tmpDir = join(import.meta.dirname, "__fixtures_deep__");
+    const tmpDir = runScopedDir(import.meta.dirname, "__fixtures_deep__");
     const {
       mkdirSync: mk,
       writeFileSync: wf,
@@ -323,7 +324,7 @@ describe("loadResources()", () => {
   });
 
   it("multiple extensions discovered (.mjs, .js)", async () => {
-    const tmpDir = join(import.meta.dirname, "__fixtures_exts__");
+    const tmpDir = runScopedDir(import.meta.dirname, "__fixtures_exts__");
     const {
       mkdirSync: mk,
       writeFileSync: wf,

@@ -25,9 +25,11 @@ import {
   requireOrgRole,
   requireTeamMembership,
 } from "../permissions/index.js";
+import { clientAddress } from "../scope/clientAddress.js";
 import type { RequestScope } from "../scope/types.js";
 import { ArcError } from "../utils/errors.js";
 import { requireSingleHeaderValue } from "../utils/headers.js";
+import { webHeaders as buildHeaders, toWebRequest } from "../utils/webRequest.js";
 import { extractBetterAuthOpenApi } from "./betterAuthOpenApi.js";
 
 // Plugin-local augmentation for @fastify/raw-body compatibility
@@ -235,8 +237,8 @@ declare module "fastify" {
 // ============================================================================
 
 /**
- * Header arc sets on every request it hands Better Auth: Fastify's `request.ip` (so it honors
- * arc's `trustProxy`), replacing any client-sent value. Better Auth keys rate limits on
+ * Header arc sets on every request it hands Better Auth: arc's client address (`clientAddress`,
+ * so it honors `trustedProxies` / `trustProxy`), replacing any client-sent value. Better Auth keys rate limits on
  * `X-Forwarded-For` by default, which a directly-connected client can forge; opt in with
  * `advanced: { ipAddress: { ipAddressHeaders: [BETTER_AUTH_CLIENT_IP_HEADER] } }`.
  */
@@ -277,68 +279,17 @@ function betterAuthRouteMethods(api: Record<string, unknown> | undefined): strin
  * We reconstruct one from Fastify's request properties.
  */
 function toFetchRequest(request: FastifyRequest): Request {
-  const protocol = request.protocol ?? "http";
-  // `host`, not `hostname`: Fastify 5's `hostname` drops the port, and Better Auth derives its
-  // baseURL (and so a trusted origin) from this URL when `baseURL` is unset.
-  const host = request.host || "localhost";
-  const url = `${protocol}://${host}${request.url}`;
-
-  const headers = buildHeaders(request);
-  // Server-set, so a client cannot pick its own rate-limit bucket (see BETTER_AUTH_CLIENT_IP_HEADER).
-  headers.delete(BETTER_AUTH_CLIENT_IP_HEADER);
-  if (request.ip) headers.set(BETTER_AUTH_CLIENT_IP_HEADER, request.ip);
-
-  const hasBody = request.method !== "GET" && request.method !== "HEAD";
-
-  // Fastify already parsed the body — re-serialize it in its original format.
-  let body: string | Buffer | undefined;
-  if (hasBody && request.body != null) {
-    const contentType = (request.headers["content-type"] ?? "").toLowerCase();
-    if (request.rawBody) {
-      body = request.rawBody;
-    } else if (contentType.includes("application/x-www-form-urlencoded")) {
-      const params = new URLSearchParams();
-      for (const [k, v] of Object.entries(request.body as Record<string, unknown>)) {
-        if (v != null) params.set(k, String(v));
-      }
-      body = params.toString();
-    } else if (typeof request.body === "string") {
-      body = request.body;
-    } else if (
-      contentType.includes("application/json") ||
-      contentType.includes("text/") ||
-      !contentType // Fastify defaults to JSON parsing when no content-type
-    ) {
-      body = JSON.stringify(request.body);
-    } else {
-      // e.g. multipart without rawBody — can't be reconstructed faithfully.
-      request.log?.warn?.(
-        "toFetchRequest: cannot reconstruct %s body without rawBody plugin",
-        contentType,
-      );
-    }
-  }
-
-  const init: RequestInit = {
-    method: request.method,
-    headers,
-    body,
-  };
-  const fetchRequest = new Request(url, init);
-
-  // Better Auth reads the body and THEN calls `request.clone()` (e.g. sign-up →
-  // sendVerificationEmail); undici throws `TypeError: unusable` cloning a
-  // consumed body. The init's body is a re-usable string/Buffer, so clone()
-  // rebuilds from it — safe whether or not the body was read.
-  Object.defineProperty(fetchRequest, "clone", {
-    configurable: true,
-    writable: true,
-    value(): Request {
-      return new Request(url, init);
+  // The URL keeps the `Host` port: Better Auth derives its baseURL (and so a trusted origin)
+  // from it when `baseURL` is unset. Its `clone()` works after the body was read, which
+  // sign-up needs (it reads the body, then clones for sendVerificationEmail).
+  return toWebRequest(request, {
+    headers: (headers) => {
+      // Server-set, so a client cannot pick its own rate-limit bucket (see BETTER_AUTH_CLIENT_IP_HEADER).
+      headers.delete(BETTER_AUTH_CLIENT_IP_HEADER);
+      const ip = clientAddress(request);
+      if (ip) headers.set(BETTER_AUTH_CLIENT_IP_HEADER, ip);
     },
   });
-
-  return fetchRequest;
 }
 
 /**
@@ -574,22 +525,6 @@ async function listTeamsDirect(
 // ============================================================================
 // Shared Helpers
 // ============================================================================
-
-/** Build a Headers object from Fastify request headers */
-function buildHeaders(request: FastifyRequest): Headers {
-  const headers = new Headers();
-  for (const [key, value] of Object.entries(request.headers)) {
-    if (value === undefined) continue;
-    if (Array.isArray(value)) {
-      for (const v of value) {
-        headers.append(key, v);
-      }
-    } else {
-      headers.set(key, value);
-    }
-  }
-  return headers;
-}
 
 /** Normalize unknown ID-like values to comparable string form */
 function normalizeId(value: unknown): string | null {

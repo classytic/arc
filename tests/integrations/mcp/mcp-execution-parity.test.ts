@@ -102,7 +102,7 @@ describe("MCP execution parity — resource hooks", () => {
     const repo = makeRepo();
     const tools = resourceToTools(makeResource(repo), { wiring: { hooks } });
 
-    const result = await call(tools, "create_task", { name: "write tests" });
+    const result = await call(tools, "task_create", { name: "write tests" });
     expect(result.isError).not.toBe(true);
 
     // Before-hook transformed the payload BEFORE the repository saw it.
@@ -121,7 +121,7 @@ describe("MCP execution parity — resource hooks", () => {
 
     const repo = makeRepo();
     const tools = resourceToTools(makeResource(repo)); // no wiring
-    await call(tools, "create_task", { name: "x" });
+    await call(tools, "task_create", { name: "x" });
     expect(beforeCreate).not.toHaveBeenCalled();
   });
 
@@ -141,7 +141,7 @@ describe("MCP execution parity — resource hooks", () => {
       wiring: { hooks, events: { publish } },
     });
 
-    await call(tools, "create_task", { name: "emit me" });
+    await call(tools, "task_create", { name: "emit me" });
     expect(publish).toHaveBeenCalledWith(
       "task.created",
       expect.objectContaining({ data: expect.objectContaining({ name: "emit me" }) }),
@@ -169,7 +169,7 @@ describe("MCP execution parity — context shape", () => {
     } as unknown as Partial<ResourceDefinition>);
     const tools = resourceToTools(resource, { wiring: {} });
 
-    await call(tools, "whoami_task", {}, session({ organizationId: "org9", orgRoles: ["admin"] }));
+    await call(tools, "task_whoami", {}, session({ organizationId: "org9", orgRoles: ["admin"] }));
     expect(seen).toMatchObject({ organizationId: "org9", userId: "u1" });
   });
 
@@ -194,7 +194,7 @@ describe("MCP execution parity — context shape", () => {
     } as unknown as Partial<ResourceDefinition>);
     const tools = resourceToTools(resource, { wiring: { events: { publish } } });
 
-    const result = await call(tools, "announce_task", {});
+    const result = await call(tools, "task_announce", {});
     expect(result.isError).not.toBe(true);
     expect(serverSeen).toBeDefined();
     expect(publish).toHaveBeenCalledWith("task.announced", { loud: true });
@@ -216,11 +216,11 @@ describe("MCP execution parity — idempotency", () => {
         (tools.find((t) => t.name === name)?.inputSchema ?? {}) as Record<string, unknown>,
       );
 
-    expect(inputKeys(withStore, "create_task")).toContain("_idempotencyKey");
-    expect(inputKeys(withStore, "update_task")).toContain("_idempotencyKey");
-    expect(inputKeys(withStore, "delete_task")).toContain("_idempotencyKey");
-    expect(inputKeys(withStore, "list_tasks")).not.toContain("_idempotencyKey");
-    expect(inputKeys(withoutStore, "create_task")).not.toContain("_idempotencyKey");
+    expect(inputKeys(withStore, "task_create")).toContain("_idempotencyKey");
+    expect(inputKeys(withStore, "task_update")).toContain("_idempotencyKey");
+    expect(inputKeys(withStore, "task_delete")).toContain("_idempotencyKey");
+    expect(inputKeys(withStore, "task_list")).not.toContain("_idempotencyKey");
+    expect(inputKeys(withoutStore, "task_create")).not.toContain("_idempotencyKey");
   });
 
   it("replays the first successful result instead of re-executing", async () => {
@@ -230,8 +230,8 @@ describe("MCP execution parity — idempotency", () => {
       wiring: { idempotencyStore: store },
     });
 
-    const first = await call(tools, "create_task", { name: "once", _idempotencyKey: "k1" });
-    const second = await call(tools, "create_task", { name: "once", _idempotencyKey: "k1" });
+    const first = await call(tools, "task_create", { name: "once", _idempotencyKey: "k1" });
+    const second = await call(tools, "task_create", { name: "once", _idempotencyKey: "k1" });
 
     expect(repo.create).toHaveBeenCalledTimes(1);
     expect(parse(second)).toEqual(parse(first)); // byte-identical replay
@@ -244,8 +244,8 @@ describe("MCP execution parity — idempotency", () => {
       wiring: { idempotencyStore: store },
     });
 
-    await call(tools, "create_task", { name: "a", _idempotencyKey: "k1" });
-    const result = await call(tools, "create_task", { name: "b", _idempotencyKey: "k1" });
+    await call(tools, "task_create", { name: "a", _idempotencyKey: "k1" });
+    const result = await call(tools, "task_create", { name: "b", _idempotencyKey: "k1" });
     expect(result.isError).toBe(true);
     expect(parse(result)).toMatchObject({ status: 422, code: "arc.idempotency_key_reused" });
     expect(repo.create).toHaveBeenCalledTimes(1);
@@ -258,10 +258,10 @@ describe("MCP execution parity — idempotency", () => {
       wiring: { idempotencyStore: store },
     });
 
-    await call(tools, "create_task", { name: "x", _idempotencyKey: "k1" }, session());
+    await call(tools, "task_create", { name: "x", _idempotencyKey: "k1" }, session());
     await call(
       tools,
-      "create_task",
+      "task_create",
       { name: "x", _idempotencyKey: "k1" },
       session({ userId: "u2" }),
     );
@@ -278,9 +278,9 @@ describe("MCP execution parity — idempotency", () => {
       wiring: { idempotencyStore: store },
     });
 
-    const first = await call(tools, "create_task", { name: "ok", _idempotencyKey: "k1" });
+    const first = await call(tools, "task_create", { name: "ok", _idempotencyKey: "k1" });
     expect(first.isError).toBe(true);
-    const second = await call(tools, "create_task", { name: "ok", _idempotencyKey: "k1" });
+    const second = await call(tools, "task_create", { name: "ok", _idempotencyKey: "k1" });
     expect(second.isError).not.toBe(true);
     expect(repo.create).toHaveBeenCalledTimes(2);
   });
@@ -292,14 +292,14 @@ describe("MCP execution parity — idempotency", () => {
       wiring: { idempotencyStore: store },
     });
 
-    await call(tools, "create_task", { name: "clean", _idempotencyKey: "k1" });
+    await call(tools, "task_create", { name: "clean", _idempotencyKey: "k1" });
     expect(repo.create.mock.calls[0][0]).not.toHaveProperty("_idempotencyKey");
   });
 
   it("ignores the key entirely when no store is wired (strips, no crash)", async () => {
     const repo = makeRepo();
     const tools = resourceToTools(makeResource(repo)); // no wiring
-    const result = await call(tools, "create_task", { name: "x", _idempotencyKey: "k1" });
+    const result = await call(tools, "task_create", { name: "x", _idempotencyKey: "k1" });
     expect(result.isError).not.toBe(true);
     expect(repo.create).toHaveBeenCalledTimes(1);
     expect(repo.create.mock.calls[0][0]).not.toHaveProperty("_idempotencyKey");
@@ -323,7 +323,7 @@ describe("MCP execution parity — wiring + field masking compose", () => {
     } as unknown as Partial<ResourceDefinition>);
     const tools = resourceToTools(resource, { wiring: { hooks } });
 
-    const result = await call(tools, "create_task", { name: "compose" });
+    const result = await call(tools, "task_create", { name: "compose" });
     const doc = parse(result);
     // Hook ran (repo saw the secret) …
     expect(repo.create.mock.calls[0][0]).toMatchObject({ secret: "internal-only" });

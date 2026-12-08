@@ -83,6 +83,8 @@ describe("Zod + Fastify schema regression (exclusive numeric constraints)", () =
       resources: [resource],
       auth: { mode: "none" },
       logger: false,
+      // Schema registration and validation, not load-shedding: a busy suite must not read as a 503.
+      underPressure: false,
     });
   });
 
@@ -102,7 +104,7 @@ describe("Zod + Fastify schema regression (exclusive numeric constraints)", () =
       url: "/widgets",
       payload: { name: "a", size: 0, delta: -1, above: 20, below: 50 },
     });
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode, res.body).toBe(400);
   });
 
   it("rejects body that violates .negative() (delta must be < 0)", async () => {
@@ -111,7 +113,7 @@ describe("Zod + Fastify schema regression (exclusive numeric constraints)", () =
       url: "/widgets",
       payload: { name: "a", size: 5, delta: 0, above: 20, below: 50 },
     });
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode, res.body).toBe(400);
   });
 
   it("rejects body that violates .gt(10) (above must be > 10)", async () => {
@@ -120,7 +122,7 @@ describe("Zod + Fastify schema regression (exclusive numeric constraints)", () =
       url: "/widgets",
       payload: { name: "a", size: 5, delta: -1, above: 10, below: 50 },
     });
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode, res.body).toBe(400);
   });
 
   it("rejects body that violates .lt(100) (below must be < 100)", async () => {
@@ -129,7 +131,7 @@ describe("Zod + Fastify schema regression (exclusive numeric constraints)", () =
       url: "/widgets",
       payload: { name: "a", size: 5, delta: -1, above: 20, below: 100 },
     });
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode, res.body).toBe(400);
   });
 
   it("accepts body that satisfies every exclusive constraint", async () => {
@@ -138,7 +140,7 @@ describe("Zod + Fastify schema regression (exclusive numeric constraints)", () =
       url: "/widgets",
       payload: { name: "ok", size: 5, delta: -1, above: 20, below: 50 },
     });
-    expect(res.statusCode).toBeLessThan(400);
+    expect(res.statusCode, res.body).toBeLessThan(400);
   });
 
   it("routes[].schema also accepts Zod with exclusive constraints", async () => {

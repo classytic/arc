@@ -9,7 +9,6 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { connectMcpTestClient } from "../../../src/integrations/mcp/testing.js";
 import { z } from "zod";
 import {
   type AuthRef,
@@ -28,11 +27,14 @@ import {
   requireOrgId,
   requireRole,
 } from "../../../src/integrations/mcp/index.js";
+import { connectMcpTestClient } from "../../../src/integrations/mcp/testing.js";
 import type { ToolContext } from "../../../src/integrations/mcp/types.js";
 
 // ============================================================================
 // Helpers
 // ============================================================================
+
+const AUTH_REQUIRED = { code: "arc.unauthorized", message: "Authentication required" };
 
 function ctx(session: ToolContext["session"]): ToolContext {
   return {
@@ -105,7 +107,11 @@ describe("denied()", () => {
   it("returns isError CallToolResult", () => {
     const result = denied("Not allowed");
     expect(result.isError).toBe(true);
-    expect(result.content[0]).toEqual({ type: "text", text: "Not allowed" });
+    expect(result.structuredContent).toEqual({
+      code: "arc.forbidden",
+      message: "Not allowed",
+      status: 403,
+    });
   });
 });
 
@@ -119,11 +125,11 @@ describe("Built-in guards", () => {
   });
 
   it("requireAuth — fails for anonymous", () => {
-    expect(requireAuth(ctx({ userId: "anonymous" }))).toBe("Authentication required");
+    expect(requireAuth(ctx({ userId: "anonymous" }))).toEqual(AUTH_REQUIRED);
   });
 
   it("requireAuth — fails for null session", () => {
-    expect(requireAuth(ctx(null))).toBe("Authentication required");
+    expect(requireAuth(ctx(null))).toEqual(AUTH_REQUIRED);
   });
 
   it("requireOrg — passes with org", () => {
@@ -131,7 +137,10 @@ describe("Built-in guards", () => {
   });
 
   it("requireOrg — fails without org", () => {
-    expect(requireOrg(ctx({ userId: "u1" }))).toBe("Organization context required");
+    expect(requireOrg(ctx({ userId: "u1" }))).toEqual({
+      code: "arc.org.selection_required",
+      message: "Organization context required",
+    });
   });
 
   it("requireRole — passes when user has role", () => {
@@ -141,18 +150,21 @@ describe("Built-in guards", () => {
 
   it("requireRole — fails when user lacks role", () => {
     const g = requireRole("admin");
-    expect(g(ctx({ userId: "u1", roles: ["user"] }))).toContain("Required role");
+    expect(g(ctx({ userId: "u1", roles: ["user"] }))).toEqual({
+      code: "arc.forbidden",
+      message: "Required role: admin",
+    });
   });
 
   it("requireRole — fails for unauthenticated", () => {
     const g = requireRole("admin");
-    expect(g(ctx(null))).toBe("Authentication required");
+    expect(g(ctx(null))).toEqual(AUTH_REQUIRED);
   });
 
   it("requireRole — multiple roles (any match)", () => {
     const g = requireRole("admin", "superadmin");
     expect(g(ctx({ userId: "u1", roles: ["superadmin"] }))).toBeNull();
-    expect(g(ctx({ userId: "u1", roles: ["user"] }))).toContain("Required role");
+    expect(g(ctx({ userId: "u1", roles: ["user"] }))).toMatchObject({ code: "arc.forbidden" });
   });
 
   it("requireOrgId — passes for matching org", () => {
@@ -162,7 +174,10 @@ describe("Built-in guards", () => {
 
   it("requireOrgId — fails for wrong org", () => {
     const g = requireOrgId("org-x");
-    expect(g(ctx({ userId: "u1", organizationId: "org-y" }))).toContain("org-x");
+    expect(g(ctx({ userId: "u1", organizationId: "org-y" }))).toEqual({
+      code: "arc.org.access_denied",
+      message: "Access restricted to organization org-x",
+    });
   });
 });
 
@@ -209,7 +224,7 @@ describe("guard() wrapper", () => {
 
     const result = await handler({}, ctx(null));
     expect(result.isError).toBe(true);
-    expect((result.content[0] as { text: string }).text).toBe("Authentication required");
+    expect(result.structuredContent).toMatchObject(AUTH_REQUIRED);
   });
 
   it("rejects when second guard fails", async () => {
@@ -219,7 +234,7 @@ describe("guard() wrapper", () => {
 
     const result = await handler({}, ctx({ userId: "u1" }));
     expect(result.isError).toBe(true);
-    expect((result.content[0] as { text: string }).text).toBe("Organization context required");
+    expect(result.structuredContent).toMatchObject({ code: "arc.org.selection_required" });
   });
 
   it("composes multiple guards", async () => {
@@ -264,7 +279,7 @@ describe("Guard integration with createMcpServer", () => {
     // No authRef → session is null → guard rejects
     const result = await client.callTool({ name: "admin_action", arguments: {} });
     expect(result.isError).toBe(true);
-    expect((result.content[0] as { text: string }).text).toBe("Authentication required");
+    expect(result.structuredContent).toMatchObject({ ...AUTH_REQUIRED, status: 401 });
   });
 
   it("guarded tool passes with proper auth", async () => {

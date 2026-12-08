@@ -19,9 +19,10 @@
  * ```
  */
 
-import { CRUD_OPERATIONS, DEFAULT_ID_FIELD, DEFAULT_UPDATE_METHOD } from "../constants.js";
+import { CRUD_OPERATIONS } from "../constants.js";
 import type { ResourceDefinition } from "../core/defineResource.js";
 import type { CrudRouteKey, RegistryEntry } from "../types/index.js";
+import { type DescribedResource, describeResource } from "./describe.js";
 
 // ============================================================================
 // Manifest shape
@@ -85,126 +86,53 @@ export interface ResourceManifest {
 }
 
 // ============================================================================
-// Builders — one for live `ResourceDefinition`, one for registry entries
+// The manifest is a view of the `describe` projection
 // ============================================================================
 
-/**
- * Build a manifest from a `ResourceDefinition` (the value returned by
- * `defineResource(...)`). Use at build time when you have direct access
- * to the resource module — typically the simplest codegen path.
- */
-export function buildResourceManifest(resource: ResourceDefinition): ResourceManifest {
-  const disabled = new Set(resource.disabledRoutes ?? []);
-  const crudOps: CrudRouteKey[] = resource.disableDefaultRoutes
-    ? []
-    : (CRUD_OPERATIONS.filter((op) => !disabled.has(op)) as CrudRouteKey[]);
-
-  const actions: ActionManifestEntry[] = [];
-  for (const [name, entry] of Object.entries(resource.actions ?? {})) {
-    // 2.15.5 — function-shorthand actions are always id-bound (legacy
-    // default). Only object-form definitions can opt out via `id: false`.
-    const requiresId = typeof entry === "function" ? true : entry.id !== false;
-    actions.push({
-      name,
-      mount: requiresId ? "/:id/action" : "/action",
-      requiresId,
-      ...(typeof entry !== "function" && entry.description
-        ? { description: entry.description }
-        : {}),
-    });
-  }
-
-  const aggregations: AggregationManifestEntry[] = [];
-  for (const [name, agg] of Object.entries(resource.aggregations ?? {})) {
-    aggregations.push({
-      name,
-      path: `${resource.prefix}/aggregations/${name}`,
-      ...(agg.summary ? { summary: agg.summary } : {}),
-      ...(agg.description ? { description: agg.description } : {}),
-    });
-  }
-
-  const customRoutes: CustomRouteManifestEntry[] = [];
-  for (const route of resource.routes ?? []) {
-    customRoutes.push({
-      method: route.method,
-      path: `${resource.prefix}${route.path}`,
-      ...(route.operation ? { operation: route.operation } : {}),
-      ...(route.summary ? { summary: route.summary } : {}),
-    });
-  }
-
+/** A manifest from a resource's `describe` projection; both builders call only this. */
+function manifestOf(d: DescribedResource): ResourceManifest {
+  const crudRoutes = new Set(d.routes.filter((r) => r.kind === "crud").map((r) => r.operation));
   return {
-    name: resource.name,
-    displayName: resource.displayName,
-    prefix: resource.prefix,
-    idField: resource.idField ?? DEFAULT_ID_FIELD,
-    updateMethod: resource.updateMethod ?? DEFAULT_UPDATE_METHOD,
-    crudOps,
-    actions,
-    aggregations,
-    customRoutes,
-    ...(resource.tenantField !== undefined ? { tenantField: resource.tenantField } : {}),
-    ...(resource.versionField !== undefined ? { versionField: resource.versionField } : {}),
+    name: d.name,
+    displayName: d.displayName,
+    prefix: d.prefix,
+    idField: d.idField,
+    updateMethod: d.updateMethod,
+    crudOps: CRUD_OPERATIONS.filter((op) => crudRoutes.has(op)),
+    actions: d.actions.map((a) => ({
+      name: a.name,
+      mount: a.mount,
+      requiresId: a.requiresId,
+      ...(a.description ? { description: a.description } : {}),
+    })),
+    aggregations: d.aggregations.map((g) => ({
+      name: g.name,
+      path: `${d.prefix}/aggregations/${g.name}`,
+      ...(g.summary ? { summary: g.summary } : {}),
+      ...(g.description ? { description: g.description } : {}),
+    })),
+    customRoutes: d.routes
+      .filter((r) => r.kind === "custom")
+      .map((r) => ({
+        method: r.method,
+        path: r.path,
+        ...(r.declaredOperation ? { operation: r.declaredOperation } : {}),
+        ...(r.summary ? { summary: r.summary } : {}),
+      })),
+    ...(d.tenancy.tenantField !== undefined ? { tenantField: d.tenancy.tenantField } : {}),
+    ...(d.versionField !== undefined ? { versionField: d.versionField } : {}),
   };
 }
 
+/** A manifest from a `defineResource(...)` value — the build-time codegen path. */
+export function buildResourceManifest(resource: ResourceDefinition): ResourceManifest {
+  return manifestOf(describeResource(resource));
+}
+
 /**
- * Build a manifest from a `RegistryEntry` — use when the resource is
- * already registered (introspection endpoint, runtime audit script).
- *
- * Equivalent to {@link buildResourceManifest} but reads from the projected
- * registry shape, so a host that doesn't have the original `defineResource`
- * value in scope (e.g. an FE-gen sidecar that scrapes a running server's
- * `/_resources` endpoint) gets the same output without dragging the resource
- * module into the codegen path.
+ * A manifest from a registered resource, read from the projection captured at `register()`;
+ * equal to {@link buildResourceManifest} of the same definition.
  */
 export function buildResourceManifestFromRegistry(entry: RegistryEntry): ResourceManifest {
-  const disabled = new Set(entry.disabledRoutes ?? []);
-  const crudOps: CrudRouteKey[] = entry.disableDefaultRoutes
-    ? []
-    : (CRUD_OPERATIONS.filter((op) => !disabled.has(op)) as CrudRouteKey[]);
-
-  const actions: ActionManifestEntry[] = (entry.actions ?? []).map((a) => {
-    const requiresId = a.id !== false;
-    return {
-      name: a.name,
-      mount: requiresId ? "/:id/action" : "/action",
-      requiresId,
-      ...(a.description ? { description: a.description } : {}),
-    };
-  });
-
-  const aggregations: AggregationManifestEntry[] = (entry.aggregations ?? []).map((agg) => ({
-    name: agg.name,
-    path: `${entry.prefix}/aggregations/${agg.name}`,
-    ...(agg.summary ? { summary: agg.summary } : {}),
-    ...(agg.description ? { description: agg.description } : {}),
-  }));
-
-  const customRoutes: CustomRouteManifestEntry[] = (entry.customRoutes ?? []).map((r) => ({
-    method: r.method,
-    path: `${entry.prefix}${r.path}`,
-    ...(r.operation ? { operation: r.operation } : {}),
-    ...(r.summary ? { summary: r.summary } : {}),
-  }));
-
-  // updateMethod on RegistryEntry is `"PUT" | "PATCH" | "both" | undefined`;
-  // fall back to the canonical default so the manifest always carries a
-  // resolved value (FE codegen shouldn't have to repeat the lookup).
-  const updateMethod = entry.updateMethod ?? DEFAULT_UPDATE_METHOD;
-
-  return {
-    name: entry.name,
-    displayName: entry.displayName ?? entry.name,
-    prefix: entry.prefix,
-    idField: entry.idField ?? DEFAULT_ID_FIELD,
-    updateMethod,
-    crudOps,
-    actions,
-    aggregations,
-    customRoutes,
-    ...(entry.tenantField !== undefined ? { tenantField: entry.tenantField } : {}),
-    ...(entry.versionField !== undefined ? { versionField: entry.versionField } : {}),
-  };
+  return manifestOf(entry.described);
 }

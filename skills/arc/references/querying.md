@@ -29,6 +29,7 @@ defineResource({
 - `?limit` above the cap is clamped, not rejected; the cap is in the OpenAPI parameter description.
 - One cap, one owner: parser, repository and arc all cap page size and the lowest wins. Configure the same number everywhere; arc warns at boot on a mismatch.
 - `limit` is `defaultLimit` / `maxLimit` on the resource.
+- An offset page counts with a ceiling by default (`countStrategy: 'capped'`): at the kit's ceiling (10,000) `total` is a floor and `totalIsEstimate: true`. Per resource: `'exact'`, `'none'`, or `false` (send none; the kit's `configurePaginationDefaults` decides). Keyset pages never count.
 
 ## Aggregations
 

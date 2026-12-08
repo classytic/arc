@@ -12,16 +12,16 @@
 |---|---|
 | `health` | `/healthz` liveness, `/readyz` readiness |
 | `tracing` | OpenTelemetry (lazy-loads `@opentelemetry/api`) |
-| `requestId` | X-Request-Id echo + W3C trace context; id RESOLUTION lives in `genReqId` (2.22) |
+| `requestId` | X-Request-Id echo + W3C trace context; id RESOLUTION lives in `genReqId` |
 | `response-cache` | Full-response caching; pairs with [[cache]] |
 | `versioning` | API versioning via `Accept-Version` |
 | `rate-limit` | Per-scope rate limiting |
 | `metrics` | Prometheus/OTel metric emission |
 | `sse` | Server-Sent Events transport |
-| `realtime` | Permission-gated per-resource change feed (2.22) — see below |
+| `realtime` | Permission-gated per-resource change feed — see below |
 | `gracefulShutdown` | Lame duck on SIGTERM: `fastify.shutdownState.draining` flips → `/ready` 503 `draining` → waits `drainDelayMs` (default 0; set > LB deregistration window) → close |
-| `schedules` | Recurring in-process jobs (2.21) — see below |
-| `usage` | Per-actor per-period usage counters (2.22) — see below |
+| `schedules` | Recurring in-process jobs — see below |
+| `usage` | Per-actor per-period usage counters — see below |
 
 Also: `audit`, `idempotency`, `organization`, `mcp`, `jobs` (all in separate modules).
 
@@ -43,19 +43,19 @@ Successful object replies record in `preSerialization`; empty, string and Buffer
 
 The scoped identity and Redis hash-tag key format change prior storage addresses. Deploy a coordinated drain/version transition rather than running old and new instances concurrently against the same mutation traffic. Preserve effect-level uniqueness or reconcile pending retry keys across the transition; blindly replaying legacy records cannot establish their tenant context.
 
-## `schedulesPlugin` (2.21) — recurring jobs without Redis
+## `schedulesPlugin` — recurring jobs without Redis
 
 Interval-based (`every` ms) job loop with optional multi-replica leader safety via any ecosystem `LockAdapter` (`@classytic/mongokit/lock`, sqlitekit, repo-core memory). No overlap by construction (timeout chain, next tick after run settles); fail-open per tick (throwing handler logged, loop survives); lease deliberately NOT released after a run so other replicas skip the same window; timers unref'd + cleared on close with in-flight runs awaited up to `drainTimeoutMs`. All runtime admissions stop before drains and module engine disposal; an over-budget schedule logs abandonment and can continue, so durable callbacks must tolerate restart/retry. `fastify.getScheduleStats()` exposes runs/failures/skippedByLock. Deliberately NOT cron-expression-based — calendar semantics belong to the BullMQ `jobs` integration. Replaces the hand-rolled cron registry + mongo lock layer production hosts grow.
 
 **`daily: { hour, minute?, zone, ledger }`.** Wall-clock semantics WITHOUT a cron parser: `every` is only the poll interval; `plugins/dailyGate.ts` decides "has the local civil day's slot opened and is it unclaimed" (`civilDateOf` + a DST-verified scheduled instant) and claims it in a host `DailyLedger` (`claimDay` atomic, `releaseDay` on failure, optional `completeDay`). Lease + ledger are two layers: the lease picks one poller, the ledger makes restarts and failover idempotent. A crash between claim and completion leaves the claim; `staleAfterMs` opts into takeover. `catchUpWindowMs` bounds how late a missed run may fire. Primitives' `civilDateToInstant` resolves a spring-forward gap time an hour EARLY, so the gate re-checks it against the wall clock.
 
-## `usagePlugin` (2.22) — per-actor usage counters
+## `usagePlugin` — per-actor usage counters
 
 `@classytic/arc/usage` — per-actor, per-UTC-month counters (the accounting primitive for quotas, plan enforcement, usage-based billing). Decorates `fastify.usage` (`record` / `summary` / `period` / `actorOf`); actor derivation mirrors the tenant rate-limit key chain (org → user → client → `ip:<addr>`). `UsageStore` is a two-method backend contract (`increment`, `summary`) — `MemoryUsageStore` built in, Redis/kit backends are a handful of lines. Auto-tracks `api.requests` (default on) and `api.egress.bytes` (opt-in), with `ignorePaths` defaulting to `/_health*` + `/_metrics*`. Recording is fail-safe: a throwing store never fails a request. Layering: `@classytic/arc-ai/usage` keeps itemized AI-token records + pricing math (vertical); arc/usage is the horizontal per-actor layer arc-ai can sink into (`kind: 'ai.tokens'`). Canonical store contract lives in `@classytic/repo-core/usage` (arc's is a documented structural mirror — no floor bump); kits implement it (`@classytic/mongokit/usage`) and prove parity via `runUsageStoreContract` from `@classytic/repo-core/testing`.
 
-**Enforcement — `requireQuota` (2.22).** The other half: a `PermissionCheck` factory gating any operation on the actor's counters — `requireQuota({ kind: 'ai.tokens', limit })` where `limit` is a number, `false` (unlimited), or a plan-aware sync/async resolver. Denies with a thrown 429 `quota.exceeded` carrying `{ kind, used, limit, period, resetsAt }` (client-renderable). Deliberate semantics: check-then-act (approximate at the concurrent margin), **fail-open** on store errors by default (`onStoreError: 'deny'` → 503 for hard-cost endpoints; contrast `isRevoked`, fail-closed because it's security), LOUD 500 `quota.meter_missing` when `usagePlugin` isn't registered, opt-in `cacheTtlMs` micro-cache. Mnemonic: **plans cap speed, quotas cap volume, usage counts it.**
+**Enforcement — `requireQuota`.** The other half: a `PermissionCheck` factory gating any operation on the actor's counters — `requireQuota({ kind: 'ai.tokens', limit })` where `limit` is a number, `false` (unlimited), or a plan-aware sync/async resolver. Denies with a thrown 429 `quota.exceeded` carrying `{ kind, used, limit, period, resetsAt }` (client-renderable). Deliberate semantics: check-then-act (approximate at the concurrent margin), **fail-open** on store errors by default (`onStoreError: 'deny'` → 503 for hard-cost endpoints; contrast `isRevoked`, fail-closed because it's security), LOUD 500 `quota.meter_missing` when `usagePlugin` isn't registered, opt-in `cacheTtlMs` micro-cache. Mnemonic: **plans cap speed, quotas cap volume, usage counts it.**
 
-## Fastify best-practices hardening (2.22)
+## Fastify best-practices hardening
 
 Plugin-side contracts from the audit (factory-side in [[factory]]; rationale in changelog 2.22):
 
@@ -65,7 +65,7 @@ Plugin-side contracts from the audit (factory-side in [[factory]]; rationale in 
 - **Every per-request property is `decorateRequest`'d by its owner** (arcCore policy fields, `__arcCacheTTL`, `_idempotencyFullKey`, BA `user`/`session`) — undeclared writes deopt the request hidden class. New per-request properties MUST add a decoration + `tests/plugins/request-decorators.test.ts`.
 - **health** — HTTP metrics use `reply.elapsedTime` (no per-request `_startTime` write).
 
-## `realtimePlugin` (2.22) — permission-aware resource change feed
+## `realtimePlugin` — permission-aware resource change feed
 
 `GET /realtime/:resource` (`:resource` = the resource NAME, the registry key) streams that resource's `created/updated/deleted` events over SSE — a per-resource change feed built by composing arc's own primitives (no WAL polling). Gating and filtering reuse the REST machinery exactly: the resource's `list` permission runs at connect (same 401/403 shapes; its row filters snapshot per connection), each event's document is matched against those filters IN PROCESS (adapter `matchesFilter` when the kit supplies one, `simpleEqualityMatcher` for flat equality), org-carrying events only reach matching-org subscribers (unless `tenantField: false`), and `applyFieldReadPermissions` masks every payload with the subscriber's roles. FAIL-CLOSED: operator-shaped filters (`$or`/`$in`, e.g. requireGrant list resolutions) without an adapter matcher reject the subscription at connect (501 `arc.realtime.unfilterable` + fix hint) — never unfiltered delivery. Enable via `arcPlugins: { realtime: true }` (or `{ path, heartbeat, resources, operations }`). **Multiplexing:** `GET /realtime?resources=a,b,c` carries N feeds over ONE connection (cap 20) — each resource authorized independently with its OWN filter snapshot (`evaluateAndApplyPermission` accumulation is isolated per resource — pinned by the multiplex test), any denial rejects the whole subscription. Frames carry SSE-standard `id:` (client `lastEventId` dedup) and a `retry:` hint at connect. Deliberate non-goals: no replay/resume (reconnect = refetch the list; use the outbox for guaranteed delivery), no presence/broadcast (`app.events` + sse cover custom channels). Transport mechanics (hijack/CORS-merge/heartbeat/bounded backpressure: wait for `drain` within `maxBufferedBytes` / `drainTimeoutMs`, then destroy) live in `utils/sseStream.ts`, shared with the sse plugin. Pinned by `tests/plugins/realtime.test.ts`.
 
@@ -106,7 +106,7 @@ For a stream that must survive reconnects (alarms, inboxes), feed frames from a 
 - Cursors stay opaque; `isValidCursor` / `compareCursors` (fixed-width cursors: regex + string compare) turn foreign or future cursors into `cursor_invalid`. Any other store error closes the stream with no frame (the client retries).
 - Pinned by `tests/utils/replay-stream.test.ts`.
 
-## The onSend race rule (v2.10.2)
+## The onSend race rule
 
 **Plugins set response headers at `onRequest` or `preSerialization`, never `onSend`.**
 
@@ -114,11 +114,11 @@ Why: async `onSend` hooks race with Fastify's `onSendEnd → safeWriteHead` flus
 
 - **`onRequest`** — when header is derivable from request (requestId, versioning).
 - **`preSerialization`** — when payload is needed (caching, response-cache, idempotency).
-- Arc's own plugins no longer need a reply-committed guard; the former `isReplyCommitted()` helper was removed with the `onSend` paths that needed it. Third-party plugin authors setting headers late should check `reply.sent` themselves.
+- Arc's own plugins set no headers after the reply commits, so they need no reply-committed guard. Third-party plugin authors setting headers late should check `reply.sent` themselves.
 
 Fixed across 5 plugins in v2.9.2, fully swept in v2.10.3. See [[gotchas]] #15.
 
-## Plugin registration returns `routes` (v2.9)
+## Plugin registration returns `routes`
 
 `PluginResourceResult.additionalRoutes` was removed. Plugins that add routes return `routes: RouteDefinition[]`. See [[removed]].
 

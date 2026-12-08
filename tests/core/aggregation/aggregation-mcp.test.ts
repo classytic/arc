@@ -68,8 +68,8 @@ describe("MCP — aggregation tool generation", () => {
 
     expect(tools).toHaveLength(2);
     expect(tools.map((t) => t.name)).toEqual([
-      "aggregation_revenueByStatus_order",
-      "aggregation_topCustomers_order",
+      "order_aggregation_revenueByStatus",
+      "order_aggregation_topCustomers",
     ]);
   });
 
@@ -105,7 +105,7 @@ describe("MCP — aggregation tool generation", () => {
       buildOptionsFromSession,
     });
     expect(tools).toHaveLength(1);
-    expect(tools[0]?.name).toBe("aggregation_public_order");
+    expect(tools[0]?.name).toBe("order_aggregation_public");
   });
 
   it("annotation defaults — readOnlyHint + idempotentHint (aggregations are read-shape)", () => {
@@ -246,7 +246,7 @@ describe("MCP — aggregation tool generation", () => {
     });
 
     const tools = resourceToTools(resource);
-    const aggTool = tools.find((t) => t.name === "aggregation_revenueByStatus_order");
+    const aggTool = tools.find((t) => t.name === "order_aggregation_revenueByStatus");
     expect(aggTool).toBeDefined();
 
     // The REAL runtime session shape — flat McpAuthResult, no .scope/.user.

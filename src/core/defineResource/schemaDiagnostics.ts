@@ -3,8 +3,8 @@
  *
  * An action's `schema` (and every `body` / `querystring` / `params` slot) is the JSON Schema or Zod
  * schema. `{ body: X }` there has no `type` / `properties`, so arc reads it as an empty schema and
- * the endpoint accepts ANY input: no error, no log, no validation. Warn by default; `strictSchemas`
- * (or `ARC_STRICT_SCHEMAS=true`) makes it a define-time error.
+ * the endpoint accepts ANY input: no error, no log, no validation. A define-time error by default;
+ * `strictSchemas: false` (or `ARC_STRICT_SCHEMAS=false`) downgrades it to a warning.
  */
 
 import { isJsonSchema, isZodSchema } from "../../utils/schemaConverter.js";

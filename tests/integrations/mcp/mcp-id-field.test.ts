@@ -2,7 +2,7 @@
  * MCP integration with custom idField — REAL Mongoose + MongoKit
  *
  * Verifies that when a resource declares `idField: 'sku'` (or any custom field),
- * the auto-generated MCP tools (`get_product`, `update_product`, `delete_product`)
+ * the auto-generated MCP tools (`product_get`, `product_update`, `product_delete`)
  * route through BaseController using the custom field, NOT _id.
  *
  * This is the same fix path as REST routes, but exercised through the MCP
@@ -101,7 +101,7 @@ describe("MCP tools with idField: 'sku' (real Mongoose + MongoKit)", () => {
       pluginOptions: { resources: [resource] },
     });
     try {
-      const result = await client.callTool("list_products", {});
+      const result = await client.callTool("product_list", {});
       expect(result.isError).toBeFalsy();
       const text = result.content[0]?.text ?? "";
       const parsed = JSON.parse(text);
@@ -120,7 +120,7 @@ describe("MCP tools with idField: 'sku' (real Mongoose + MongoKit)", () => {
       pluginOptions: { resources: [resource] },
     });
     try {
-      const result = await client.callTool("get_product", { id: "WIDGET-001" });
+      const result = await client.callTool("product_get", { id: "WIDGET-001" });
       expect(result.isError).toBeFalsy();
       const text = result.content[0]?.text ?? "";
       const parsed = JSON.parse(text);
@@ -139,7 +139,7 @@ describe("MCP tools with idField: 'sku' (real Mongoose + MongoKit)", () => {
       pluginOptions: { resources: [resource] },
     });
     try {
-      const result = await client.callTool("get_product", { id: "GADGET-XYZ" });
+      const result = await client.callTool("product_get", { id: "GADGET-XYZ" });
       expect(result.isError).toBeFalsy();
       const text = result.content[0]?.text ?? "";
       const parsed = JSON.parse(text);
@@ -157,7 +157,7 @@ describe("MCP tools with idField: 'sku' (real Mongoose + MongoKit)", () => {
       pluginOptions: { resources: [resource] },
     });
     try {
-      const result = await client.callTool("update_product", {
+      const result = await client.callTool("product_update", {
         id: "WIDGET-002",
         price: 199,
       });
@@ -185,7 +185,7 @@ describe("MCP tools with idField: 'sku' (real Mongoose + MongoKit)", () => {
       pluginOptions: { resources: [resource] },
     });
     try {
-      const result = await client.callTool("delete_product", { id: "DELETABLE-001" });
+      const result = await client.callTool("product_delete", { id: "DELETABLE-001" });
       expect(result.isError).toBeFalsy();
 
       const doc = await ProductModel.findOne({ sku: "DELETABLE-001" });
@@ -201,7 +201,7 @@ describe("MCP tools with idField: 'sku' (real Mongoose + MongoKit)", () => {
       pluginOptions: { resources: [resource] },
     });
     try {
-      const result = await client.callTool("get_product", { id: "DOES-NOT-EXIST" });
+      const result = await client.callTool("product_get", { id: "DOES-NOT-EXIST" });
       // Either isError=true or content is "not found" — both are acceptable
       const text = result.content[0]?.text ?? "";
       const isNotFound =

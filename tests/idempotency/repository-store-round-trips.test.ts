@@ -45,15 +45,23 @@ async function boot(store: IdempotencyStore): Promise<FastifyInstance> {
   return app;
 }
 
-const send = (app: FastifyInstance, key: string, payload: Record<string, unknown> = { amount: 1 }) =>
-  app.inject({ method: "POST", url: "/pay", headers: { "idempotency-key": key }, payload });
+const send = (
+  app: FastifyInstance,
+  key: string,
+  payload: Record<string, unknown> = { amount: 1 },
+) => app.inject({ method: "POST", url: "/pay", headers: { "idempotency-key": key }, payload });
 
 beforeAll(async () => {
   await setupTestDatabase();
   const schema = new mongoose.Schema(
     {
       _id: { type: String, required: true },
-      result: { statusCode: Number, headers: mongoose.Schema.Types.Mixed, body: mongoose.Schema.Types.Mixed, requestFingerprint: String },
+      result: {
+        statusCode: Number,
+        headers: mongoose.Schema.Types.Mixed,
+        body: mongoose.Schema.Types.Mixed,
+        requestFingerprint: String,
+      },
       lock: { requestId: String, expiresAt: Date },
       createdAt: { type: Date, required: true },
       expiresAt: { type: Date, required: true },
@@ -135,10 +143,29 @@ describe("repository idempotency store — round trips per keyed request", () =>
   it("takes over an expired lease and re-executes after an expired result", async () => {
     const store = repositoryAsIdempotencyStore(countingRepository(), 60_000);
     expect((await store.acquire?.("rt-lease", "old", 30_000))?.status).toBe("acquired");
-    await model.updateOne({ _id: "rt-lease" }, { $set: { "lock.expiresAt": new Date(Date.now() - 1) } });
+    await model.updateOne(
+      { _id: "rt-lease" },
+      { $set: { "lock.expiresAt": new Date(Date.now() - 1) } },
+    );
     expect((await store.acquire?.("rt-lease", "new", 30_000))?.status).toBe("acquired");
-    expect(await store.setIfLocked?.("rt-lease", "old", { statusCode: 200, headers: {}, body: 1, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000) })).toBe(false);
-    expect(await store.setIfLocked?.("rt-lease", "new", { statusCode: 200, headers: {}, body: 2, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000) })).toBe(true);
+    expect(
+      await store.setIfLocked?.("rt-lease", "old", {
+        statusCode: 200,
+        headers: {},
+        body: 1,
+        createdAt: new Date(),
+        expiresAt: new Date(Date.now() + 60_000),
+      }),
+    ).toBe(false);
+    expect(
+      await store.setIfLocked?.("rt-lease", "new", {
+        statusCode: 200,
+        headers: {},
+        body: 2,
+        createdAt: new Date(),
+        expiresAt: new Date(Date.now() + 60_000),
+      }),
+    ).toBe(true);
     const done = await store.acquire?.("rt-lease", "third", 30_000);
     expect(done?.status === "completed" && done.result.body).toBe(2);
     await model.updateOne({ _id: "rt-lease" }, { $set: { expiresAt: new Date(Date.now() - 1) } });

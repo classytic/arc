@@ -625,25 +625,10 @@ export function createActionRouter(
             const validation = zodIssues(error);
             if (validation) throw new ValidationError(`Invalid '${action}' payload`, validation);
 
-            const err = error as Record<string, unknown>;
-            const statusCode = (err.statusCode as number) || (err.status as number) || 500;
-            const errorCode = (err.code as string) || "ACTION_FAILED";
-
-            if (statusCode >= 500) {
-              req.log.error({ err: error, action, id }, "Action handler error");
-            }
-
-            if (
-              (error as { name?: string })?.name === "ArcError" ||
-              error instanceof Error === false
-            ) {
-              throw error;
-            }
-            throw createError(
-              statusCode,
-              (err.message as string) || `Failed to execute '${action}' action`,
-              { code: errorCode },
-            );
+            // Rethrown untouched: the app error handler classifies it exactly as for a CRUD or
+            // custom route (errorMappers, details, 5xx redaction). Pinned in
+            // tests/core/action-error-mapping.test.ts.
+            throw error;
           }
         },
       },
@@ -725,6 +710,8 @@ export function buildActionBodySchema(
   const unionProperties: Record<string, Record<string, unknown>> = {};
   const conflicting = new Set<string>();
   const irs: Array<{ name: string; ir: ReturnType<typeof actionSchemaIR> }> = [];
+  // Every branch's `#/definitions/<id>` resolves against the body root, so the root carries them all.
+  const definitions: Record<string, Record<string, unknown>> = {};
 
   for (const actionName of actionEnum) {
     // Normalize each action's schema through the shared IR ([./schemaIR.ts])
@@ -735,6 +722,16 @@ export function buildActionBodySchema(
     // MCP rejection in a single declaration.
     const ir = actionSchemaIR(actionSchemas[actionName]);
     irs.push({ name: actionName, ir });
+    for (const [id, def] of Object.entries(ir.definitions ?? {})) {
+      const prior = definitions[id];
+      if (prior !== undefined && JSON.stringify(prior) !== JSON.stringify(def)) {
+        throw new Error(
+          `[arc] action "${actionName}": two different schemas are registered with the id "${id}". ` +
+            "Give each schema its own `.meta({ id })`.",
+        );
+      }
+      definitions[id] = def;
+    }
     for (const [key, val] of Object.entries(ir.properties)) {
       const prior = unionProperties[key];
       if (prior !== undefined && JSON.stringify(prior) !== JSON.stringify(val))
@@ -774,6 +771,7 @@ export function buildActionBodySchema(
       ...topLevelProperties,
     },
     oneOf: branches,
+    ...(Object.keys(definitions).length > 0 ? { definitions } : {}),
   };
 }
 

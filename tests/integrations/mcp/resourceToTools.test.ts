@@ -55,11 +55,11 @@ describe("resourceToTools", () => {
     const tools = resourceToTools(mockResource());
     expect(tools).toHaveLength(5);
     expect(tools.map((t) => t.name)).toEqual([
-      "list_products",
-      "get_product",
-      "create_product",
-      "update_product",
-      "delete_product",
+      "product_list",
+      "product_get",
+      "product_create",
+      "product_update",
+      "product_delete",
     ]);
   });
 
@@ -69,21 +69,21 @@ describe("resourceToTools", () => {
 
     // Every hint explicit: the spec defaults (destructive, open-world) are the
     // cautious ones, so an omitted hint reads as "may destroy, may reach out".
-    expect(byName.list_products.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
-    expect(byName.get_product.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
-    expect(byName.create_product.annotations).toEqual({
+    expect(byName.product_list.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
+    expect(byName.product_get.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
+    expect(byName.product_create.annotations).toEqual({
       readOnlyHint: false,
       destructiveHint: false,
       idempotentHint: false,
       openWorldHint: false,
     });
-    expect(byName.update_product.annotations).toEqual({
+    expect(byName.product_update.annotations).toEqual({
       readOnlyHint: false,
       destructiveHint: true,
       idempotentHint: true,
       openWorldHint: false,
     });
-    expect(byName.delete_product.annotations).toEqual({
+    expect(byName.product_delete.annotations).toEqual({
       readOnlyHint: false,
       destructiveHint: true,
       idempotentHint: true,
@@ -116,15 +116,15 @@ describe("resourceToTools", () => {
     );
     const hints = (name: string) => tools.find((t) => t.name === name)?.annotations;
 
-    expect(hints("stats_product")).toEqual({ readOnlyHint: true });
-    for (const name of ["replace_product", "purge_product"]) {
+    expect(hints("product_stats")).toEqual({ readOnlyHint: true });
+    for (const name of ["product_replace", "product_purge"]) {
       expect(hints(name)).toEqual({
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: true,
       });
     }
-    for (const name of ["sync_product", "touch_product"]) {
+    for (const name of ["product_sync", "product_touch"]) {
       expect(hints(name)).toEqual({
         readOnlyHint: false,
         destructiveHint: true,
@@ -132,25 +132,25 @@ describe("resourceToTools", () => {
       });
     }
     // openWorldHint stays unset on routes — a handler may call anything.
-    expect(hints("sync_product")).not.toHaveProperty("openWorldHint");
-    expect(hints("preview_product")).toEqual({ readOnlyHint: true });
+    expect(hints("product_sync")).not.toHaveProperty("openWorldHint");
+    expect(hints("product_preview")).toEqual({ readOnlyHint: true });
   });
 
   it("skips disabled routes", () => {
     const tools = resourceToTools(mockResource({ disabledRoutes: ["delete" as any] }));
-    expect(tools.map((t) => t.name)).not.toContain("delete_product");
+    expect(tools.map((t) => t.name)).not.toContain("product_delete");
     expect(tools).toHaveLength(4);
   });
 
   it("respects config.operations filter", () => {
     const tools = resourceToTools(mockResource(), { operations: ["list", "get"] });
-    expect(tools.map((t) => t.name)).toEqual(["list_products", "get_product"]);
+    expect(tools.map((t) => t.name)).toEqual(["product_list", "product_get"]);
   });
 
   it("applies tool name prefix", () => {
     const tools = resourceToTools(mockResource(), { toolNamePrefix: "crm" });
-    expect(tools[0].name).toBe("crm_list_products");
-    expect(tools[1].name).toBe("crm_get_product");
+    expect(tools[0].name).toBe("crm_product_list");
+    expect(tools[1].name).toBe("crm_product_get");
   });
 
   it("returns empty array if no controller and no adapter", () => {
@@ -160,7 +160,7 @@ describe("resourceToTools", () => {
 
   it("mentions soft delete in delete tool description", () => {
     const tools = resourceToTools(mockResource({ _appliedPresets: ["softDelete"] } as any));
-    const deleteTool = tools.find((t) => t.name === "delete_product");
+    const deleteTool = tools.find((t) => t.name === "product_delete");
     expect(deleteTool?.description).toContain("soft delete");
   });
 
@@ -197,11 +197,11 @@ describe("resourceToTools", () => {
       const tools = resourceToTools(mockResource({ disableDefaultRoutes: true }));
       expect(tools).toHaveLength(5);
       expect(tools.map((t) => t.name)).toEqual([
-        "list_products",
-        "get_product",
-        "create_product",
-        "update_product",
-        "delete_product",
+        "product_list",
+        "product_get",
+        "product_create",
+        "product_update",
+        "product_delete",
       ]);
     });
 
@@ -210,7 +210,7 @@ describe("resourceToTools", () => {
         mockResource({ disableDefaultRoutes: true, disabledRoutes: ["delete" as any] }),
       );
       expect(tools).toHaveLength(4);
-      expect(tools.map((t) => t.name)).not.toContain("delete_product");
+      expect(tools.map((t) => t.name)).not.toContain("product_delete");
     });
   });
 
@@ -236,7 +236,7 @@ describe("resourceToTools", () => {
       );
       // BaseController is auto-created — tools should be generated
       expect(tools.length).toBeGreaterThan(0);
-      expect(tools.map((t) => t.name)).toContain("list_products");
+      expect(tools.map((t) => t.name)).toContain("product_list");
     });
   });
 
@@ -250,26 +250,26 @@ describe("resourceToTools", () => {
         names: { get: "get_product_by_id" },
       });
       expect(tools.find((t) => t.name === "get_product_by_id")).toBeDefined();
-      expect(tools.find((t) => t.name === "get_product")).toBeUndefined();
+      expect(tools.find((t) => t.name === "product_get")).toBeUndefined();
     });
 
     it("uses default names for operations not in names config", () => {
       const tools = resourceToTools(mockResource(), {
         names: { get: "get_product_by_id" },
       });
-      expect(tools.find((t) => t.name === "list_products")).toBeDefined();
-      expect(tools.find((t) => t.name === "create_product")).toBeDefined();
+      expect(tools.find((t) => t.name === "product_list")).toBeDefined();
+      expect(tools.find((t) => t.name === "product_create")).toBeDefined();
     });
 
     it("combines prefix with names (names takes priority)", () => {
       const tools = resourceToTools(mockResource(), {
         toolNamePrefix: "crm",
-        names: { get: "fetch_product" },
+        names: { get: "product_fetch" },
       });
       // Named op uses exact name, not prefixed
-      expect(tools.find((t) => t.name === "fetch_product")).toBeDefined();
+      expect(tools.find((t) => t.name === "product_fetch")).toBeDefined();
       // Other ops use prefix
-      expect(tools.find((t) => t.name === "crm_list_products")).toBeDefined();
+      expect(tools.find((t) => t.name === "crm_product_list")).toBeDefined();
     });
   });
 
@@ -296,7 +296,7 @@ describe("resourceToTools", () => {
       } as any);
 
       const tools = resourceToTools(resource);
-      const listTool = tools.find((t) => t.name === "list_products")!;
+      const listTool = tools.find((t) => t.name === "product_list")!;
 
       // Should have status and companyId from queryParser, plus pagination fields
       expect(toolInputShape(listTool.inputSchema)).toHaveProperty("status");
@@ -322,7 +322,7 @@ describe("resourceToTools", () => {
       } as any);
 
       const tools = resourceToTools(resource);
-      const listTool = tools.find((t) => t.name === "list_products")!;
+      const listTool = tools.find((t) => t.name === "product_list")!;
 
       // Should only have status (from explicit filterableFields), not companyId
       expect(toolInputShape(listTool.inputSchema)).toHaveProperty("status");
@@ -356,7 +356,7 @@ describe("resourceToTools", () => {
         }),
       );
 
-      const statsTool = tools.find((t) => t.name === "stats_product");
+      const statsTool = tools.find((t) => t.name === "product_stats");
       expect(statsTool).toBeDefined();
       expect(statsTool?.description).toBe("Get product stats");
 
@@ -388,7 +388,7 @@ describe("resourceToTools", () => {
         }),
       );
       const result = await tools
-        .find((t) => t.name === "stats_product")
+        .find((t) => t.name === "product_stats")
         ?.handler({}, { session: { userId: "u1" }, log: vi.fn(), extra: {} } as any);
       expect(result?.isError).toBe(true);
       expect(result?.structuredContent).toMatchObject({ code: "arc.forbidden", status: 403 });
@@ -432,7 +432,7 @@ describe("resourceToTools", () => {
         },
       });
       const tools = resourceToTools(resource);
-      const listTool = tools.find((t) => t.name === "list_products")!;
+      const listTool = tools.find((t) => t.name === "product_list")!;
 
       await listTool.handler(
         { page: 1 },
@@ -469,7 +469,7 @@ describe("resourceToTools", () => {
         },
       });
       const tools = resourceToTools(resource);
-      const listTool = tools.find((t) => t.name === "list_products")!;
+      const listTool = tools.find((t) => t.name === "product_list")!;
 
       await listTool.handler(
         {},
@@ -499,7 +499,7 @@ describe("resourceToTools", () => {
         },
       });
       const tools = resourceToTools(resource);
-      const listTool = tools.find((t) => t.name === "list_products")!;
+      const listTool = tools.find((t) => t.name === "product_list")!;
 
       await listTool.handler(
         {},
@@ -527,7 +527,7 @@ describe("resourceToTools", () => {
         },
       });
       const tools = resourceToTools(resource);
-      const createTool = tools.find((t) => t.name === "create_product")!;
+      const createTool = tools.find((t) => t.name === "product_create")!;
 
       const result = await createTool.handler(
         { name: "Widget" },
@@ -549,7 +549,7 @@ describe("resourceToTools", () => {
         },
       });
       const tools = resourceToTools(resource);
-      const deleteTool = tools.find((t) => t.name === "delete_product")!;
+      const deleteTool = tools.find((t) => t.name === "product_delete")!;
 
       const result = await deleteTool.handler(
         { id: "123" },
@@ -571,7 +571,7 @@ describe("resourceToTools", () => {
         },
       });
       const tools = resourceToTools(resource);
-      const getTool = tools.find((t) => t.name === "get_product")!;
+      const getTool = tools.find((t) => t.name === "product_get")!;
 
       await getTool.handler(
         { id: "abc" },
@@ -592,7 +592,7 @@ describe("resourceToTools", () => {
         },
       });
       const tools = resourceToTools(resource);
-      const listTool = tools.find((t) => t.name === "list_products")!;
+      const listTool = tools.find((t) => t.name === "product_list")!;
 
       await listTool.handler(
         {},
@@ -627,7 +627,7 @@ describe("resourceToTools", () => {
     it("create handler passes input as body", async () => {
       const resource = mockResource();
       const tools = resourceToTools(resource);
-      const createTool = tools.find((t) => t.name === "create_product")!;
+      const createTool = tools.find((t) => t.name === "product_create")!;
 
       await createTool.handler(
         { name: "Widget", price: 10 },
@@ -679,7 +679,7 @@ describe("resourceToTools", () => {
   describe("input schema — cursor pagination + get projection (2.20)", () => {
     it("list tool advertises `cursor` for keyset pagination (offset still available)", () => {
       const tools = resourceToTools(mockResource());
-      const list = tools.find((t) => t.name === "list_products")!;
+      const list = tools.find((t) => t.name === "product_list")!;
       expect(toolInputShape(list.inputSchema)).toHaveProperty("cursor");
       expect(toolInputShape(list.inputSchema)).toHaveProperty("page"); // offset path unchanged
       expect(toolInputShape(list.inputSchema)).toHaveProperty("limit");
@@ -687,14 +687,14 @@ describe("resourceToTools", () => {
 
     it("get tool advertises `select` projection alongside id", () => {
       const tools = resourceToTools(mockResource());
-      const get = tools.find((t) => t.name === "get_product")!;
+      const get = tools.find((t) => t.name === "product_get")!;
       expect(toolInputShape(get.inputSchema)).toHaveProperty("id");
       expect(toolInputShape(get.inputSchema)).toHaveProperty("select");
     });
 
     it("delete tool stays id-only — no projection", () => {
       const tools = resourceToTools(mockResource());
-      const del = tools.find((t) => t.name === "delete_product")!;
+      const del = tools.find((t) => t.name === "product_delete")!;
       expect(del.inputSchema).toHaveProperty("id");
       expect(del.inputSchema).not.toHaveProperty("select");
     });
@@ -702,7 +702,7 @@ describe("resourceToTools", () => {
     it("get tool routes `select` through to the controller query (honored by getById)", async () => {
       const resource = mockResource();
       const tools = resourceToTools(resource);
-      const get = tools.find((t) => t.name === "get_product")!;
+      const get = tools.find((t) => t.name === "product_get")!;
 
       await get.handler(
         { id: "abc", select: "name,price" },

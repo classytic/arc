@@ -17,13 +17,14 @@
  * 2. **Inline check** — call inside handler for conditional logic:
  *    ```ts
  *    handler: async (input, ctx) => {
- *      if (!isAuthenticated(ctx)) return denied('Login required');
- *      if (!hasOrg(ctx)) return denied('Org context required');
+ *      if (!isAuthenticated(ctx)) return denied('Login required', 'arc.unauthorized');
+ *      if (!hasOrg(ctx)) return denied('Org context required', 'arc.org.selection_required');
  *      // ...
  *    },
  *    ```
  */
 
+import { toCallToolError } from "./tool-helpers.js";
 import type { CallToolResult, McpAuthResult, ToolContext } from "./types.js";
 
 // ============================================================================
@@ -60,17 +61,39 @@ export function getOrgId(ctx: ToolContext): string | undefined {
 // Denied Response Helper
 // ============================================================================
 
-/** Create a denied (isError) CallToolResult */
-export function denied(reason: string): CallToolResult {
-  return { content: [{ type: "text", text: reason }], isError: true };
+/** The wire codes a tool refusal may carry; `arc.unauthorized` means "sign in", the rest "not you". */
+export type McpRefusalCode =
+  | "arc.unauthorized"
+  | "arc.forbidden"
+  | "arc.org.selection_required"
+  | "arc.org.access_denied";
+
+/** A coded refusal: what a guard returns to stop a tool. */
+export interface McpRefusal {
+  code: McpRefusalCode;
+  message: string;
+}
+
+/**
+ * A refusal as an `isError` result carrying the `ErrorContract` in `structuredContent`,
+ * so an agent branches on `code`, not on prose. Defaults to `arc.forbidden`.
+ */
+export function denied(reason: string, code: McpRefusalCode = "arc.forbidden"): CallToolResult {
+  return toCallToolError({
+    code,
+    message: reason,
+    status: code === "arc.unauthorized" ? 401 : 403,
+  });
 }
 
 // ============================================================================
 // Guard Factories — wrap handlers with pre-checks
 // ============================================================================
 
-/** Guard type — checks ToolContext, returns error message or null (pass) */
-export type McpGuard = (ctx: ToolContext) => string | null | Promise<string | null>;
+/** A guard passes with `null`; a string refuses as `arc.forbidden`, a {@link McpRefusal} with its own code. */
+export type McpGuard = (
+  ctx: ToolContext,
+) => McpRefusal | string | null | Promise<McpRefusal | string | null>;
 
 /**
  * Wrap a tool handler with one or more guards.
@@ -101,7 +124,8 @@ export function guard(
   return async (input, ctx) => {
     for (const g of guards) {
       const err = await g(ctx);
-      if (err) return denied(err);
+      if (typeof err === "string") return denied(err);
+      if (err) return denied(err.message, err.code);
     }
     return handler(input, ctx);
   };
@@ -111,28 +135,37 @@ export function guard(
 // Built-in Guards
 // ============================================================================
 
+const AUTH_REQUIRED: McpRefusal = { code: "arc.unauthorized", message: "Authentication required" };
+
 /** Require authenticated user (not anonymous) */
-export const requireAuth: McpGuard = (ctx) =>
-  isAuthenticated(ctx) ? null : "Authentication required";
+export const requireAuth: McpGuard = (ctx) => (isAuthenticated(ctx) ? null : AUTH_REQUIRED);
 
 /** Require organization context */
-export const requireOrg: McpGuard = (ctx) => (hasOrg(ctx) ? null : "Organization context required");
+export const requireOrg: McpGuard = (ctx) =>
+  hasOrg(ctx)
+    ? null
+    : { code: "arc.org.selection_required", message: "Organization context required" };
 
 /** Require specific user role (checks session metadata if available) */
 export function requireRole(...roles: string[]): McpGuard {
   return (ctx) => {
-    if (!isAuthenticated(ctx)) return "Authentication required";
+    if (!isAuthenticated(ctx)) return AUTH_REQUIRED;
     // Role info comes from the auth resolver — check session for role data
     const session = ctx.session as McpAuthResult & { roles?: string[] };
     const userRoles = session?.roles ?? [];
     const hasRole = roles.some((r) => userRoles.includes(r));
-    return hasRole ? null : `Required role: ${roles.join(" or ")}`;
+    return hasRole
+      ? null
+      : { code: "arc.forbidden", message: `Required role: ${roles.join(" or ")}` };
   };
 }
 
 /** Require specific organization */
 export function requireOrgId(orgId: string): McpGuard {
-  return (ctx) => (isOrg(ctx, orgId) ? null : `Access restricted to organization ${orgId}`);
+  return (ctx) =>
+    isOrg(ctx, orgId)
+      ? null
+      : { code: "arc.org.access_denied", message: `Access restricted to organization ${orgId}` };
 }
 
 /**

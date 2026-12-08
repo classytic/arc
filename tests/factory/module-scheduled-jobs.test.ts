@@ -21,6 +21,7 @@ describe("defineModule — scheduledJobs", () => {
     });
     const order: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       arcPlugins: { gracefulShutdown: false },
@@ -69,6 +70,7 @@ describe("defineModule — scheduledJobs", () => {
     vi.useFakeTimers();
     const runs: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -111,6 +113,7 @@ describe("defineModule — scheduledJobs", () => {
   it("resolves a factory once after bootstraps", async () => {
     let resolutions = 0;
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -138,6 +141,7 @@ describe("defineModule — scheduledJobs", () => {
   it("fails boot when module schedules are explicitly disabled", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         arcPlugins: { schedules: false },
@@ -154,6 +158,7 @@ describe("defineModule — scheduledJobs", () => {
   it("rejects manual scheduler registration instead of creating two runners", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         plugins: async (fastify) => {
@@ -172,6 +177,7 @@ describe("defineModule — scheduledJobs", () => {
   it("fails boot on duplicate names with both module owners", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -196,6 +202,7 @@ describe("defineModule — scheduledJobs", () => {
   ])("rejects an invalid canonical schedule: %o", async (schedule, message) => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [defineModule({ name: "bad", scheduledJobs: [schedule] })],

@@ -25,7 +25,8 @@ const pkg = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf
 const peers = pkg.peerDependencies ?? {};
 
 // Matches table rows like: | @classytic/repo-core | >=0.7.0 | or | fastify | ^5.8.5 |
-const ROW = /^\|\s*([@a-z0-9/._-]+)\s*\|\s*((?:>=|\^|~)[\d.]+)\s*\|/gim;
+// A range with alternatives escapes its pipes in the cell: | @fastify/static | ^10.0.0 \|\| ^11.0.0 |
+const ROW = /^\|\s*([@a-z0-9/._-]+)\s*\|\s*((?:>=|\^|~)[\d.]+(?:\s*\\\|\\\|\s*(?:>=|\^|~)[\d.]+)*)\s*\|/gim;
 
 const failures = [];
 
@@ -38,7 +39,8 @@ for (const doc of WATCHED_DOCS) {
     continue;
   }
   for (const match of text.matchAll(ROW)) {
-    const [, name, documented] = match;
+    const [, name, cell] = match;
+    const documented = cell.replace(/\\\|/g, "|");
     const declared = peers[name];
     if (declared === undefined) continue; // row for a non-peer (kit example etc.) — not ours to police
     if (declared.trim() !== documented.trim()) {
@@ -51,7 +53,7 @@ for (const doc of WATCHED_DOCS) {
 
 if (failures.length > 0) {
   console.error("[check-docs-drift] contributor docs disagree with package.json:\n");
-  for (const f of failures) console.error(`  ✗ ${f}`);
+  for (const f of new Set(failures)) console.error(`  ✗ ${f}`);
   console.error("\nFix the doc rows (or the peer floor) so they match.");
   process.exit(1);
 }

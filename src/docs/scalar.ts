@@ -18,6 +18,7 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import fp from "fastify-plugin";
 import { getUserRoles } from "../permissions/types.js";
+import { ForbiddenError } from "../utils/errors.js";
 
 export interface ScalarOptions {
   /** Route prefix for UI (default: '/docs') */
@@ -105,8 +106,7 @@ const scalarPlugin: FastifyPluginAsync<ScalarOptions> = async (
       const user = (request as { user?: Record<string, unknown> }).user;
       const roles = getUserRoles(user);
       if (!authRoles.some((r) => roles.includes(r)) && !roles.includes("superadmin")) {
-        reply.code(403).send({ error: "Access denied" });
-        return;
+        throw new ForbiddenError("Access denied");
       }
     }
 

@@ -40,6 +40,8 @@ export interface QueryResolverConfig {
   maxLimit?: number;
   /** Default limit for pagination (default: 20) */
   defaultLimit?: number;
+  /** How an offset page counts its total (default `'capped'`); `false` sends none, so the kit decides. */
+  countStrategy?: "capped" | "exact" | "none" | false;
   /**
    * Default sort applied when the request doesn't specify one.
    *   - `string` — e.g. `'-createdAt'` (Mongo convention: leading `-` = DESC).
@@ -96,6 +98,10 @@ export class QueryResolver {
   /** Set only when the HOST passed one — it outranks any parser's cap, at any time. */
   private readonly explicitMaxLimit: number | undefined;
   private defaultLimit: number;
+  /** Set only when the resource declared `defaultLimit`: it outranks the parser's own default. */
+  private readonly explicitDefaultLimit: number | undefined;
+  /** `undefined` means "send no strategy" (caller passed `false`). */
+  private readonly countStrategy: "capped" | "exact" | "none" | undefined;
   /** `undefined` means "no default sort" (caller passed `false`). */
   private defaultSort: string | undefined;
   private readonly explicitDefaultSort: boolean;
@@ -123,6 +129,9 @@ export class QueryResolver {
     this.explicitMaxLimit = config.maxLimit;
     this.maxLimit = config.maxLimit ?? config.queryParser?.maxLimit ?? 100;
     this.defaultLimit = config.defaultLimit ?? DEFAULT_LIMIT;
+    this.explicitDefaultLimit = config.defaultLimit;
+    this.countStrategy =
+      config.countStrategy === false ? undefined : (config.countStrategy ?? "capped");
     // `false` → opt out entirely (no default sort). `undefined` → framework
     // default (`-createdAt`, mongokit convention). Any string passes through.
     this.defaultSort =
@@ -268,7 +277,14 @@ export class QueryResolver {
     const arcContext = meta ?? (req.metadata as ArcInternalMetadata | undefined);
 
     // Enforce limits
-    const limit = Math.min(Math.max(1, parsed.limit || this.defaultLimit), this.maxLimit);
+    // Request, then the resource's defaultLimit, then the parser's default, then the global one.
+    const named = query?.limit !== undefined && query?.limit !== "";
+    const pageSize = named ? parsed.limit : (this.explicitDefaultLimit ?? parsed.limit);
+    const limit = Math.min(Math.max(1, pageSize || this.defaultLimit), this.maxLimit);
+    // The parser may already have clamped `parsed.limit`; the ask is read from the raw query.
+    const asked = Number(query?.limit);
+    const requestedLimit =
+      Number.isFinite(asked) && Math.floor(asked) > limit ? Math.floor(asked) : undefined;
     // Keyset when asked for (`mode=keyset`) or anchored by a cursor; offset page 1 otherwise.
     const after = parsed.after;
     const before = keyset.before;
@@ -305,6 +321,7 @@ export class QueryResolver {
     return {
       page,
       limit,
+      ...(requestedLimit !== undefined ? { requestedLimit } : {}),
       sort: sortString,
       select: this.sanitizeSelectAny(rawSelect, this.schemaOptions),
       populate: this.sanitizePopulate(parsed.populate, this.schemaOptions),
@@ -318,6 +335,7 @@ export class QueryResolver {
       ...(after !== undefined ? { after } : {}),
       ...(before !== undefined ? { before } : {}),
       ...(keysetMode ? { mode: "keyset" as const } : {}),
+      ...(!keysetMode && this.countStrategy ? { countStrategy: this.countStrategy } : {}),
       user: req.user as UserLike | undefined,
       context: arcContext,
     };

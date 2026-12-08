@@ -3,9 +3,13 @@
  * `createApp()`, including plan-aware rate limiting.
  */
 
+import type { RateLimitStoreStatus } from "../../permissions/resourceRateLimit.js";
+import type { RateLimitAlgorithm, RateLimitOutageMode } from "../../types/resource/rate-limit.js";
+
 // These types are inlined to avoid forcing consumers to install optional peer deps.
 // @fastify/cors, @fastify/helmet, @fastify/rate-limit are optional — their types
 // should not leak into our declaration files.
+
 export type CorsOptions = Record<string, unknown> & {
   origin?: unknown;
   credentials?: boolean;
@@ -16,6 +20,16 @@ export type HelmetOptions = Record<string, unknown>;
 export type RateLimitOpts = Record<string, unknown> & {
   max?: number;
   timeWindow?: string | number;
+  /**
+   * `fixed` (default): `@fastify/rate-limit`'s fixed window, which admits up to 2x `max` across
+   * a window edge. `token-bucket`: `max` per `timeWindow` is the refill rate and `burst` the
+   * capacity, with no edge burst; computed as GCRA on the Redis clock (one key, one call).
+   * A route's `config.rateLimit.algorithm` overrides it. Refused with `store`,
+   * `continueExceeding`, `exponentialBackoff` or `ban`. Design: designs/rate-limit-token-bucket.md.
+   */
+  algorithm?: RateLimitAlgorithm;
+  /** Token-bucket capacity: the most calls admitted back to back. Default `max`. */
+  burst?: number;
   /**
    * Path patterns to exempt from rate limiting. Supports exact match
    * (`/health`) or prefix match with trailing `*` (`/api/auth/*`).
@@ -63,28 +77,36 @@ export type RateLimitOpts = Record<string, unknown> & {
    */
   plan?: RateLimitPlanConfig;
   /**
-   * What happens when the SHARED store (`redis` / `store`) is unavailable.
-   * Default (on whenever a shared store is configured): every store call is
-   * bounded by `timeoutMs` (250), and an error or timeout is answered from an
-   * in-process fixed-window counter, so requests neither hang nor fail and
-   * still have a limit (per instance while degraded). One warning per outage,
-   * the shared store is probed every `retryAfterMs` (5000) and resumes on its
-   * first answer; `onStatus` reports each switch (for a health or metrics
-   * signal). `false` = `@fastify/rate-limit`'s own behaviour (`skipOnError`).
+   * The SHARED store (`redis` / `store`) behind a bounded call and an outage policy (on whenever
+   * a shared store is configured). `ready` waits up to `warmupMs` for the store to answer, so
+   * an instance takes traffic connected; then every call is bounded (`firstCallTimeoutMs`
+   * until the first answer, `timeoutMs` after), and an error or timeout opens an outage that
+   * `onOutage` answers until a probe (every `retryAfterMs`) gets through. `onStatus` reports
+   * each switch. `false` = `@fastify/rate-limit`'s own behaviour (`skipOnError`).
+   * Guide: docs/production-ops/rate-limit-store.mdx.
    */
   storeFallback?:
     | false
     | {
+        /** Per-call bound once the store has answered (ms). Default 250. */
         timeoutMs?: number;
+        /** Per-call bound until the store first answers; a timeout then is not an outage (ms). Default 2000. */
+        firstCallTimeoutMs?: number;
+        /** Longest `ready` waits for the store; past it the instance starts degraded (ms). Default 5000. */
+        warmupMs?: number;
+        /** While degraded, the interval between probes of the store (ms). Default 5000. */
         retryAfterMs?: number;
         /** Most live keys per fallback counter; the oldest is dropped beyond it. Default 10000. */
         capacity?: number;
-        onStatus?: (status: {
-          readonly mode: "shared" | "fallback";
-          readonly since: Date;
-          readonly outages: number;
-          readonly lastError?: string;
-        }) => void;
+        /**
+         * The answer while the store is down. `memory` (default): per-instance counters;
+         * `deny`: 503 + Retry-After; `allow`: no limit, one error log per outage. A route's
+         * `rateLimit.onOutage` wins over this.
+         */
+        onOutage?: RateLimitOutageMode;
+        /** Instances sharing the limit: under `memory`, each allows `ceil(max / fleetSize)` while degraded. */
+        fleetSize?: number;
+        onStatus?: (status: RateLimitStoreStatus) => void;
       };
 };
 

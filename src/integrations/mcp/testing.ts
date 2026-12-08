@@ -18,7 +18,7 @@
  * });
  *
  * const tools = await client.listTools();
- * const result = await client.callTool('list_products', { limit: 5 });
+ * const result = await client.callTool('product_list', { limit: 5 });
  * await client.close();
  * ```
  */
@@ -27,6 +27,7 @@ import type { Client } from "@modelcontextprotocol/client";
 import { createMcpServer, type McpServerInstance } from "./createMcpServer.js";
 import { filterResourcesForMcp, MCP_PROTOCOL_VERSION } from "./mcpPlugin.js";
 import { resourceToTools } from "./resourceToTools.js";
+import { toolsListedFor } from "./schemaResources.js";
 import type { McpAuthResult, McpPluginOptions, ToolDefinition } from "./types.js";
 
 // ============================================================================
@@ -138,9 +139,9 @@ export interface TestMcpClient {
  * });
  *
  * const tools = await client.listTools();
- * expect(tools.map(t => t.name)).toContain('list_products');
+ * expect(tools.map(t => t.name)).toContain('product_list');
  *
- * const result = await client.callTool('list_products', { limit: 5 });
+ * const result = await client.callTool('product_list', { limit: 5 });
  * expect(result.isError).toBeFalsy();
  *
  * await client.close();
@@ -187,7 +188,7 @@ export async function createTestMcpClient(
         name: serverName,
         version: "1.0.0",
         instructions: pluginOpts.instructions,
-        tools,
+        tools: toolsListedFor(tools, enabledResources, authRef.current),
         prompts: pluginOpts.extraPrompts,
       },
       authRef,

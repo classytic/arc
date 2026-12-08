@@ -10,6 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { buildOpenApiSpec } from "../../src/docs/openapi.js";
 import type { RegistryEntry } from "../../src/types/index.js";
+import { describedStub } from "../_helpers/described-stub.js";
 
 // ============================================================================
 // Helpers
@@ -25,7 +26,7 @@ function createRegistryEntry(overrides: Partial<RegistryEntry> = {}): RegistryEn
     tag: "Products",
     prefix: "/products",
     presets: [],
-    routes: [],
+    described: describedStub("product", "/products"),
     plugin: null,
     ...overrides,
   };

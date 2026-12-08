@@ -16,8 +16,6 @@
  * Skipped when UPSTASH_REDIS_URL is not set.
  */
 
-import "dotenv/config";
-
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createEvent, type DomainEvent } from "../../src/events/EventTransport.js";

@@ -3,8 +3,8 @@
  *
  * Two named strategies (plus a custom function):
  *
- * - `'user'` — the signed-in user's id (`user:<id>`) when the scope has one, otherwise the
- *   client IP (IPv6 grouped by /64). This is `createApp`'s DEFAULT key when `rateLimit` has
+ * - `'user'` — the signed-in user's id (`user:<id>`), an API key / service principal's client
+ *   id (`client:<id>`), otherwise the client IP (IPv6 grouped by /64). This is `createApp`'s DEFAULT key when `rateLimit` has
  *   no `keyGenerator` and no `plan`: one office Wi-Fi or carrier NAT never throttles many
  *   signed-in users together, while sign-in / sign-up / reset (no user yet) stay per IP.
  * - `'organization'` — the default when `strategy` is omitted (unchanged since 2.x): one
@@ -33,8 +33,8 @@
  * 2. Supply a custom `strategy` to this generator that reads a session
  *    cookie or signed token and derives a per-user key earlier in the
  *    request lifecycle.
- * 3. Tighten `trustProxy` so the fallback uses the real client IP, not
- *    a shared load-balancer IP.
+ * 3. Declare `createApp({ trustedProxies })` so the fallback uses the real client IP, not
+ *    a shared load-balancer or Cloudflare edge IP.
  *
  * @example
  * ```typescript
@@ -52,7 +52,8 @@
  */
 
 import { isIPv6 } from "node:net";
-import { getUserId, type RequestScope } from "./types.js";
+import { clientAddress } from "./clientAddress.js";
+import { getClientId, getUserId, type RequestScope } from "./types.js";
 
 // ============================================================================
 // Types
@@ -117,13 +118,15 @@ export function createTenantKeyGenerator(
 }
 
 /**
- * Per user when signed in, per IP when anonymous. The `user:` prefix keeps a user id from
- * ever sharing a bucket with an address; the IP stays bare so an `allowList` of addresses
- * still matches anonymous traffic.
+ * Per user when signed in, per API key / service client, per IP when anonymous. The `user:` /
+ * `client:` prefixes keep an id from ever sharing a bucket with an address; the IP stays bare
+ * so an `allowList` of addresses still matches anonymous traffic.
  */
 function userStrategy(ctx: RateLimitKeyContext): string {
   const userId = ctx.scope ? getUserId(ctx.scope) : undefined;
-  return userId ? `user:${userId}` : ipBucket(ctx.ip);
+  if (userId) return `user:${userId}`;
+  const clientId = ctx.scope ? getClientId(ctx.scope) : undefined;
+  return clientId ? `client:${clientId}` : ipBucket(clientAddress(ctx));
 }
 
 /**
@@ -164,8 +167,9 @@ function expandIPv6(ip: string): number[] | undefined {
 
 function defaultTenantStrategy(ctx: RateLimitKeyContext): string {
   const scope = ctx.scope;
+  const address = () => ipBucket(clientAddress(ctx));
   if (!scope || scope.kind === "public") {
-    return ctx.ip;
+    return address();
   }
 
   if (scope.kind === "member") {
@@ -180,9 +184,9 @@ function defaultTenantStrategy(ctx: RateLimitKeyContext): string {
   }
 
   if (scope.kind === "elevated") {
-    return scope.organizationId ?? scope.userId ?? ctx.ip;
+    return scope.organizationId ?? scope.userId ?? address();
   }
 
   // authenticated
-  return scope.userId ?? ctx.ip;
+  return scope.userId ?? address();
 }

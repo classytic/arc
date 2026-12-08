@@ -15,6 +15,10 @@ export interface DeliveryContext {
     error?: unknown,
   ): void;
   log: { warn(obj: unknown, msg: string): void; error(obj: unknown, msg: string): void };
+  /** False where the process role runs no relays (`api`, `worker`): no timer; each write relays after the response. */
+  relayOnInterval?: boolean;
+  /** Keep work alive after the response (the app's after-response seam). */
+  schedule?(task: Promise<unknown>): void;
 }
 
 /**

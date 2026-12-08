@@ -28,23 +28,28 @@ const resource = () =>
   });
 
 describe("createTestMcpClient — session defaulting", () => {
-  it("`auth: null` is refused by a requireAuth() tool", async () => {
+  it("`auth: null` runs anonymously: a requireAuth() tool is not listed and its call is refused", async () => {
     const client = await createTestMcpClient({
       pluginOptions: { resources: [resource()] },
       auth: null,
     });
-    const result = await client.callTool("list_tasks", {});
+    const listed = (await client.listTools()).map((t) => t.name);
+    const refused = await client.callTool("task_list", {}).then(
+      (r) => r.isError === true,
+      () => true,
+    );
     await client.close();
 
-    expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("401");
+    expect(listed).toContain("task_get");
+    expect(listed).not.toContain("task_list");
+    expect(refused).toBe(true);
   });
 
   it("an OMITTED auth still gets the documented `test-user` default", async () => {
     // The other half of the fix: only `undefined` may take the default, so
     // the ergonomic no-arg case every existing test relies on is unchanged.
     const client = await createTestMcpClient({ pluginOptions: { resources: [resource()] } });
-    const result = await client.callTool("list_tasks", {});
+    const result = await client.callTool("task_list", {});
     await client.close();
 
     expect(result.isError).toBeFalsy();
@@ -55,7 +60,7 @@ describe("createTestMcpClient — session defaulting", () => {
       pluginOptions: { resources: [resource()] },
       auth: { userId: "alice", roles: ["member"] },
     });
-    const result = await client.callTool("list_tasks", {});
+    const result = await client.callTool("task_list", {});
     await client.close();
 
     expect(result.isError).toBeFalsy();

@@ -48,10 +48,18 @@ Response compression is not included: use the reverse proxy or CDN.
 
 ## Deployment
 
-| Target | Preset | Entry |
-|---|---|---|
-| Docker/K8s, Cloud Run, Railway, Render, Fly | `production` | `app.listen()` |
-| AWS Lambda, Vercel Serverless, Cloudflare Workers (`nodejs_compat`) | `edge` | `toFetchHandler(app)` |
+V = verified by a test or by reading arc's code; D = from the platform's docs, not yet deployed.
+
+| Host | Preset | Entry | Streaming, SSE | WebSocket | Work after the response | Rate limit | Outbox drain |
+|---|---|---|---|---|---|---|---|
+| Node server, VPS (Dokploy) | `production` V | `listen` V | yes V | yes V | runs; awaited on `close()` V | memory for 1 instance, shared store for more V | relay arm (`role` `all` or `relay`) V |
+| Cloud Run | `production` V | `listen` on `$PORT` D | yes, until request timeout D | yes, until request timeout D | CPU throttled under request billing; use instance billing D | shared store V | relay arm with instance billing, min 1 instance D; else Cloud Scheduler OIDC calls the `drain` route (`verify`) D |
+| Vercel zero-config | `production` D | `src/index.ts` calls `listen` D | yes, until `maxDuration` D | yes, until `maxDuration` D | `createApp({ waitUntil })` V | shared store V | `role: 'api'` + outbox-admin `drain` route V, Vercel Cron D |
+| Vercel + `toFetchHandler` | `edge` V | `export default { fetch }` V | no, buffered V | no V | awaited before the Response (default) V | off in `edge`; shared store if on V | outbox-admin `drain` route V, Vercel Cron D |
+| AWS Lambda | `edge` V | `toFetchHandler` behind a fetch adapter V | no V | no V | awaited before the Response V | shared store V | scheduled rule calls the `drain` route D |
+| Cloudflare Workers (`nodejs_compat`) | `edge` V | `export default { fetch }` V | no V | no V | pass `ctx` third: handed to `ctx.waitUntil` V | shared store reachable from Workers D | Cron Trigger calls the `drain` route D |
+
+Shared rate-limit store and its outage policy: [rate-limit-store](../../../docs/production-ops/rate-limit-store.mdx). `createOutboxAdminModule({ drain: { secret } })` mounts `{prefix}/drain`: Bearer secret or `verify`, bounded, 503 while events are left. Work after the response goes through one seam: `request.waitUntil(p)` in a handler. Timer arms do not fire on a suspended instance, so serverless runs `role: 'api'`; `preset: 'edge'` sets it and logs `ARC_EDGE_ARMS_NOT_MOUNTED` naming the skipped arms.
 
 ```typescript
 import { createApp, toFetchHandler } from '@classytic/arc/factory';

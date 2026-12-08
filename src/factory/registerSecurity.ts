@@ -1,5 +1,6 @@
 import {
   markRateLimitingDisabled,
+  registerRateLimitStoreStatus,
   resolveResourceRateLimiter,
 } from "../permissions/resourceRateLimit.js";
 /**
@@ -96,30 +97,25 @@ export async function registerSecurityPlugins(
     // in-memory fallback (`storeFallback`, security/rateLimitStore.ts): an
     // outage limits per instance instead of hanging or 500-ing every request.
     const rateLimitInput = config.rateLimit ?? { max: 100, timeWindow: "1 minute" };
-    const rateLimitOpts = await applyRateLimitStoreFallback(
+    const storeSetup = await applyRateLimitStoreFallback(
       buildRateLimitOpts(rateLimitInput),
       fastify.log,
+      { pluginTimeoutMs: fastify.initialConfig.pluginTimeout },
     );
+    const rateLimitOpts = storeSetup.options;
     await fastify.register(rateLimit, rateLimitOpts);
+    // Connect before taking traffic (bounded by warmupMs; a slow store starts degraded).
+    const { warmup, status } = storeSetup;
+    if (warmup) fastify.addHook("onReady", () => warmup());
+    if (status) registerRateLimitStoreStatus(fastify, status);
     // Default key = per user at preHandler; the early per-IP ceiling rides on the same
     // registration (security/rateLimit.ts says why not a second one).
     installIpCeiling(fastify, resolveIpCeiling(rateLimitInput), rateLimitOpts);
 
-    // Both of @fastify/rate-limit's shared forms count: a custom `store`
-    // class, or its documented `redis: ioredisClient` shorthand (which the
-    // plugin wraps in its own RedisStore — no `store` key ever appears).
-    //
-    // The VALUE has to be there, not just the key: `{ redis: maybeClient }`
-    // where the client failed to build is the shape a host writes, and `in`
-    // would call that a shared store and let a distributed boot through with
-    // per-replica counters — the exact deployment this guard exists to refuse.
-    const rateLimitRecord =
-      typeof rateLimitOpts === "object" && rateLimitOpts !== null
-        ? (rateLimitOpts as Record<string, unknown>)
-        : undefined;
-    const hasStore =
-      rateLimitRecord !== undefined &&
-      (rateLimitRecord.store != null || rateLimitRecord.redis != null);
+    // Shared = the host's `redis` or `store` VALUE (arc always hands the plugin a store
+    // class, so its presence says nothing). `{ redis: maybeClient }` with a client that
+    // failed to build is not shared: a distributed boot with per-replica counters refuses.
+    const hasStore = storeSetup.shared;
     resolveResourceRateLimiter(fastify, hasStore ? "shared" : "memory");
     if (!hasStore) {
       if (config.runtime === "distributed") {

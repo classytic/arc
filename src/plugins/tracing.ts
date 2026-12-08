@@ -54,6 +54,7 @@ import type * as OtelTraceSdk from "@opentelemetry/sdk-trace";
 import type * as Semconv from "@opentelemetry/semantic-conventions";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
+import { ensureAfterResponse } from "../utils/afterResponse.js";
 
 declare const __ARC_VERSION__: string;
 
@@ -359,6 +360,7 @@ async function tracingPlugin(fastify: FastifyInstance, options: TracingOptions =
 
   if (autoInstrumentation) enableInstrumentations(fastify.log);
 
+  const afterResponse = ensureAfterResponse(fastify);
   const tracer: Tracer = api.trace.getTracer(serviceName);
   const { SpanStatusCode: status, SpanKind } = api;
 
@@ -426,6 +428,9 @@ async function tracingPlugin(fastify: FastifyInstance, options: TracingOptions =
     span.setStatus(spanStatus);
 
     span.end();
+    // The batch processor exports on a timer a suspended instance never fires: flush through the seam.
+    if (provider && afterResponse.ending(request))
+      afterResponse.schedule(provider.forceFlush(), request);
   });
 
   // Error tracking

@@ -16,6 +16,9 @@
  * ```
  */
 
+export type { ClientAddressSource, TrustedProxiesConfig } from "./clientAddress.js";
+export { clientAddress, parseTrustedProxies } from "./clientAddress.js";
+export { CLOUDFLARE_IPV4_RANGES, CLOUDFLARE_IPV6_RANGES } from "./cloudflareRanges.js";
 export type { ElevationEvent, ElevationOptions } from "./elevation.js";
 // Elevation plugin
 export { default as elevationPlugin } from "./elevation.js";

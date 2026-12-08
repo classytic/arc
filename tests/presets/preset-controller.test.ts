@@ -164,9 +164,10 @@ describe("preset routes(permissions, controller)", () => {
       expect.objectContaining({
         name: "ArcBootError",
         code: "preset-controller-method-missing",
-        message:
+        message: expect.stringContaining(
           "Resource 'ref-missing': preset 'stats' route GET /stats uses controller.getStats, " +
-          "but the controller has no 'getStats' method.",
+            "but the controller has no 'getStats' method.\n  fix: ",
+        ),
       }),
     );
   });
@@ -182,9 +183,10 @@ describe("preset routes(permissions, controller)", () => {
     ).toThrow(
       expect.objectContaining({
         code: "preset-controller-method-missing",
-        message:
+        message: expect.stringContaining(
           "Resource 'no-ctrl': preset 'slugLookup' route GET /slug/:slug uses controller.getBySlug, " +
-          "but the resource has no controller.",
+            "but the resource has no controller.\n  fix: ",
+        ),
       }),
     );
   });

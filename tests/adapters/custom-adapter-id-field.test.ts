@@ -459,14 +459,14 @@ describe("Custom (non-Mongoose) adapter — context-aware", () => {
     });
     try {
       // List
-      const listRes = await client.callTool("list_widgets", {});
+      const listRes = await client.callTool("widget_list", {});
       expect(listRes.isError).toBeFalsy();
       const listJson = JSON.parse(listRes.content[0]?.text ?? "{}");
       const docs = listJson.docs ?? listJson.data?.docs;
       expect(docs.length).toBe(2);
 
       // Get by custom code
-      const getRes = await client.callTool("get_widget", { id: "MCP-001" });
+      const getRes = await client.callTool("widget_get", { id: "MCP-001" });
       expect(getRes.isError).toBeFalsy();
       const getJson = JSON.parse(getRes.content[0]?.text ?? "{}");
       const doc = getJson.data ?? getJson;
@@ -474,14 +474,14 @@ describe("Custom (non-Mongoose) adapter — context-aware", () => {
       expect(doc.name).toBe("MCP Widget");
 
       // Update by custom code
-      const updRes = await client.callTool("update_widget", { id: "MCP-001", price: 44 });
+      const updRes = await client.callTool("widget_update", { id: "MCP-001", price: 44 });
       expect(updRes.isError).toBeFalsy();
       // The DB should reflect it
       const fromRepo = await repo.getOne({ code: "MCP-001" });
       expect((fromRepo as Widget).price).toBe(44);
 
       // Delete by custom code
-      const delRes = await client.callTool("delete_widget", { id: "MCP-002" });
+      const delRes = await client.callTool("widget_delete", { id: "MCP-002" });
       expect(delRes.isError).toBeFalsy();
       const goneCheck = await repo.getOne({ code: "MCP-002" });
       expect(goneCheck).toBeNull();

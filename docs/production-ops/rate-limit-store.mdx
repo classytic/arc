@@ -1,0 +1,182 @@
+# Rate limits across instances (shared store)
+
+With `rateLimit: { redis }` (an ioredis client) or `rateLimit: { store }` (a custom `@fastify/rate-limit` store class), every instance counts against one shared window, so `max` holds across a fleet. Arc puts that store behind `storeFallback`: a bounded call, a boot warm-up, and an outage policy. With no shared store, each instance counts alone: on an autoscaled platform `max` is then a limit per instance, not per caller.
+
+## Boot: connect before taking traffic
+
+When the app is ready (before `listen` resolves, and before the first `inject`), arc waits for the store to answer one call: `redis.ping()`, then one increment on the key `arc:warmup` (a 1 s window). That increment runs the limiter's Lua script, so Redis has it cached when traffic starts. Cloud Run and Kubernetes readiness probes send nothing until the server listens, so a new instance starts connected.
+
+The wait is bounded by `warmupMs` (5000). If the store has not answered by then, arc logs one warning, starts the instance degraded (`onStatus` reports `fallback`, counted as an outage), and the app boots anyway. A late answer ends that outage. `warmupMs` must be below `pluginTimeout` (10000), or boot is refused: Fastify fails boot on an `onReady` hook that outlasts `pluginTimeout`.
+
+Why it matters: in a load test of this limiter model, each instance in a cold scale-out connected on its first request. That first call outlasted `timeoutMs`, so the instance counted alone for `retryAfterMs` while Redis was healthy, and 19% more requests got through than `max` allowed. With the store connected and the script loaded before listening, admissions matched `max` and p95 latency fell from 489 ms to 21 ms.
+
+## The first call
+
+Until the store has answered once, a call may wait `firstCallTimeoutMs` (2000) instead of `timeoutMs`. A timeout before that first answer degrades the instance, but it does not count in `outages`, because a slow first connection is not an outage. An error does count. This covers apps that never reach `ready` before serving. After the first answer, `timeoutMs` applies.
+
+## Outages
+
+Every call is bounded by `timeoutMs` (250). An error or a timeout opens an outage: one warning, `onStatus({ mode: 'fallback' })`, and the store is probed once every `retryAfterMs` (5000). The first answer closes the outage: one info line and `onStatus({ mode: 'shared' })`. Counts do not carry across a switch.
+
+While the store is down, `onOutage` decides the answer:
+
+| `onOutage` | While degraded | Use for |
+|---|---|---|
+| `memory` (default) | per-instance counters; with `fleetSize: n`, each instance allows `ceil(max / n)` | anti-abuse limits: the API stays up, and a fleet of `n` stays near `max` |
+| `deny` | `503` with `Retry-After` (seconds until the next probe), code `arc.rate_limit_unavailable` | limits that guard money or sends |
+| `allow` | no limit; one error-level log line per outage | limits whose only job is fairness, where refusing would cost more than overuse |
+
+Set it app-wide, and override it per route:
+
+```typescript
+const app = await createApp({
+  rateLimit: {
+    redis,
+    max: 120,
+    timeWindow: '1 minute',
+    storeFallback: { onOutage: 'memory', fleetSize: 4 },
+  },
+  resources: [
+    defineResource({
+      name: 'otp',
+      routes: [{
+        method: 'POST',
+        path: '/send',
+        permissions: allowPublic(),
+        rateLimit: { max: 3, timeWindow: '10 minutes', onOutage: 'deny' },
+        handler: sendOtp,
+      }],
+    }),
+  ],
+});
+
+// A plain Fastify route takes the same key on its route config:
+app.post('/payments/attempt', { config: { rateLimit: { max: 5, timeWindow: '1 minute', onOutage: 'deny' } } }, attempt);
+```
+
+`defineResource({ rateLimit: { …, onOutage } })` sets it for every route of the resource. `deny` cannot be combined with `skipOnError: true`, because the plugin would swallow the refusal and let the request through, so arc refuses to boot with that combination.
+
+### Which mode for which limit
+
+| Limit | `onOutage` | Why |
+|---|---|---|
+| General API / anti-abuse (`max` per user or IP) | `memory` (+ `fleetSize`) | Briefly over-admitting is cheaper than an outage |
+| OTP / SMS / email-code sends, password reset sends | `deny` | Each send costs money and can be abused to flood a phone; refusing for a few seconds is cheap |
+| Paid quotas (per-plan API calls billed to a tenant) | `deny` | An unlimited window bills or gives away what the plan does not cover |
+| Payment attempts, card checks | `deny` | Card testing runs at exactly the volume an outage would let through |
+| Public read endpoints (menus, catalogues) | `memory` | Cheap reads; staying up matters more than the exact count |
+
+### Why `deny` answers 503, not 429
+
+- **What each status claims.** 429 says *the client* sent too many requests (RFC 6585 §4). During a store outage the client has exceeded nothing. The server cannot evaluate the limit, which is what 503 says: the server is temporarily unable to handle the request (RFC 9110 §15.6.4). Both carry `Retry-After`.
+- **What clients do with it.** UIs show 429 as "too many attempts, slow down". On an OTP or payment screen, that tells a user they are being throttled for their own behaviour. A 503 reads as "try again in a moment", which is the truth.
+- **Who notices.** A 503 is a 5xx: it shows up in error-rate dashboards and SLOs, so an outage that is refusing sends is visible. 429s are usually filtered out as client noise and would hide it. Arc's error handler logs a coded 503 at `warn` without a stack, so the refusals do not flood the error log.
+- **The cost.** A proxy that retries or ejects backends on 5xx (Envoy outlier detection, `retry_on: 5xx`) treats these refusals as backend failures. Both are opt-in. If you use them, exempt code `arc.rate_limit_unavailable`, or keep those routes in `memory`. Only the routes you mark `deny` answer 503.
+
+## Options
+
+| `storeFallback.` | Default | Meaning |
+|---|---|---|
+| `warmupMs` | 5000 | longest `ready` waits for the store; must be below `pluginTimeout` |
+| `firstCallTimeoutMs` | 2000 | per-call bound until the store first answers; a timeout then is not an outage |
+| `timeoutMs` | 250 | per-call bound afterwards |
+| `retryAfterMs` | 5000 | interval between probes while degraded; `deny`'s `Retry-After` |
+| `onOutage` | `memory` | `memory` \| `deny` \| `allow`; a route's `rateLimit.onOutage` wins |
+| `fleetSize` | none | instances sharing the limit; under `memory`, each allows `ceil(max / fleetSize)` while degraded |
+| `capacity` | 10000 | live keys per fallback counter; the oldest is dropped beyond it |
+| `onStatus` | none | `({ mode, since, outages, lastError? }) => void` on each switch; must not throw |
+
+`storeFallback: false` keeps `@fastify/rate-limit`'s own behaviour: no warm-up, no bound, and a failing store answers 500 unless `skipOnError` is set.
+
+## Seeing fallback mode
+
+**Readiness.** With a shared store, `GET /_health/ready` carries `rateLimit: { mode, since, outages }`. A degraded limiter still serves requests, so it never makes readiness fail. Failing readiness on a store outage would take every instance out of rotation at once.
+
+**In code.** `getRateLimitStoreStatus(app)` from `@classytic/arc/factory` returns the same state (with `lastError`), or `undefined` when the app has no shared store.
+
+**Alert when fallback lasts more than a minute.** A switch is one event; what you alert on is how long the instance stays degraded. Log every switch, and log once more every 30 s while degraded:
+
+```typescript
+import { createApp, getRateLimitStoreStatus } from '@classytic/arc/factory';
+import pino from 'pino';
+
+const log = pino();
+const app = await createApp({
+  rateLimit: {
+    redis,
+    storeFallback: {
+      onOutage: 'memory',
+      onStatus: (s) =>
+        log[s.mode === 'fallback' ? 'warn' : 'info'](
+          { rateLimitStore: s.mode, outages: s.outages, since: s.since.toISOString(), err: s.lastError },
+          'rate-limit store mode',
+        ),
+    },
+  },
+});
+
+setInterval(() => {
+  const s = getRateLimitStoreStatus(app);
+  if (s?.mode !== 'fallback') return;
+  log.warn(
+    { rateLimitStore: 'fallback', degradedForMs: Date.now() - s.since.getTime(), outages: s.outages },
+    'rate-limit store degraded',
+  );
+}, 30_000).unref();
+```
+
+To feed a metric instead, set a gauge in `onStatus` (`s.mode === 'fallback' ? 1 : 0`) and alert when it has been `1` for 1 minute.
+
+**Cloud Run / Cloud Logging.** JSON on stdout becomes `jsonPayload`. Create a log-based alert on the heartbeat line:
+
+```yaml
+# policy.yaml — gcloud alpha monitoring policies create --policy-from-file=policy.yaml
+displayName: Rate-limit store degraded for more than 1 minute
+combiner: OR
+conditions:
+  - displayName: arc rate-limit fallback > 60 s
+    conditionMatchedLog:
+      filter: >
+        resource.type="cloud_run_revision"
+        AND jsonPayload.msg="rate-limit store degraded"
+        AND jsonPayload.degradedForMs>=60000
+alertStrategy:
+  notificationRateLimit:
+    period: 300s
+notificationChannels:
+  - projects/PROJECT_ID/notificationChannels/CHANNEL_ID
+```
+
+**Dokploy (one VM, plain pino).** The same lines land in the container log (`docker logs <container>` or Dokploy's log view):
+
+```json
+{"level":40,"rateLimitStore":"fallback","degradedForMs":61234,"outages":1,"msg":"rate-limit store degraded"}
+```
+
+Alert with whatever already watches the box. One way is an HTTP keyword monitor (Uptime Kuma, for example) on `/_health/ready` that fails when the body contains `"mode":"fallback"`, with a retry interval of 60 s. Another is a cron job that greps the last minute of `docker logs --since 1m` for `rate-limit store degraded`. On one VM, a Valkey container next to the app is enough for the shared store.
+
+## Algorithm: fixed window or token bucket
+
+The default `fixed` window can admit up to twice `max` across a window edge. `algorithm: 'token-bucket'` refills `max` tokens per `timeWindow` and holds at most `burst` (default `max`), so no edge doubles the budget. Use it where a burst matters: sign-in, OTP, payment. On Redis it is one script call per request, timed by the server's clock (`TIME`), with one short string per key under `${nameSpace}tb:`. Under `onOutage: 'memory'` each instance holds `burst / fleetSize` and refills at `max / fleetSize`. A custom `store` cannot run a bucket, so arc refuses that combination at boot. Switching an app starts every bucket full, and a rolling deploy runs both algorithms for its length.
+
+```typescript
+rateLimit: { redis, max: 100, timeWindow: '1 minute', algorithm: 'token-bucket', burst: 20 }
+```
+
+## Client identity behind a proxy
+
+Every limiter keys an anonymous caller by address, so the address must be the client's, not the proxy's. Behind Cloudflare every request arrives from an edge address: with no trust configured, all users share one budget. Declare the path once:
+
+```typescript
+createApp({ trustedProxies: { cloudflare: true } });            // Cloudflare in front
+createApp({ trustedProxies: { cloudflare: true, hops: 1 } });   // Cloudflare, then a load balancer
+createApp({ trustedProxies: { cidrs: ['loopback'] } });          // a reverse proxy on the same host
+```
+
+From one environment variable: `trustedProxies: parseTrustedProxies(process.env.TRUST_PROXY)` (`@classytic/arc/scope`) reads `cloudflare`, `cloudflare:true-client-ip`, `hops=N`, CIDRs and `none`, comma-separated.
+
+Forwarded headers count only from a trusted peer. From a Cloudflare edge, `CF-Connecting-IP` names the client (`True-Client-IP` only with `cloudflare: { trueClientIp: true }`). `hops` trusts that many proxies in front of the app, read from the right of `X-Forwarded-For`, and `cidrs` trusts the listed networks. A caller that reaches the origin directly is keyed by its socket address, and when Cloudflare is declared that is logged once: lock the origin to Cloudflare. Signed-in callers are keyed by user, API-key callers by client id, and the address is used only when the caller is anonymous. IPv6 addresses are keyed by /64. `request.ip`, audit, usage and MCP read the same address. The Cloudflare ranges ship with arc; `node scripts/refresh-cloudflare-ranges.mjs --check` reports a stale list, and `cloudflare: { ranges }` overrides it until a release.
+
+## Cost
+
+The limiter adds about 0.3 ms per request (one in-region round trip). A shared Memorystore for Valkey node costs about USD 23 a month.

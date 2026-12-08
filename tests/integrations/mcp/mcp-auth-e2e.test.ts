@@ -17,7 +17,6 @@ import { createMongooseAdapter } from "@classytic/mongokit/adapter";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { connectMcpTestClient } from "../../../src/integrations/mcp/testing.js";
 import { z } from "zod";
 import { BaseController } from "../../../src/core/BaseController.js";
 import { defineResource } from "../../../src/core/defineResource.js";
@@ -27,6 +26,7 @@ import {
   defineTool,
   resourceToTools,
 } from "../../../src/integrations/mcp/index.js";
+import { connectMcpTestClient } from "../../../src/integrations/mcp/testing.js";
 import { allowPublic } from "../../../src/permissions/index.js";
 
 // ============================================================================
@@ -125,7 +125,7 @@ describe("No auth mode", () => {
 
     // Create a project (no org scoping)
     const result = await client.callTool({
-      name: "create_project",
+      name: "project_create",
       arguments: { name: "Open Project" },
     });
 
@@ -133,7 +133,7 @@ describe("No auth mode", () => {
     expect(created.data.name).toBe("Open Project");
 
     // List should return it
-    const listResult = await client.callTool({ name: "list_projects", arguments: {} });
+    const listResult = await client.callTool({ name: "project_list", arguments: {} });
     const listed = JSON.parse((listResult.content[0] as { text: string }).text);
     expect(listed.data.length).toBeGreaterThanOrEqual(1);
   });
@@ -250,7 +250,7 @@ describe("Multi-tenancy via org-scoped BaseController", () => {
     const serverA = await createMcpServer({ name: "test-a", tools }, authRefA);
     const clientA = await connectMcpClient(serverA);
 
-    const resultA = await clientA.callTool({ name: "list_projects", arguments: {} });
+    const resultA = await clientA.callTool({ name: "project_list", arguments: {} });
     const dataA = JSON.parse((resultA.content[0] as { text: string }).text);
 
     expect(dataA.data.length).toBe(2);
@@ -263,7 +263,7 @@ describe("Multi-tenancy via org-scoped BaseController", () => {
     const serverB = await createMcpServer({ name: "test-b", tools }, authRefB);
     const clientB = await connectMcpClient(serverB);
 
-    const resultB = await clientB.callTool({ name: "list_projects", arguments: {} });
+    const resultB = await clientB.callTool({ name: "project_list", arguments: {} });
     const dataB = JSON.parse((resultB.content[0] as { text: string }).text);
 
     expect(dataB.data.length).toBe(2);
@@ -286,7 +286,7 @@ describe("Multi-tenancy via org-scoped BaseController", () => {
     const client = await connectMcpClient(server);
 
     await client.callTool({
-      name: "create_project",
+      name: "project_create",
       arguments: { name: "Scoped Project" },
     });
 
@@ -313,7 +313,7 @@ describe("Multi-tenancy via org-scoped BaseController", () => {
 
     // Filter by status within org
     const result = await client.callTool({
-      name: "list_projects",
+      name: "project_list",
       arguments: { status: "active" },
     });
     const data = JSON.parse((result.content[0] as { text: string }).text);
@@ -469,7 +469,7 @@ describe("Permission filters flow into _policyFilters", () => {
     const server = await createMcpServer({ name: "test-perm", tools }, authRef);
     const client = await connectMcpClient(server);
 
-    const result = await client.callTool({ name: "list_tasks", arguments: {} });
+    const result = await client.callTool({ name: "task_list", arguments: {} });
     const data = JSON.parse((result.content[0] as { text: string }).text);
 
     // Only tasks in org-a + br-1 should be visible
@@ -490,7 +490,7 @@ describe("Permission filters flow into _policyFilters", () => {
     const client = await connectMcpClient(server);
 
     const result = await client.callTool({
-      name: "create_task",
+      name: "task_create",
       arguments: { title: "Should fail" },
     });
     expect((result as any).isError).toBe(true);
@@ -510,7 +510,7 @@ describe("Permission filters flow into _policyFilters", () => {
     const server = await createMcpServer({ name: "test-nouser", tools });
     const client = await connectMcpClient(server);
 
-    const result = await client.callTool({ name: "list_tasks", arguments: {} });
+    const result = await client.callTool({ name: "task_list", arguments: {} });
     expect((result as any).isError).toBe(true);
     // 2.15.5: no session + denial → arc.unauthorized 401.
     expect(JSON.parse((result.content[0] as { text: string }).text)).toMatchObject({
@@ -545,7 +545,7 @@ describe("Permission filters flow into _policyFilters", () => {
     const serverA = await createMcpServer({ name: "test-alice", tools }, authA);
     const clientA = await connectMcpClient(serverA);
 
-    const resultA = await clientA.callTool({ name: "list_tasks", arguments: {} });
+    const resultA = await clientA.callTool({ name: "task_list", arguments: {} });
     const dataA = JSON.parse((resultA.content[0] as { text: string }).text);
     expect(dataA.data.length).toBe(1);
     expect(dataA.data[0].title).toBe("Alice Task");
@@ -556,7 +556,7 @@ describe("Permission filters flow into _policyFilters", () => {
     const serverB = await createMcpServer({ name: "test-bob", tools }, authB);
     const clientB = await connectMcpClient(serverB);
 
-    const resultB = await clientB.callTool({ name: "list_tasks", arguments: {} });
+    const resultB = await clientB.callTool({ name: "task_list", arguments: {} });
     const dataB = JSON.parse((resultB.content[0] as { text: string }).text);
     expect(dataB.data.length).toBe(1);
     expect(dataB.data[0].title).toBe("Bob Task");
@@ -586,7 +586,7 @@ describe("Permission filters flow into _policyFilters", () => {
     const server = await createMcpServer({ name: "test-async", tools }, authRef);
     const client = await connectMcpClient(server);
 
-    const result = await client.callTool({ name: "list_tasks", arguments: {} });
+    const result = await client.callTool({ name: "task_list", arguments: {} });
     const data = JSON.parse((result.content[0] as { text: string }).text);
 
     expect(data.data.length).toBe(1);
@@ -628,8 +628,8 @@ describe("Mixed auto-generated + custom tools", () => {
     // List all tools — should include both auto + custom
     const { tools } = await client.listTools();
     const names = tools.map((t: { name: string }) => t.name);
-    expect(names).toContain("list_projects");
-    expect(names).toContain("create_project");
+    expect(names).toContain("project_list");
+    expect(names).toContain("project_create");
     expect(names).toContain("project_summary");
 
     // Custom tool receives auth

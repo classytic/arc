@@ -23,8 +23,8 @@
  * mocked suites stay green. This file is what goes red.
  */
 
-import { memoryAdapter } from "better-auth/adapters/memory";
 import { betterAuth } from "better-auth";
+import { memoryAdapter } from "better-auth/adapters/memory";
 import { bearer, organization } from "better-auth/plugins";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -35,7 +35,17 @@ let headers: Headers;
 let orgId: string;
 
 beforeAll(async () => {
-  const db: Db = { user: [], session: [], account: [], verification: [], organization: [], member: [], invitation: [], team: [], teamMember: [] };
+  const db: Db = {
+    user: [],
+    session: [],
+    account: [],
+    verification: [],
+    organization: [],
+    member: [],
+    invitation: [],
+    team: [],
+    teamMember: [],
+  };
 
   auth = betterAuth({
     baseURL: "http://localhost:3000",
@@ -94,7 +104,9 @@ describe("better-auth org contract (real package)", () => {
 
   it("getActiveMember THROWS without an active org — it accepts no organizationId", async () => {
     await expect(
-      (auth.api as unknown as { getActiveMember: (o: { headers: Headers }) => Promise<unknown> }).getActiveMember({
+      (
+        auth.api as unknown as { getActiveMember: (o: { headers: Headers }) => Promise<unknown> }
+      ).getActiveMember({
         headers,
       }),
     ).rejects.toThrow();
@@ -103,7 +115,10 @@ describe("better-auth org contract (real package)", () => {
   it("getActiveMemberRole HONOURS query.organizationId — the mechanism arc depends on", async () => {
     const result = await (
       auth.api as unknown as {
-        getActiveMemberRole: (o: { headers: Headers; query: { organizationId: string } }) => Promise<{ role?: unknown }>;
+        getActiveMemberRole: (o: {
+          headers: Headers;
+          query: { organizationId: string };
+        }) => Promise<{ role?: unknown }>;
       }
     ).getActiveMemberRole({ headers, query: { organizationId: orgId } });
 

@@ -31,6 +31,9 @@ export interface RedisLike {
   on(event: string, handler: (...args: unknown[]) => void): unknown;
   duplicate(): RedisLike;
   quit(): Promise<unknown>;
+  /** Opens a connection created with `lazyConnect` (ioredis); called on the subscriber while its `status` is `'wait'`. */
+  connect?(): Promise<unknown>;
+  status?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -175,6 +178,8 @@ export class RedisEventTransport implements EventTransport {
 
   /** A publish timed out and the publisher has not been ready since: refuse at once. */
   private publisherDown = false;
+  /** Opening the subscriber duplicate, once: it inherits `lazyConnect` and would never connect itself. */
+  private opening: Promise<void> | null = null;
 
   constructor(redis: RedisLike, options: RedisEventTransportOptions = {}) {
     const { channel = "arc-events", externalLifecycle = false, logger = console } = options;
@@ -248,6 +253,7 @@ export class RedisEventTransport implements EventTransport {
     this.handlers.set(redisPattern, (known ?? new Set<EventHandler>()).add(handler));
 
     if (!known) {
+      await this.openSubscriber();
       // Decide between exact SUBSCRIBE or pattern PSUBSCRIBE.
       const confirmed = this.isGlob(redisPattern)
         ? this.sub.psubscribe(redisPattern)
@@ -318,6 +324,24 @@ export class RedisEventTransport implements EventTransport {
     const outcome = await within(quit, this.publishTimeoutMs).catch(() => "failed" as const);
     if (outcome === "timeout" || outcome === "failed")
       (client as RedisLike & { disconnect?: () => void }).disconnect?.();
+  }
+
+  /**
+   * The subscriber is our duplicate: one created lazily (the host's client has `lazyConnect`) is opened
+   * here, bounded by `subscribeTimeoutMs`. A connection that does not open in time is left to ioredis'
+   * reconnect, as an outage is.
+   */
+  private async openSubscriber(): Promise<void> {
+    if (this.sub.status !== "wait" || typeof this.sub.connect !== "function") return;
+    this.opening ??= (this.sub.connect as () => Promise<unknown>)
+      .call(this.sub)
+      .then(() => undefined)
+      .catch((err: unknown) => {
+        this.logger.warn(
+          `[RedisEventTransport] subscriber did not connect: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    await within(this.opening, this.subscribeTimeoutMs);
   }
 
   /** A queued subscription that Redis refused once it answered (logged; the handler stays registered). */

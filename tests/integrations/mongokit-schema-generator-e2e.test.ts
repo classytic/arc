@@ -73,6 +73,7 @@ beforeAll(async () => {
   });
 
   app = await createApp({
+    underPressure: false,
     logger: false,
     resources: [widgetResource],
     auth: "none",

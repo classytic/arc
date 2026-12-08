@@ -12,8 +12,9 @@ import mongoose, { Schema } from "mongoose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { arcCorePlugin } from "../../src/core/arcCorePlugin.js";
 import { defineResource } from "../../src/index.js";
-import { allowPublic } from "../../src/permissions/index.js";
+import { allowPublic, buildRouteManifest } from "../../src/permissions/index.js";
 import { errorHandlerPlugin } from "../../src/plugins/errorHandler.js";
+import { ResourceRegistry } from "../../src/registry/ResourceRegistry.js";
 
 interface Invoice {
   number: string;
@@ -224,5 +225,15 @@ describe("boot", () => {
     await expect(boot(invoiceResource({ fields: ["status"], maxBuckets: 0 }))).rejects.toThrow(
       /maxBuckets/,
     );
+  });
+});
+
+describe("registry", () => {
+  it("lists GET /facets with the routes it mounts, so a route manifest never misses it", () => {
+    const registry = new ResourceRegistry();
+    registry.register(invoiceResource({ fields: ["status"] }));
+    const manifest = buildRouteManifest(registry);
+    expect(manifest).toContain("GET /invoices/facets");
+    expect(manifest).toContain("GET /invoices");
   });
 });

@@ -6,7 +6,7 @@
  *   2. Per-resource names + toolNamePrefix
  *   3. /mcp/health endpoint
  *   4. disableDefaultRoutes does NOT block MCP tools
- *   5. mcpHandler on routes (wrapHandler: false)
+ *   5. mcpHandler on routes (rawHandler)
  *   6. Auth cache for stateless mode
  *   7. Mixed auto-gen + custom tools with guards
  */
@@ -141,9 +141,9 @@ describe("include option — whitelist resources", () => {
     const tools = enabled.flatMap((r) => resourceToTools(r));
     const names = tools.map((t) => t.name);
 
-    expect(names).toContain("list_products");
-    expect(names).toContain("list_orders");
-    expect(names).not.toContain("list_secrets");
+    expect(names).toContain("product_list");
+    expect(names).toContain("order_list");
+    expect(names).not.toContain("secret_list");
   });
 });
 
@@ -161,9 +161,9 @@ describe("Per-resource tool name customization", () => {
 
     expect(names).toContain("get_product_by_id");
     expect(names).toContain("search_products");
-    expect(names).toContain("create_product"); // unchanged
-    expect(names).not.toContain("get_product"); // overridden
-    expect(names).not.toContain("list_products"); // overridden
+    expect(names).toContain("product_create"); // unchanged
+    expect(names).not.toContain("product_get"); // overridden
+    expect(names).not.toContain("product_list"); // overridden
   });
 
   it("per-resource toolNamePrefix takes precedence", () => {
@@ -171,11 +171,11 @@ describe("Per-resource tool name customization", () => {
 
     // Global prefix
     const globalTools = resourceToTools(resource, { toolNamePrefix: "api" });
-    expect(globalTools.map((t) => t.name)).toContain("api_list_products");
+    expect(globalTools.map((t) => t.name)).toContain("api_product_list");
 
     // Per-resource prefix
     const resourceTools = resourceToTools(resource, { toolNamePrefix: "db" });
-    expect(resourceTools.map((t) => t.name)).toContain("db_list_products");
+    expect(resourceTools.map((t) => t.name)).toContain("db_product_list");
   });
 });
 
@@ -190,8 +190,8 @@ describe("disableDefaultRoutes + MCP", () => {
 
     // Should still generate tools (auto-creates controller from adapter)
     expect(tools.length).toBe(5);
-    expect(tools.map((t) => t.name)).toContain("list_products");
-    expect(tools.map((t) => t.name)).toContain("create_product");
+    expect(tools.map((t) => t.name)).toContain("product_list");
+    expect(tools.map((t) => t.name)).toContain("product_create");
   });
 
   it("MCP tools work end-to-end with disableDefaultRoutes", async () => {
@@ -203,14 +203,14 @@ describe("disableDefaultRoutes + MCP", () => {
 
     // Create via MCP
     const result = await client.callTool({
-      name: "create_product",
+      name: "product_create",
       arguments: { name: "MCP Only Product" },
     });
     const data = JSON.parse((result.content[0] as { text: string }).text);
     expect(data.data.name).toBe("MCP Only Product");
 
     // List via MCP
-    const listResult = await client.callTool({ name: "list_products", arguments: {} });
+    const listResult = await client.callTool({ name: "product_list", arguments: {} });
     const listed = JSON.parse((listResult.content[0] as { text: string }).text);
     expect(listed.data.length).toBeGreaterThanOrEqual(1);
   });
@@ -228,8 +228,8 @@ describe("disableDefaultRoutes + MCP", () => {
     });
     try {
       const names = (await client.listTools()).map((t) => t.name).sort();
-      expect(names).toEqual(["get_product", "list_products"]);
-      const listed = await client.callTool("list_products", {});
+      expect(names).toEqual(["product_get", "product_list"]);
+      const listed = await client.callTool("product_list", {});
       expect(listed.isError).toBeFalsy();
     } finally {
       await client.close();
@@ -271,8 +271,8 @@ describe("disableDefaultRoutes + MCP", () => {
 
     const tools = resourceToTools(resource);
     const names = tools.map((t) => t.name);
-    expect(names).toContain("list_products");
-    expect(names).not.toContain("delete_product");
+    expect(names).toContain("product_list");
+    expect(names).not.toContain("product_delete");
   });
 });
 
@@ -281,15 +281,14 @@ describe("disableDefaultRoutes + MCP", () => {
 // ============================================================================
 
 describe("mcpHandler on routes", () => {
-  it("wrapHandler: false routes with mcpHandler become MCP tools", () => {
+  it("rawHandler routes with mcpHandler become MCP tools", () => {
     const resource = makeResource("product", ProductModel, {
       routes: [
         {
           method: "GET" as const,
           path: "/stats",
-          wrapHandler: false,
           permissions: allowPublic(),
-          handler: async (_req: any, reply: any) => reply.send({ count: 42 }),
+          rawHandler: async (_req: any, reply: any) => reply.send({ count: 42 }),
           mcpHandler: async () => ({
             content: [{ type: "text" as const, text: JSON.stringify({ count: 42 }) }],
           }),
@@ -309,10 +308,9 @@ describe("mcpHandler on routes", () => {
         {
           method: "POST" as const,
           path: "/analyze",
-          wrapHandler: false,
           permissions: allowPublic(),
           operation: "analyze",
-          handler: async (_req: any, reply: any) => reply.send({}),
+          rawHandler: async (_req: any, reply: any) => reply.send({}),
           mcpHandler: async (input: Record<string, unknown>) => ({
             content: [{ type: "text" as const, text: `Analyzed: ${input.query}` }],
           }),
@@ -325,7 +323,7 @@ describe("mcpHandler on routes", () => {
     const client = await connectMcpClient(server);
 
     const result = await client.callTool({
-      name: "analyze_product",
+      name: "product_analyze",
       arguments: {},
     });
     // mcpHandler receives raw input from MCP SDK — no schema validation for custom handlers
@@ -366,7 +364,7 @@ describe("Auto-derive filterableFields from QueryParser", () => {
     });
 
     const tools = resourceToTools(resource);
-    const listTool = tools.find((t) => t.name === "list_products");
+    const listTool = tools.find((t) => t.name === "product_list");
     expect(listTool).toBeDefined();
 
     // Description should mention filterable fields
@@ -401,7 +399,7 @@ describe("Auto-derive filterableFields from QueryParser", () => {
     });
 
     const tools = resourceToTools(resource);
-    const listTool = tools.find((t) => t.name === "list_products");
+    const listTool = tools.find((t) => t.name === "product_list");
     expect(listTool?.description).toContain("category");
     expect(listTool?.description).not.toContain("price");
   });
@@ -504,7 +502,7 @@ describe("Full CRUD lifecycle through MCP", () => {
 
     // Create
     const createResult = await client.callTool({
-      name: "create_product",
+      name: "product_create",
       arguments: { name: "Widget", price: 10 },
     });
     const created = JSON.parse((createResult.content[0] as { text: string }).text);
@@ -512,7 +510,7 @@ describe("Full CRUD lifecycle through MCP", () => {
     const id = created.data._id;
 
     // Get
-    const getResult = await client.callTool({ name: "get_product", arguments: { id } });
+    const getResult = await client.callTool({ name: "product_get", arguments: { id } });
     const fetched = JSON.parse((getResult.content[0] as { text: string }).text);
     // get returns { data: doc } or doc directly depending on controller response
     const fetchedName = fetched.data?.name ?? fetched.name;
@@ -520,7 +518,7 @@ describe("Full CRUD lifecycle through MCP", () => {
 
     // Update
     const updateResult = await client.callTool({
-      name: "update_product",
+      name: "product_update",
       arguments: { id, name: "Super Widget", price: 20 },
     });
     const updated = JSON.parse((updateResult.content[0] as { text: string }).text);
@@ -528,17 +526,17 @@ describe("Full CRUD lifecycle through MCP", () => {
     expect(updatedName).toBe("Super Widget");
 
     // List
-    const listResult = await client.callTool({ name: "list_products", arguments: {} });
+    const listResult = await client.callTool({ name: "product_list", arguments: {} });
     const listed = JSON.parse((listResult.content[0] as { text: string }).text);
     expect(listed.data.length).toBe(1);
     expect(listed.data[0].name).toBe("Super Widget");
 
     // Delete
-    const deleteResult = await client.callTool({ name: "delete_product", arguments: { id } });
+    const deleteResult = await client.callTool({ name: "product_delete", arguments: { id } });
     expect((deleteResult as any).isError).toBeFalsy();
 
     // Verify deleted
-    const afterDelete = await client.callTool({ name: "list_products", arguments: {} });
+    const afterDelete = await client.callTool({ name: "product_list", arguments: {} });
     const afterData = JSON.parse((afterDelete.content[0] as { text: string }).text);
     expect(afterData.data.length).toBe(0);
   });

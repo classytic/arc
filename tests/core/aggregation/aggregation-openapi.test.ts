@@ -12,6 +12,7 @@ import { defineAggregation } from "../../../src/core/aggregation/index.js";
 import { defineResource } from "../../../src/core/defineResource.js";
 import { buildOpenApiSpec } from "../../../src/docs/openapi.js";
 import { allowPublic, requireRoles } from "../../../src/permissions/index.js";
+import { describeResource } from "../../../src/registry/describe.js";
 import type { RegistryEntry } from "../../../src/types/index.js";
 
 function buildRegistryEntry(): RegistryEntry {
@@ -61,8 +62,8 @@ function buildRegistryEntry(): RegistryEntry {
     prefix: orderResource.prefix,
     permissions: orderResource.permissions,
     presets: [],
-    routes: [],
     customRoutes: [],
+    described: describeResource(orderResource),
     plugin: orderResource.toPlugin(),
     aggregations: Object.entries(orderResource.aggregations ?? {}).map(([name, entry]) => ({
       name,

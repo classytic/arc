@@ -114,16 +114,17 @@ describe("jsonSchemaToZodShape", () => {
     expect(parse(shape!, { sku: "ABC-123" }).success).toBe(true);
   });
 
-  it("invalid regex pattern is silently ignored (no crash)", () => {
-    const shape = jsonSchemaToZodShape(
-      {
-        type: "object",
-        properties: { x: { type: "string", pattern: "[unclosed" } },
-        required: ["x"],
-      },
-      "create",
-    );
-    expect(parse(shape!, { x: "anything" }).success).toBe(true);
+  it("an invalid regex pattern refuses the shape, naming the property", () => {
+    const build = () =>
+      jsonSchemaToZodShape(
+        {
+          type: "object",
+          properties: { x: { type: "string", pattern: "[unclosed" } },
+          required: ["x"],
+        },
+        "create",
+      );
+    expect(build).toThrow(/property 'x': invalid pattern/);
   });
 
   // ── Format hints ────────────────────────────────────────────────────────

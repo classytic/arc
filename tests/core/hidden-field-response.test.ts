@@ -47,9 +47,12 @@ describe("hidden fieldRules become read permissions", () => {
   });
 
   it("merges derived rules alongside unrelated explicit ones", () => {
-    const derived = deriveHiddenFieldPermissions({ fieldRules: { secret: { hidden: true } } }, {
-      salary: fields.visibleTo(["admin"]),
-    });
+    const derived = deriveHiddenFieldPermissions(
+      { fieldRules: { secret: { hidden: true } } },
+      {
+        salary: fields.visibleTo(["admin"]),
+      },
+    );
     expect(derived).toEqual({
       secret: { _type: "hidden" },
       salary: { _type: "visibleTo", roles: ["admin"] },
@@ -62,9 +65,12 @@ describe("hidden fieldRules become read permissions", () => {
    * defeating a specific instruction.
    */
   it("an explicit fields entry WINS over the derived one", () => {
-    const derived = deriveHiddenFieldPermissions({ fieldRules: { salary: { hidden: true } } }, {
-      salary: fields.visibleTo(["admin", "hr"]),
-    });
+    const derived = deriveHiddenFieldPermissions(
+      { fieldRules: { salary: { hidden: true } } },
+      {
+        salary: fields.visibleTo(["admin", "hr"]),
+      },
+    );
     expect(derived?.salary).toEqual({ _type: "visibleTo", roles: ["admin", "hr"] });
   });
 

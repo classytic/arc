@@ -8,7 +8,9 @@ import type { FastifyInstance, FastifyServerOptions } from "fastify";
 import type { CacheStore } from "../../cache/interface.js";
 import type { EventTransport } from "../../events/EventTransport.js";
 import type { IdempotencyStore } from "../../idempotency/stores/interface.js";
+import type { TrustedProxiesConfig } from "../../scope/clientAddress.js";
 import type { ElevationOptions } from "../../scope/elevation.js";
+import type { WaitUntil } from "../../utils/afterResponse.js";
 import type { AssetRoot } from "./assets.js";
 import type { AuthOption } from "./auth.js";
 import type { MultipartOptions, RawBodyOptions, UnderPressureOptions } from "./plugin-options.js";
@@ -97,6 +99,14 @@ export interface CreateAppOptions {
   role?: "api" | "worker" | "relay" | "scheduler" | "all";
 
   /**
+   * The platform's `waitUntil` (Vercel: `import { waitUntil } from '@vercel/functions'`). Each request
+   * hands it one promise, registered before the handler runs, that settles when the work arc and
+   * handlers scheduled after the response (`request.waitUntil`) has finished. Without it a
+   * long-running server awaits that work on close, and `toFetchHandler` awaits it per request.
+   */
+  waitUntil?: WaitUntil;
+
+  /**
    * Store and transport instances for runtime profile validation.
    * When `runtime` is `'distributed'`, Arc validates that these are
    * not memory-backed. Provide Redis or other durable adapters.
@@ -167,6 +177,20 @@ export interface CreateAppOptions {
    * ```
    */
   trustProxy?: boolean | string | string[];
+
+  /**
+   * Who may tell arc the client's address; arc's one source of client identity (rate-limit
+   * keys, the per-IP ceiling, audit, usage, Better Auth, MCP) and `request.ip` itself. A
+   * forwarded header counts only from a trusted peer. Replaces `trustProxy` (both set refuses).
+   *
+   * ```ts
+   * trustedProxies: { cloudflare: true }               // Cloudflare connects to the origin
+   * trustedProxies: { cloudflare: true, hops: 1 }      // Cloudflare → Cloud Run
+   * trustedProxies: { cidrs: ['loopback'] }            // nginx / Caddy on the same host
+   * ```
+   * Rule and options: `TrustedProxiesConfig` (`@classytic/arc/scope`).
+   */
+  trustedProxies?: TrustedProxiesConfig;
 
   /** Fastify plugin/onReady timeout in ms (default: 10_000). Raise for slow boot work (index materialisation, WAL replay, external warm-up). */
   pluginTimeout?: number;

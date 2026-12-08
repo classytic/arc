@@ -112,11 +112,13 @@ describe("Mongo array policy normalization", () => {
     });
     expect(toRepositoryFilter({ organizationId: "office-1", $and: [native] })).toEqual({
       organizationId: "office-1",
-      $and: [{
-        assignments: {
-          $elemMatch: { actorRef: "worker-1", unassignedAt: { $exists: false } },
+      $and: [
+        {
+          assignments: {
+            $elemMatch: { actorRef: "worker-1", unassignedAt: { $exists: false } },
+          },
         },
-      }],
+      ],
     });
   });
 });

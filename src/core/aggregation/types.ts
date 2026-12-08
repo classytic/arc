@@ -379,11 +379,15 @@ export interface AggregationConfig {
    *
    *   - `undefined` (default) — generate an MCP tool for this aggregation
    *   - `false` — skip MCP tool generation (REST route still works)
-   *   - `{ description?, annotations? }` — generate with overrides
+   *   - `{ name?, title?, description?, annotations? }` — generate with overrides
    */
   mcp?:
     | boolean
     | {
+        /** The whole tool name (default `<resource>_aggregation_<name>`). */
+        readonly name?: string;
+        /** Display name clients show (`title` in `tools/list`). */
+        readonly title?: string;
         readonly description?: string;
         readonly annotations?: Record<string, unknown>;
       };

@@ -85,7 +85,7 @@ describe("MongoKit QueryParser → MCP Tools E2E", () => {
       });
 
       const tools = resourceToTools(resource);
-      const listTool = tools.find((t) => t.name === "list_jobs")!;
+      const listTool = tools.find((t) => t.name === "job_list")!;
 
       expect(listTool).toBeDefined();
       expect(toolInputShape(listTool.inputSchema)).toHaveProperty("companyId");
@@ -120,7 +120,7 @@ describe("MongoKit QueryParser → MCP Tools E2E", () => {
       );
 
       const tools = resourceToTools(resource);
-      const listTool = tools.find((t) => t.name === "list_jobs")!;
+      const listTool = tools.find((t) => t.name === "job_list")!;
 
       expect(toolInputShape(listTool.inputSchema)).toHaveProperty("status");
       expect(toolInputShape(listTool.inputSchema)).not.toHaveProperty("companyId");
@@ -135,7 +135,7 @@ describe("MongoKit QueryParser → MCP Tools E2E", () => {
       });
 
       const tools = resourceToTools(resource);
-      const listTool = tools.find((t) => t.name === "list_jobs")!;
+      const listTool = tools.find((t) => t.name === "job_list")!;
 
       expect(listTool.description).toContain("companyId");
       expect(listTool.description).toContain("status");
@@ -149,7 +149,7 @@ describe("MongoKit QueryParser → MCP Tools E2E", () => {
       });
 
       const tools = resourceToTools(resource);
-      const listTool = tools.find((t) => t.name === "list_jobs")!;
+      const listTool = tools.find((t) => t.name === "job_list")!;
 
       expect(listTool.description).toContain("eq, ne, in");
       expect(listTool.description).toContain("Filter operators");
@@ -162,7 +162,7 @@ describe("MongoKit QueryParser → MCP Tools E2E", () => {
       });
 
       const tools = resourceToTools(resource);
-      const listTool = tools.find((t) => t.name === "list_jobs")!;
+      const listTool = tools.find((t) => t.name === "job_list")!;
 
       expect(listTool.description).toContain("createdAt, title, salary");
       expect(listTool.description).toContain("Sortable fields");
@@ -176,8 +176,8 @@ describe("MongoKit QueryParser → MCP Tools E2E", () => {
       });
 
       const tools = resourceToTools(resource);
-      const getTool = tools.find((t) => t.name === "get_job")!;
-      const createTool = tools.find((t) => t.name === "create_job")!;
+      const getTool = tools.find((t) => t.name === "job_get")!;
+      const createTool = tools.find((t) => t.name === "job_create")!;
 
       expect(getTool.description).not.toContain("Filterable");
       expect(createTool.description).not.toContain("operators");
@@ -191,7 +191,7 @@ describe("MongoKit QueryParser → MCP Tools E2E", () => {
       });
 
       const tools = resourceToTools(resource);
-      const listTool = tools.find((t) => t.name === "list_jobs")!;
+      const listTool = tools.find((t) => t.name === "job_list")!;
 
       const result = await listTool.handler(
         { companyId: "org-123", status: "active", page: 1, limit: 10 },
@@ -223,7 +223,7 @@ describe("MongoKit QueryParser → MCP Tools E2E", () => {
       });
 
       const tools = resourceToTools(resource);
-      const createTool = tools.find((t) => t.name === "create_job")!;
+      const createTool = tools.find((t) => t.name === "job_create")!;
 
       await createTool.handler(
         { title: "New Job", status: "draft", companyId: "org-1" },
@@ -249,7 +249,7 @@ describe("MongoKit QueryParser → MCP Tools E2E", () => {
 
       const tools = resourceToTools(resource);
       expect(tools).toHaveLength(5);
-      expect(tools.map((t) => t.name)).toContain("list_jobs");
+      expect(tools.map((t) => t.name)).toContain("job_list");
     });
   });
 
@@ -265,8 +265,8 @@ describe("MongoKit QueryParser → MCP Tools E2E", () => {
       });
 
       expect(tools.find((t) => t.name === "get_job_by_id")).toBeDefined();
-      expect(tools.find((t) => t.name === "db_list_jobs")).toBeDefined();
-      expect(tools.find((t) => t.name === "db_create_job")).toBeDefined();
+      expect(tools.find((t) => t.name === "db_job_list")).toBeDefined();
+      expect(tools.find((t) => t.name === "db_job_create")).toBeDefined();
     });
 
     it("restricts operations via config.operations", () => {
@@ -276,7 +276,7 @@ describe("MongoKit QueryParser → MCP Tools E2E", () => {
 
       const tools = resourceToTools(resource, { operations: ["list", "get"] });
       expect(tools).toHaveLength(2);
-      expect(tools.map((t) => t.name)).toEqual(["list_jobs", "get_job"]);
+      expect(tools.map((t) => t.name)).toEqual(["job_list", "job_get"]);
     });
   });
 });

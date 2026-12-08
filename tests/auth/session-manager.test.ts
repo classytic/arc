@@ -175,6 +175,26 @@ describe("Session Manager", () => {
       expect(setCookie).toContain("Max-Age=604800"); // 7 days
     });
 
+    it.each([
+      ["staging", true],
+      ["live", true],
+      [undefined, true],
+      ["prod", true],
+      ["development", false],
+      ["test", false],
+    ] as const)("defaults Secure from the closed NODE_ENV set: %j → %s", async (value, secure) => {
+      const prev = process.env.NODE_ENV;
+      if (value === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = value;
+      try {
+        await createApp({ underPressure: false, cookie: {} });
+        const res = await app.inject({ method: "POST", url: "/login", payload: { userId: "u" } });
+        expect((res.headers["set-cookie"] as string).includes("Secure")).toBe(secure);
+      } finally {
+        process.env.NODE_ENV = prev;
+      }
+    });
+
     it("should store session with metadata", async () => {
       await createApp();
       const cookie = await login("user-1", { role: "admin", ip: "127.0.0.1" });
@@ -275,7 +295,7 @@ describe("Session Manager", () => {
     });
 
     it("should reject expired session", async () => {
-      await createApp({ maxAge: 1 }); // 1 second
+      await createApp({ underPressure: false, maxAge: 1 }); // 1 second
 
       const cookie = await login("user-1");
 
@@ -431,7 +451,7 @@ describe("Session Manager", () => {
     });
 
     it("should NOT auto-refresh within updateAge window", async () => {
-      await createApp({ updateAge: 3600 }); // 1 hour
+      await createApp({ underPressure: false, updateAge: 3600 }); // 1 hour
       const cookie = await login("user-1");
 
       // Multiple requests within 1 hour should NOT trigger auto-refresh (no Set-Cookie)
@@ -454,7 +474,7 @@ describe("Session Manager", () => {
 
   describe("requireFresh", () => {
     it("should allow access to fresh session", async () => {
-      await createApp({ freshAge: 600 }); // 10 minutes
+      await createApp({ underPressure: false, freshAge: 600 }); // 10 minutes
       const cookie = await login("user-1");
 
       // Session just created, so it's fresh
@@ -470,7 +490,7 @@ describe("Session Manager", () => {
     });
 
     it("should reject stale session", async () => {
-      await createApp({ freshAge: 1 }); // 1 second freshAge
+      await createApp({ underPressure: false, freshAge: 1 }); // 1 second freshAge
       const cookie = await login("user-1");
 
       // Wait for session to become stale (> freshAge)

@@ -36,6 +36,7 @@ import {
   type OutboxAcknowledgeOptions,
   type OutboxClaimOptions,
   OutboxConflictError,
+  type OutboxDiscardDecision,
   type OutboxErrorInfo,
   type OutboxFailOptions,
   OutboxOwnershipError,
@@ -124,7 +125,13 @@ export type RepositoryOutboxStore = OutboxStore &
   Required<
     Pick<
       OutboxStore,
-      "fail" | "getDeadLettered" | "purge" | "requeue" | "countByStatus" | "oldestPendingAgeMs"
+      | "fail"
+      | "getDeadLettered"
+      | "purge"
+      | "requeue"
+      | "discard"
+      | "countByStatus"
+      | "oldestPendingAgeMs"
     >
   > & {
     /**
@@ -611,6 +618,31 @@ export function repositoryAsOutboxStore(
         { returnDocument: "after" },
       );
       return updated != null;
+    },
+
+    /** Dead-letter-scoped close: `delivered` with `discarded` beside it, so retention purges it. */
+    async discard(eventId: string, decision: OutboxDiscardDecision): Promise<DomainEvent | null> {
+      if (typeof decision.reason !== "string" || !decision.reason.trim()) {
+        throw new Error("A discard needs a reason.");
+      }
+      const updated = (await r.findOneAndUpdate(
+        and(eqFilter(idField, eventId), eqFilter("status", "dead_letter")),
+        update({
+          set: {
+            status: "delivered",
+            deliveredAt: new Date(),
+            leaseOwner: null,
+            leaseExpiresAt: null,
+            discarded: {
+              reason: decision.reason,
+              ...(decision.actorId !== undefined ? { actorId: decision.actorId } : {}),
+              at: new Date(),
+            },
+          },
+        }),
+        { returnDocument: "after" },
+      )) as OutboxDoc | null;
+      return updated ? updated.event : null;
     },
 
     /** Rows in `status` — the count behind an operator dashboard or a dead-letter alert. */

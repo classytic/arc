@@ -14,8 +14,9 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { loadResources } from "../../src/factory/loadResources.js";
+import { runScopedDir } from "../_support/fixture-dir.js";
 
-const TMP = join(import.meta.dirname, "__tmp_ts_imports__");
+const TMP = runScopedDir(import.meta.dirname, "__tmp_ts_imports__");
 const FIXTURES = resolve(import.meta.dirname, "../fixtures/resources");
 
 afterAll(() => {

@@ -91,7 +91,7 @@ export type {
  * threads into every consumer by hand. Two hosts independently missed one consumer that way and
  * silently lost the revenue trigger; see the module docblock.
  */
-export { createOutboxModule } from "./outbox-module.js";
+export { createOutboxModule, OutboxRelayFailedError } from "./outbox-module.js";
 // The operator surface over the outbox (health, dead-letter, replay) is NOT
 // re-exported here: it is a composition root that imports `core` and `factory`,
 // so exporting it from this layer-2 barrel would reopen a factory → events →

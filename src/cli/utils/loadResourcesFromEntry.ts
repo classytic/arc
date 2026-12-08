@@ -18,6 +18,7 @@
 
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { ResourceDefinition } from "../../core/defineResource.js";
 import { ResourceRegistry } from "../../registry/index.js";
 
 type ResourceRegisterArgs = Parameters<ResourceRegistry["register"]>;
@@ -69,4 +70,29 @@ export async function loadResourcesFromEntry(
   }
 
   return { registry, registered };
+}
+
+/** The `ResourceDefinition`-shaped exports of the entry (arrays included), in export order. */
+export async function loadResourceDefinitions(entryPath: string): Promise<ResourceDefinition[]> {
+  const entryFileUrl = pathToFileURL(resolve(process.cwd(), entryPath)).href;
+  const entryModule = (await import(entryFileUrl)) as Record<string, unknown>;
+  const out: ResourceDefinition[] = [];
+  const collect = (value: unknown): void => {
+    if (isResourceDefinition(value) && !out.includes(value)) out.push(value);
+  };
+  for (const exported of Object.values(entryModule)) {
+    if (Array.isArray(exported)) exported.forEach(collect);
+    else collect(exported);
+  }
+  return out;
+}
+
+function isResourceDefinition(value: unknown): value is ResourceDefinition {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "name" in value &&
+    "_registryMeta" in value &&
+    "toPlugin" in value
+  );
 }

@@ -65,7 +65,10 @@ describe("aggregation enforces the decision's row policy (cross-surface parity)"
       },
     });
 
-    app = await createApp({ plugins: async (f) => f.register(resource.toPlugin()) });
+    app = await createApp({
+      underPressure: false,
+      plugins: async (f) => f.register(resource.toPlugin()),
+    });
     await app.ready();
   });
 

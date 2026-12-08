@@ -120,6 +120,7 @@ describe("createOutboxAdminModule", () => {
       });
       const perms = (r: RouteLike) => (r as unknown as { permissions: unknown }).permissions;
       expect(perms(route(mod, "POST", "/dead-letter/:id/replay"))).toBe(replayGate);
+      expect(perms(route(mod, "POST", "/dead-letter/:id/discard"))).toBe(replayGate);
       expect(perms(route(mod, "GET", "/health"))).toBe(platform);
       expect(perms(route(build(new MemoryOutboxStore()), "POST", "/dead-letter/:id/replay"))).toBe(
         platform,
@@ -266,6 +267,17 @@ describe("createOutboxAdminModule", () => {
       expect(r.sent.body).toMatchObject({ eventId: "evt-1", requeued: true, relayDelivered: 3 });
       expect((r.sent.body as { note: string }).note).toMatch(/entire drained batch/);
     });
+  });
+
+  it("requireIdempotencyKey puts the key requirement on both decisions, and only on them", () => {
+    const cfg = (mod: ReturnType<typeof createOutboxAdminModule>, method: string, path: string) =>
+      (route(mod, method, path) as unknown as { config?: unknown }).config;
+    const keyed = build(new MemoryOutboxStore(), { requireIdempotencyKey: true });
+    for (const path of ["/dead-letter/:id/replay", "/dead-letter/:id/discard"]) {
+      expect(cfg(keyed, "POST", path)).toEqual({ idempotency: { required: true } });
+      expect(cfg(build(new MemoryOutboxStore()), "POST", path)).toBeUndefined();
+    }
+    expect(cfg(keyed, "GET", "/dead-letter")).toBeUndefined();
   });
 
   it("declares a hard dependsOn edge on the outbox module", () => {

@@ -8,7 +8,7 @@
  *
  * Two failure modes:
  *
- *   1. Hard errors (`throw new Error(...)`) — config will never produce
+ *   1. Hard errors (a coded `ArcBootError`) — config will never produce
  *      a working resource. Surfaced synchronously at define-time so the
  *      host sees the failure during module load, before any request
  *      can hit a half-wired endpoint.
@@ -21,8 +21,11 @@
  *      `console.*` directly outside of `src/cli/`.
  */
 
+import { isProductionEnv } from "@classytic/primitives/environment";
 import { assertFieldRulePaths } from "@classytic/repo-core/schema";
+import { type ArcCatalogCode, catalogFix } from "../../meta/errorCatalog.js";
 import type { ActionDefinition, AnyRecord, ResourceConfig } from "../../types/index.js";
+import { bootError } from "../../utils/bootError.js";
 import { assertValidConfig } from "../validateResourceConfig.js";
 import type { ResourceDiagnostic } from "./diagnostics.js";
 
@@ -32,6 +35,11 @@ import type { ResourceDiagnostic } from "./diagnostics.js";
  * pointless boot tax for hosts with hundreds of resources.
  */
 const CRUD_OP_NAMES = new Set<string>(["create", "update", "delete", "list", "get"]);
+
+/** Throw one coded boot problem; the fix line is the catalog's. */
+function refuse(code: ArcCatalogCode, message: string): never {
+  throw bootError({ code, message, fix: catalogFix(code, "see the message") });
+}
 
 /**
  * Run the structural validation pipeline.
@@ -57,14 +65,16 @@ function validateLookupPolicies<TDoc>(config: ResourceConfig<TDoc>): void {
   const allowed = config.schemaOptions?.query?.allowedLookups as unknown;
   if (allowed === undefined) return;
   if (Array.isArray(allowed) || typeof allowed !== "object" || allowed === null) {
-    throw new Error(
+    refuse(
+      "lookup-policy-invalid",
       `[Arc] Resource '${config.name}': schemaOptions.query.allowedLookups must map each collection to ` +
         "{ scope: ({ scope }) => filter } — the joined side is not tenant-scoped by arc, so a name list authorizes nothing.",
     );
   }
   for (const [collection, policy] of Object.entries(allowed)) {
     if (typeof (policy as { scope?: unknown } | undefined)?.scope !== "function") {
-      throw new Error(
+      refuse(
+        "lookup-policy-invalid",
         `[Arc] Resource '${config.name}': allowedLookups.${collection} needs a scope function — the filter on its joined rows.`,
       );
     }
@@ -80,9 +90,10 @@ function validateFieldRulePaths<TDoc>(config: ResourceConfig<TDoc>): void {
   try {
     assertFieldRulePaths(config.schemaOptions?.fieldRules);
   } catch (err) {
-    throw Object.assign(new Error(`[Arc] Resource '${config.name}': ${(err as Error).message}`), {
-      code: (err as { code?: string }).code,
-    });
+    refuse(
+      "repo_core.field_rule.nested_path",
+      `[Arc] Resource '${config.name}': ${(err as Error).message}`,
+    );
   }
 }
 
@@ -149,24 +160,12 @@ function collectReservedFilterNameDiagnostics<TDoc>(
 }
 
 /**
- * Warn when the parser's page cap exceeds the repository's.
- *
- * Page size is capped in THREE independent places — the query parser, the
- * repository's pagination engine, and arc — and none of them can see the others.
- * The lowest silently wins, so a resource that declares 1000 and a repository
- * left at its default 100 serves 100 rows with a `200` and no signal anywhere.
- * That is not hypothetical: an account picker read 100 of 696 rows, filtered
- * that arbitrary slice client-side, and rendered "No accounts found".
- *
- * arc is the only layer that holds BOTH, so it is the only one that can notice.
- * A diagnostic rather than a throw: the mismatch is usually an unconfigured
- * default rather than a mistake, and a published framework must not refuse to
- * boot an app that works today — it just works less than the author intended.
- *
- * Read structurally, never by importing a kit: `repository._pagination.config`
- * is mongokit's shape, and arc stays database-agnostic (`check:boundaries`).
- * Any kit exposing the same shape gets the check for free; one that does not is
- * simply skipped.
+ * The parser's page cap must not exceed the repository's: the lowest of the three caps (parser,
+ * repository, arc) wins silently, so larger pages come back truncated with a 200. arc is the only
+ * layer holding both. Fatal outside production, a warning in production (the outbox boot check's
+ * stance: never take a running deployment down for it). Read structurally
+ * (`repository._pagination.config`, mongokit's shape) so arc imports no kit; a kit without that
+ * shape is skipped.
  */
 function collectPaginationCapDiagnostics<TDoc>(config: ResourceConfig<TDoc>): ResourceDiagnostic[] {
   const parserCap = (config.queryParser as { maxLimit?: unknown } | undefined)?.maxLimit;
@@ -179,7 +178,7 @@ function collectPaginationCapDiagnostics<TDoc>(config: ResourceConfig<TDoc>): Re
 
   return [
     {
-      severity: "warn",
+      severity: isProductionEnv(process.env.NODE_ENV) ? "warn" : "error",
       code: "pagination-cap-mismatch",
       message:
         `[Arc] Resource '${config.name}': the query parser allows ${parserCap} rows per page ` +
@@ -195,7 +194,8 @@ function validatePermissionsShape<TDoc>(config: ResourceConfig<TDoc>): void {
   if (!config.permissions) return;
   for (const [key, value] of Object.entries(config.permissions)) {
     if (value !== undefined && typeof value !== "function") {
-      throw new Error(
+      refuse(
+        "permissions-not-function",
         `[Arc] Resource '${config.name}': permissions.${key} must be a PermissionCheck function.\n` +
           `Use allowPublic(), requireAuth(), or requireRoles(['role']) from @classytic/arc/permissions.`,
       );
@@ -211,7 +211,8 @@ function validatePermissionsShape<TDoc>(config: ResourceConfig<TDoc>): void {
 function validateCustomRoutePermissions<TDoc>(config: ResourceConfig<TDoc>): void {
   for (const route of config.routes ?? []) {
     if (typeof route.permissions !== "function") {
-      throw new Error(
+      refuse(
+        "route-permissions-missing",
         `[Arc] Resource '${config.name}' route ${route.method} ${route.path}: ` +
           `permissions is required and must be a PermissionCheck function.`,
       );
@@ -308,7 +309,8 @@ function validateRouteCapabilities<TDoc>(config: ResourceConfig<TDoc>): void {
     if (key === undefined) continue;
     const owner = taken.get(key);
     if (owner !== undefined) {
-      throw new Error(
+      refuse(
+        "route-capability-taken",
         `[Arc] Resource '${config.name}': route ${route.method} ${route.path} declares ` +
           `capability '${key}', which is already published by a ${owner}. ` +
           "Two gates under one key means one answers for the other verb — rename the " +
@@ -328,7 +330,8 @@ function validateActionsShape<TDoc>(config: ResourceConfig<TDoc>): void {
   if (!config.actions) return;
   for (const [name, entry] of Object.entries(config.actions)) {
     if (CRUD_OP_NAMES.has(name)) {
-      throw new Error(
+      refuse(
+        "action-name-collision",
         `[Arc] Resource '${config.name}': action '${name}' conflicts with CRUD operation.\n` +
           `Use a different name (e.g., '${name}_item', 'do_${name}').`,
       );
@@ -336,12 +339,14 @@ function validateActionsShape<TDoc>(config: ResourceConfig<TDoc>): void {
     if (typeof entry !== "function") {
       const def = entry as ActionDefinition;
       if (typeof def.handler !== "function") {
-        throw new Error(
+        refuse(
+          "action-handler-missing",
           `[Arc] Resource '${config.name}': actions.${name}.handler must be a function.`,
         );
       }
       if (def.permissions !== undefined && typeof def.permissions !== "function") {
-        throw new Error(
+        refuse(
+          "action-permissions-not-function",
           `[Arc] Resource '${config.name}': actions.${name}.permissions must be a PermissionCheck function.`,
         );
       }

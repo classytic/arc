@@ -24,6 +24,7 @@ describe("defineModule — eventHandlers", () => {
     });
     const order: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       arcPlugins: { gracefulShutdown: false },
@@ -65,6 +66,7 @@ describe("defineModule — eventHandlers", () => {
   it("rejects ambiguous unnamed subscriptions rather than assigning unstable indexes", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -82,6 +84,7 @@ describe("defineModule — eventHandlers", () => {
   it("subscribes a module handler; publishing the event invokes it; close unsubscribes", async () => {
     const seen: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -114,6 +117,7 @@ describe("defineModule — eventHandlers", () => {
   it("supports an array of event patterns on one handler", async () => {
     const seen: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -138,6 +142,7 @@ describe("defineModule — eventHandlers", () => {
   it("resolves a factory contribution (after bootstraps) closing over booted state", async () => {
     const seen: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -160,6 +165,7 @@ describe("defineModule — eventHandlers", () => {
   it("fails at boot on a duplicate NAMED handler across modules (both owners named)", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -179,6 +185,7 @@ describe("defineModule — eventHandlers", () => {
   it("fails at boot when a module declares eventHandlers but events are disabled", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         arcPlugins: { events: false },
@@ -221,6 +228,7 @@ describe("defineModule — eventHandlers", () => {
 
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         stores: { events: transport },
@@ -242,6 +250,7 @@ describe("defineModule — eventHandlers", () => {
 
   it("a module with NO eventHandlers is unchanged (boots, nothing subscribed)", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [defineModule({ name: "plain", resources: [] })],
@@ -271,6 +280,7 @@ describe("defineModule — eventHandlers boundary", () => {
   async function subscribedHandler(def: Record<string, unknown>) {
     const captured: Array<(e: unknown) => Promise<void>> = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       stores: {
@@ -358,6 +368,7 @@ describe("defineModule — eventHandlers boundary", () => {
   it("a bounded handler still receives events normally when it does not throw", async () => {
     const seen: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [

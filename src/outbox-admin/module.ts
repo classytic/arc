@@ -10,6 +10,8 @@
  *   GET  {prefix}/health                  → pending, dead-letter, relay lag
  *   GET  {prefix}/dead-letter?limit=100   → the stuck events and their errors
  *   POST {prefix}/dead-letter/:id/replay  → requeue one, then drain
+ *   POST {prefix}/dead-letter/:id/discard → close one without delivering it; body `{ reason }`
+ *   GET|POST {prefix}/drain               → scheduled relay (cron); 503 while events are left
  *
  * ## Why this lives in arc
  *
@@ -24,16 +26,17 @@
  *
  * ## The store type is narrowed on purpose
  *
- * `OutboxStore` declares these four reads OPTIONAL so a minimal store can
+ * `OutboxStore` declares these methods OPTIONAL so a minimal store can
  * implement the floor and no more. An admin surface cannot be built on `?.`:
  * `store.requeue?.(id)` evaluates to `undefined` when the method is absent, so
  * the route would answer 200 with a replay that never happened, and
  * `getDeadLettered?.()` would render an empty list — "nothing is stuck" — for a
  * store that merely cannot answer the question. Absence of an answer is not a
- * negative answer, so `OutboxAdminStore` requires the four and a store lacking
+ * negative answer, so `OutboxAdminStore` requires them and a store lacking
  * them fails to compile instead.
  */
 
+import { timingSafeEqual } from "node:crypto";
 import type { DeadLetteredEvent } from "@classytic/primitives/events";
 import type { OutboxStore } from "@classytic/primitives/outbox";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -42,18 +45,41 @@ import { DEFAULT_RELAY_LAG_UNHEALTHY_MS, readOutboxHealth } from "../events/outb
 import type { OutboxModuleExports } from "../events/outbox-module.js";
 import { defineModule, getModuleExports } from "../factory/module/index.js";
 import type { ArcModule, ModuleName } from "../factory/module/types.js";
+import { allowPublic } from "../permissions/core.js";
 import type { PermissionCheck } from "../permissions/types.js";
+import type { UserLike } from "../types/base.js";
+import { bootError } from "../utils/bootError.js";
 import { NotFoundError, ValidationError } from "../utils/errors.js";
+import { getUserId } from "../utils/userHelpers.js";
+
+/** Longest discard reason accepted; a reason is a sentence, not a document. */
+const MAX_DISCARD_REASON = 500;
+
+/** The discard body: exactly `{ reason }`, a non-empty string. Anything else is refused. */
+function discardReasonOf(body: unknown): string {
+  const keys = body !== null && typeof body === "object" ? Object.keys(body) : null;
+  const reason = keys ? (body as { reason?: unknown }).reason : undefined;
+  if (!keys || keys.some((k) => k !== "reason") || typeof reason !== "string" || !reason.trim()) {
+    throw new ValidationError("a discard needs a body of exactly { reason: string }");
+  }
+  if (reason.length > MAX_DISCARD_REASON) {
+    throw new ValidationError(`reason is longer than ${MAX_DISCARD_REASON} characters`);
+  }
+  return reason.trim();
+}
 
 /**
  * A store that can answer an operator's questions.
  *
- * Only the four reads this surface actually performs are required — `fail` and
- * `purge` belong to the relay and retention, not here.
+ * Only the methods this surface calls are required — `fail` and `purge` belong to the relay
+ * and retention, not here.
  */
 export type OutboxAdminStore = OutboxStore &
   Required<
-    Pick<OutboxStore, "getDeadLettered" | "requeue" | "countByStatus" | "oldestPendingAgeMs">
+    Pick<
+      OutboxStore,
+      "getDeadLettered" | "requeue" | "discard" | "countByStatus" | "oldestPendingAgeMs"
+    >
   >;
 
 export interface OutboxAdminPermissions {
@@ -64,9 +90,9 @@ export interface OutboxAdminPermissions {
    */
   view: PermissionCheck;
   /**
-   * Replaying a dead-lettered event. Defaults to `view` when omitted — but
-   * replay RE-DELIVERS an event that already failed five times, so a
-   * deployment that separates read access from operational action should gate
+   * Replaying or discarding a dead-lettered event. Defaults to `view` when omitted — but
+   * replay RE-DELIVERS an event that already failed five times and discard closes it for
+   * good, so a deployment that separates read access from operational action should gate
    * it distinctly. Also platform-only.
    */
   replay?: PermissionCheck;
@@ -126,6 +152,36 @@ export interface OutboxAdminModuleDeps {
    * empty dead-letter queue. Default 5 minutes.
    */
   relayLagUnhealthyMs?: number;
+  /**
+   * Require an idempotency key on replay and discard (`config.idempotency.required`). Default
+   * `false`. Needs `idempotencyPlugin`; a host whose every decision verb is keyed sets it.
+   */
+  requireIdempotencyKey?: boolean;
+  /** Mount `{prefix}/drain` for a scheduler. Needs a non-empty `secret` or a `verify` function. */
+  drain?: OutboxDrainRouteOptions;
+}
+
+/**
+ * The scheduled drain (Vercel Cron, Cloud Scheduler): a serverless deployment runs `role: 'api'`, so
+ * no timer relays its outbox. The route is outside the operator gate, so it needs its own proof.
+ */
+export interface OutboxDrainRouteOptions {
+  /** Shared secret sent as `Authorization: Bearer <secret>` (Vercel Cron sends `CRON_SECRET`). */
+  secret?: string;
+  /** Custom proof instead of, or besides, the secret (a Cloud Scheduler OIDC token check). */
+  verify?: (request: FastifyRequest) => boolean | Promise<boolean>;
+  /** Deadline for the drain. Default 25 000 ms, under a typical function timeout. */
+  timeoutMs?: number;
+  /** Pass cap for the drain. Default: the outbox module's own. */
+  maxPasses?: number;
+}
+
+/** Constant-time Bearer compare; a missing or malformed header is a mismatch. */
+function bearerMatches(header: unknown, secret: string): boolean {
+  if (typeof header !== "string" || !header.startsWith("Bearer ")) return false;
+  const given = Buffer.from(header.slice(7));
+  const expected = Buffer.from(secret);
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
 /** What a dead-lettered event looks like on the wire, once redacted. */
@@ -175,6 +231,7 @@ export function createOutboxAdminModule(deps: OutboxAdminModuleDeps): ArcModule<
   const view = deps.permissions.view;
   const replay = deps.permissions.replay ?? deps.permissions.view;
   const lagUnhealthyMs = deps.relayLagUnhealthyMs ?? DEFAULT_RELAY_LAG_UNHEALTHY_MS;
+  const keyed = deps.requireIdempotencyKey ? { config: { idempotency: { required: true } } } : {};
 
   // Boot-time, not request-time: a misconfigured operator surface should never
   // reach its first request. `_platformOnly` is unprovable from outside the
@@ -197,6 +254,51 @@ export function createOutboxAdminModule(deps: OutboxAdminModuleDeps): ArcModule<
       }
     }
   }
+
+  const drain = deps.drain;
+  if (drain && !drain.secret && !drain.verify) {
+    throw bootError({
+      code: "outbox-drain-unguarded",
+      message:
+        "[arc/outbox-admin] drain: the route needs a non-empty secret (CRON_SECRET) or a verify function.",
+      fix: "Set drain.secret or drain.verify; an unset env var must not mount an open drain.",
+    });
+  }
+  const drainTimeoutMs = drain?.timeoutMs ?? 25_000;
+  const drainHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+    const proven =
+      (drain?.secret ? bearerMatches(req.headers.authorization, drain.secret) : false) ||
+      (drain?.verify ? await drain.verify(req) : false);
+    if (!proven) {
+      return reply
+        .code(401)
+        .send({ code: "arc.unauthorized", message: "drain refused", status: 401 });
+    }
+    const outbox = getModuleExports<OutboxModuleExports>(req.server as never, outboxModuleName);
+    const drained = await outbox.drain({
+      signal: AbortSignal.timeout(drainTimeoutMs),
+      ...(drain?.maxPasses !== undefined ? { maxPasses: drain.maxPasses } : {}),
+    });
+    const health = await readOutboxHealth(deps.store, lagUnhealthyMs);
+    const left = health.pending > 0 || health.deadLetter > 0;
+    if (left) {
+      req.log.warn(
+        { marker: "OUTBOX_DRAIN_INCOMPLETE", drained, health },
+        "outbox drain finished with events left",
+      );
+    }
+    return reply.code(left ? 503 : 200).send({ drained, health });
+  };
+  const drainRoutes = drain
+    ? (["GET", "POST"] as const).map((method) => ({
+        method,
+        path: "/drain",
+        summary: "Relay the outbox now, for a scheduler; 503 while events are left",
+        // The scheduler is not a user: the secret or verify function is the gate.
+        permissions: allowPublic(),
+        rawHandler: drainHandler,
+      }))
+    : [];
 
   const resource = defineResource({
     name: moduleName,
@@ -236,6 +338,7 @@ export function createOutboxAdminModule(deps: OutboxAdminModuleDeps): ArcModule<
         path: "/dead-letter/:id/replay",
         summary: "Requeue a dead-lettered event and drain the relay",
         permissions: replay,
+        ...keyed,
         rawHandler: async (req: FastifyRequest, reply: FastifyReply) => {
           const eventId = (req.params as { id?: string } | undefined)?.id;
           if (!eventId) throw new ValidationError("event id is required");
@@ -272,6 +375,40 @@ export function createOutboxAdminModule(deps: OutboxAdminModuleDeps): ArcModule<
           });
         },
       },
+      {
+        method: "POST",
+        path: "/dead-letter/:id/discard",
+        summary: "Close a dead-lettered event without delivering it, with a reason",
+        permissions: replay,
+        ...keyed,
+        rawHandler: async (req: FastifyRequest, reply: FastifyReply) => {
+          const eventId = (req.params as { id?: string } | undefined)?.id;
+          if (!eventId) throw new ValidationError("event id is required");
+          const reason = discardReasonOf(req.body);
+          const actorId = getUserId((req as { user?: UserLike | null }).user);
+          const event = await deps.store.discard(eventId, {
+            reason,
+            ...(actorId !== undefined ? { actorId } : {}),
+          });
+          if (!event) {
+            throw new NotFoundError(
+              `Dead-lettered event "${eventId}" — not found, or not currently dead-lettered`,
+            );
+          }
+          req.log.warn(
+            {
+              marker: "OUTBOX_DEAD_LETTER_DISCARDED",
+              eventId,
+              eventType: event.type,
+              reason,
+              ...(actorId !== undefined ? { actorId } : {}),
+            },
+            `dead-lettered ${event.type} discarded by an operator`,
+          );
+          return reply.send({ eventId, discarded: true });
+        },
+      },
+      ...drainRoutes,
     ],
   });
 

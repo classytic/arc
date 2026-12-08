@@ -310,7 +310,24 @@ describe("`{ body: X }` wrapper misuse", () => {
     expect(findSlotWrapper(undefined)).toEqual([]);
   });
 
-  it("warns at registration for an action wrapper, and the action really is unvalidated", async () => {
+  it("is fatal by default: no strictSchemas and no env still throws at defineResource()", () => {
+    const prior = process.env.ARC_STRICT_SCHEMAS;
+    delete process.env.ARC_STRICT_SCHEMAS;
+    try {
+      expect(() =>
+        defineResource({
+          name: "ticket-default",
+          adapter: adapter(),
+          permissions: gated,
+          actions: wrapperAction(),
+        }),
+      ).toThrow(/action 'close' schema is a `\{ body \}` wrapper/);
+    } finally {
+      if (prior !== undefined) process.env.ARC_STRICT_SCHEMAS = prior;
+    }
+  });
+
+  it("strictSchemas: false downgrades to a warning, and the action really is unvalidated", async () => {
     const warnings: string[] = [];
     app = await createApp({
       logger: { level: "warn", stream: { write: (l: string) => void warnings.push(l) } },
@@ -321,6 +338,7 @@ describe("`{ body: X }` wrapper misuse", () => {
           name: "ticket",
           adapter: adapter(),
           permissions: gated,
+          strictSchemas: false,
           actions: wrapperAction(),
         }),
       ],

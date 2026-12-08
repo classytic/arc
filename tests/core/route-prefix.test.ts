@@ -169,3 +169,19 @@ describe("Route Prefix Handling", () => {
     expect(res.statusCode).toBe(404);
   });
 });
+
+describe("default prefix is the English plural of the name", () => {
+  it.each([
+    ["category", "/categories"],
+    ["branch", "/branches"],
+    ["person", "/people"],
+    ["product", "/products"],
+    ["account-type", "/account-types"],
+  ])("%s mounts at %s", (name, prefix) => {
+    expect(makeResource(name).prefix).toBe(prefix);
+  });
+
+  it("an explicit prefix still wins", () => {
+    expect(makeResource("category", "/cats").prefix).toBe("/cats");
+  });
+});

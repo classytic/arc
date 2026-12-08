@@ -17,7 +17,7 @@
 - [ ] Rate limiting: scoped per tenant when multi-tenant. See [[plugins]].
 - [ ] Idempotency: body hash prevents replay with different payloads. See [[plugins]].
 - [ ] Webhook signatures: verify against `req.rawBody`, not parsed `req.body`. See [[gotchas]] #14.
-- [ ] multiTenant: org injection runs on UPDATE (v2.9). See [[gotchas]] #12.
+- [ ] multiTenant: org injection runs on UPDATE. See [[gotchas]] #12.
 
 ## Related
 - [[gotchas]] — numbered trap list

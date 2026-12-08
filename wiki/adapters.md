@@ -60,7 +60,7 @@ createDrizzleAdapter({
 });
 ```
 
-The mongoose / drizzle adapters' built-in schema-gen fallback was removed in arc 2.12 (~290 LOC). Kits own schema generation now; if you forget `schemaGenerator`, OpenAPI bodies will be emitted as `null` rather than silently inferred.
+Kits own schema generation; arc's adapters infer nothing. If you forget `schemaGenerator`, OpenAPI bodies will be emitted as `null` rather than silently inferred.
 
 `createAdapter` (from CLI-scaffolded `src/lib/adapter.ts`) is a host-side wrapper over `createMongooseAdapter`, emitted by `arc init` so generated apps can swap backends by editing one file. Hand-built apps should import `createMongooseAdapter` from `@classytic/mongokit/adapter` directly.
 
@@ -95,7 +95,6 @@ import { mergeFieldRuleConstraints, applyNullable } from '@classytic/repo-core/s
 
 Widens the kit-generated JSON-Schema `type` to include `null` (and appends `null` to `enum` if present — AJV's `enum` rejects null unless in the list). Portable across adapters: any kit whose output flows through `mergeFieldRuleConstraints` picks it up. Mongokit's `buildCrudSchemasFromModel` detects `{ default: null }` on the Mongoose path and widens automatically.
 
-See [[gotchas]] #26.
 
 ## Plug into infra plugins
 

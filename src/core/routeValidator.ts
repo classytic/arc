@@ -19,6 +19,8 @@
 import {
   AjvCompiler,
   type Options as AjvOptions,
+  type RouteDefinition,
+  type ValidatorCompiler,
   type ValidatorFactory,
 } from "@fastify/ajv-compiler";
 import type { FastifyInstance, FastifySchema, FastifySchemaCompiler } from "fastify";
@@ -65,20 +67,7 @@ export function markArcRootValidator(fastify: FastifyInstance): void {
 
 /** One pool for the process: `@fastify/ajv-compiler` caches an AJV per (shared schemas, options). */
 const buildFromPool = AjvCompiler();
-type SharedSchemas = Parameters<typeof buildFromPool>[0];
-type AjvPoolOptions = {
-  customOptions?: AjvOptions;
-  plugins?: unknown[];
-  onCreate?: (ajv: unknown) => void;
-};
-/** What Fastify hands a validator at runtime (the published `AjvCompile` type omits `httpPart`). */
-interface RouteSchemaDef {
-  schema: unknown;
-  httpPart?: string;
-  method?: string;
-  url?: string;
-}
-type RouteCompile = (route: RouteSchemaDef) => unknown;
+type SharedSchemas = Parameters<ValidatorFactory>[0];
 
 /**
  * The root `schemaController.compilersFactory.buildValidator` `createApp` installs: Fastify's own
@@ -86,25 +75,24 @@ type RouteCompile = (route: RouteSchemaDef) => unknown;
  * A custom factory makes Fastify skip its header-schema lower-casing, so headers are lower-cased here.
  */
 export function arcValidatorBuilder(options: ArcValidatorOptions = {}): ValidatorFactory {
-  const build = (externalSchemas: SharedSchemas, ajvServerOptions: AjvPoolOptions = {}) => {
-    const fromPool = (customOptions: AjvOptions) =>
-      buildFromPool(externalSchemas, {
-        ...ajvServerOptions,
-        customOptions,
-      } as Parameters<typeof buildFromPool>[1]) as unknown as RouteCompile;
+  return (externalSchemas, ajvServerOptions = {}) => {
+    // A JTD validator has no `coerceTypes`; it keeps Fastify's pool as configured.
+    if (ajvServerOptions.mode === "JTD") return buildFromPool(externalSchemas, ajvServerOptions);
+    const fromPool = (customOptions: AjvOptions): ValidatorCompiler =>
+      buildFromPool(externalSchemas, { ...ajvServerOptions, customOptions });
     const customOptions: AjvOptions = { ...(ajvServerOptions.customOptions ?? {}) };
     const urlCompile = fromPool(customOptions);
     const bodyCompile =
       options.coerceBody === true ? urlCompile : fromPool({ ...customOptions, coerceTypes: false });
-    return (route: RouteSchemaDef) => {
+    return (route: RouteDefinition) => {
       if (route.httpPart === "body") return bodyCompile(route);
       if (route.httpPart === "headers") {
-        return urlCompile({ ...route, schema: lowerCaseHeaderSchema(route.schema) });
+        const schema = lowerCaseHeaderSchema(route.schema);
+        return urlCompile({ ...route, schema: isSchemaValue(schema) ? schema : route.schema });
       }
       return urlCompile(route);
     };
   };
-  return build as unknown as ValidatorFactory;
 }
 
 /**
@@ -116,10 +104,7 @@ export function arcRouteValidatorCompiler(
   fastify: FastifyInstance,
 ): FastifySchemaCompiler<FastifySchema> | undefined {
   if (fastify.arcRootValidator === true) return undefined;
-  const build = arcValidatorBuilder() as unknown as (
-    externalSchemas: SharedSchemas,
-    options: AjvPoolOptions,
-  ) => FastifySchemaCompiler<FastifySchema>;
+  const build = arcValidatorBuilder();
   return (route) => build(sharedSchemas(fastify), { customOptions: arcAjvCustomOptions() })(route);
 }
 

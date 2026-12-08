@@ -260,3 +260,25 @@ describe("pluralize", () => {
     });
   });
 });
+
+describe("resource-like words the suffix rules must not mangle", () => {
+  it.each([
+    ["photo", "photos"],
+    ["logo", "logos"],
+    ["memo", "memos"],
+    ["promo", "promos"],
+    ["chef", "chefs"],
+    ["proof", "proofs"],
+    ["safe", "safes"],
+    ["category", "categories"],
+    ["day", "days"],
+    ["tax", "taxes"],
+    ["batch", "batches"],
+    ["status", "statuses"],
+    ["order-item", "order-items"],
+    ["stock-entry", "stock-entries"],
+    ["purchaseOrder", "purchaseOrders"],
+  ])("%s → %s", (input, expected) => {
+    expect(pluralize(input)).toBe(expected);
+  });
+});

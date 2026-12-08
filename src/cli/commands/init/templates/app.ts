@@ -235,11 +235,13 @@ export function envLoaderTemplate(config: ProjectConfig): string {
  * Supports both long-form (production, development, test) and
  * short-form (prod, dev, test) env file names.
  *
+ * Uses Node's built-in process.loadEnvFile: a variable already set
+ * (shell, CI, an earlier file) is never overwritten, so the first file wins.
+ *
  * Usage:
  *   import '#config/env.js';  // First line of entry point
  */
 
-import dotenv from 'dotenv';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -271,8 +273,8 @@ const candidates = [
 const loaded${ts ? ": string[]" : ""} = [];
 for (const file of candidates) {
   if (existsSync(file)) {
-    // override: false means earlier files take priority (first loaded wins)
-    dotenv.config({ path: file, override: false });
+    // Never overwrites a set variable: earlier files take priority (first loaded wins)
+    process.loadEnvFile(file);
     loaded.push(file.split(/[\\\\/]/).pop() ?? file);
   }
 }

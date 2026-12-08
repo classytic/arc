@@ -243,12 +243,15 @@ export function createDataCleanupModule(deps: DataCleanupModuleDeps): ArcModule<
     displayName: "Data Cleanup Center",
     tag: "Governance",
     prefix,
-    // Operations API, no Mongo model — persistence is via injected ports.
+    // Operations API, no Mongo model — persistence is via injected ports. Kept in the registry so the permission
+    // matrix publishes each route's `capability` (a dashboard gates on `data-cleanup.recipes`).
     customRoutesOnly: true,
+    skipRegistry: false,
     routes: [
       {
         method: "GET",
         path: "/recipes",
+        capability: "recipes",
         summary: "List available cleanup recipes",
         permissions: view,
         rawHandler: async (_req: FastifyRequest, reply: FastifyReply) => {
@@ -258,6 +261,7 @@ export function createDataCleanupModule(deps: DataCleanupModuleDeps): ArcModule<
       {
         method: "POST",
         path: "/preview",
+        capability: "preview",
         summary: "Preview a cleanup plan (no mutation)",
         permissions: view,
         schema: { body: previewBodySchema },
@@ -281,6 +285,7 @@ export function createDataCleanupModule(deps: DataCleanupModuleDeps): ArcModule<
       {
         method: "POST",
         path: "/runs",
+        capability: "run",
         summary: "Execute a confirmed cleanup plan",
         permissions: execute,
         schema: { body: runsBodySchema },
@@ -310,6 +315,7 @@ export function createDataCleanupModule(deps: DataCleanupModuleDeps): ArcModule<
       {
         method: "GET",
         path: "/runs/:id",
+        capability: "get",
         summary: "Observe a cleanup run",
         permissions: view,
         schema: { params: runIdParamsSchema },
@@ -321,6 +327,7 @@ export function createDataCleanupModule(deps: DataCleanupModuleDeps): ArcModule<
       {
         method: "POST",
         path: "/runs/:id/action",
+        capability: "manage",
         summary: "Cancel or retry a cleanup run",
         permissions: manage,
         schema: { params: runIdParamsSchema, body: actionBodySchema },

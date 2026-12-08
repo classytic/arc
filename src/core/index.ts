@@ -9,13 +9,14 @@ import "../types/fastify-augmentation.js";
 
 // Constants — single source of truth for defaults and magic values
 export * from "../constants.js";
+// `CrudSchemas` is named by an inferred `defineResource` return type; `./core` alone must name it.
+export type { CrudSchemas } from "../types/index.js";
 export type {
   AccessControlConfig,
   AccessControlRepository,
   FetchDenialReason,
   FetchResult,
 } from "./AccessControl.js";
-
 // Composable classes extracted from BaseController
 export { AccessControl } from "./AccessControl.js";
 export type {
@@ -75,6 +76,8 @@ export {
   type VariantsMap,
   type VariantsResult,
 } from "./defineResourceVariants.js";
+// Types flow from the declaration: a route's handler input, a resource's client types.
+export { type DefineRouteConfig, defineRoute, type RouteContext } from "./defineRoute.js";
 // Entity helpers — read `req.arc.idField` / `entityId` inside action and
 // custom-route handlers without re-reading resource config. Use
 // `getEntityQuery(req)` as the canonical `findOne` filter shape — fixes
@@ -101,6 +104,14 @@ export {
 // aggregation validation: only `hidden` blocks; `systemManaged` is a
 // write rule and doesn't gate visibility.
 export { collectReadBlockedFields, isFieldReadable } from "./fieldRulePredicates.js";
+export type {
+  DeclarationOf,
+  InferResource,
+  InferredAction,
+  ResourceDeclaration,
+  ResourcePath,
+  ResourceWithActions,
+} from "./inferResource.js";
 export type { BulkExt } from "./mixins/bulk.js";
 export { BulkMixin } from "./mixins/bulk.js";
 export type { SlugExt } from "./mixins/slug.js";

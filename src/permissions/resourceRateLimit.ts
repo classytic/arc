@@ -2,6 +2,9 @@ import type {} from "@fastify/rate-limit";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { createTenantKeyGenerator } from "../scope/rateLimitKey.js";
 import type { RequestScope } from "../scope/types.js";
+import type { RateLimitAlgorithm, RateLimitOutageMode } from "../types/resource/rate-limit.js";
+import { bootError } from "../utils/bootError.js";
+import { MemoryBuckets, toStoreResult } from "./rateLimitAlgorithm.js";
 
 export interface ResourceRateLimitPolicy {
   max: number;
@@ -10,6 +13,12 @@ export interface ResourceRateLimitPolicy {
   bucket?: string;
   /** Routes sharing a `groupId` share one budget, across resources; it supersedes `bucket`. */
   groupId?: string;
+  /** What answers while the shared store is down; absent = the app's `storeFallback.onOutage`. */
+  onOutage?: RateLimitOutageMode;
+  /** Absent = the app's `rateLimit.algorithm`. */
+  algorithm?: RateLimitAlgorithm;
+  /** Token-bucket capacity; absent = `max`. */
+  burst?: number;
 }
 
 export interface ResourceRateLimitContext {
@@ -44,24 +53,26 @@ function decision(
   };
 }
 
-/** Policy namespacing must reach the store key, not merely the local limiter cache. */
+/**
+ * Policy namespacing must reach the store key, not merely the local limiter cache. A bucket's
+ * capacity joins the identity only when declared, so a fixed-window key is unchanged.
+ */
 function policyIdentity(resource: string, policy: ResourceRateLimitPolicy): string {
   if (!Number.isSafeInteger(policy.max) || policy.max <= 0)
     throw new Error("rateLimit.max must be a positive safe integer.");
-  if (policy.groupId !== undefined)
-    return JSON.stringify([
-      "arc-group",
-      policy.groupId,
-      policy.max,
-      resourceRateLimitWindowMs(policy.timeWindow),
-    ]);
-  return JSON.stringify([
-    "arc-resource",
-    resource,
-    policy.bucket ?? "resource",
+  if (policy.burst !== undefined && (!Number.isSafeInteger(policy.burst) || policy.burst <= 0))
+    throw bootError({
+      code: "rate-limit-option-invalid",
+      message: "[arc] rateLimit.burst must be a positive safe integer.",
+      fix: "Set burst to the bucket capacity, or omit it (capacity = max).",
+    });
+  const shape = [
     policy.max,
     resourceRateLimitWindowMs(policy.timeWindow),
-  ]);
+    ...(policy.burst !== undefined ? [`burst:${policy.burst}`] : []),
+  ];
+  if (policy.groupId !== undefined) return JSON.stringify(["arc-group", policy.groupId, ...shape]);
+  return JSON.stringify(["arc-resource", resource, policy.bucket ?? "resource", ...shape]);
 }
 
 /** One resource budget across operations and transports, backed by the host's limiter. */
@@ -72,6 +83,8 @@ export interface ResourceRateLimiter {
     policy: ResourceRateLimitPolicy,
     context: ResourceRateLimitContext,
   ): Promise<ResourceRateLimitDecision>;
+  /** Build the policy's limiter now (boot), so the store refuses a bad option before traffic. */
+  prepare?(resource: string, policy: ResourceRateLimitPolicy): void;
 }
 
 const RESOURCE_RATE_LIMITER = Symbol.for("arc.resourceRateLimiter");
@@ -93,6 +106,37 @@ export function resourceRateLimitKey(resource: string, context: ResourceRateLimi
       ? "tenant"
       : (context.scope?.kind ?? "public");
   return JSON.stringify([resource, dimension, actor]);
+}
+
+/** The shared rate-limit store's state, as `storeFallback.onStatus` and readiness report it. */
+export interface RateLimitStoreStatus {
+  /** `shared` = the configured store answers; `fallback` = the outage policy does. */
+  readonly mode: "shared" | "fallback";
+  /** When the current mode began. */
+  readonly since: Date;
+  /** Outages seen since boot (a first connection that is slow to answer is not one). */
+  readonly outages: number;
+  /** The failure that opened the current outage (message only; never the client config). */
+  readonly lastError?: string;
+}
+
+const RATE_LIMIT_STORE_STATUS = Symbol.for("arc.rateLimitStoreStatus");
+
+/** Record where the app's shared-store state is read (arc's factory, once per app). */
+export function registerRateLimitStoreStatus(
+  app: FastifyInstance,
+  read: () => RateLimitStoreStatus,
+): void {
+  Reflect.set(app, RATE_LIMIT_STORE_STATUS, read);
+}
+
+/**
+ * The shared rate-limit store's current state, or `undefined` when the app has no shared store
+ * (memory limiter, `rateLimit: false`, `storeFallback: false`). Readiness carries it.
+ */
+export function getRateLimitStoreStatus(app: FastifyInstance): RateLimitStoreStatus | undefined {
+  const read: unknown = Reflect.get(app, RATE_LIMIT_STORE_STATUS);
+  return typeof read === "function" ? (read as () => RateLimitStoreStatus)() : undefined;
 }
 
 const RATE_LIMITING_DISABLED = Symbol.for("arc.rateLimitingDisabled");
@@ -144,21 +188,35 @@ export function resolveResourceRateLimiter(
   const existing: unknown = Reflect.get(owner, RESOURCE_RATE_LIMITER);
   if (existing) return existing as ResourceRateLimiter;
   const limiters = new Map<string, ReturnType<FastifyInstance["createRateLimit"]>>();
+  const limiterFor = (resource: string, policy: ResourceRateLimitPolicy) => {
+    const identity = policyIdentity(resource, policy);
+    // The outage policy picks the limiter, never the store key (one budget either way).
+    const limiterKey = `${identity}|${policy.onOutage ?? ""}|${policy.algorithm ?? ""}`;
+    let consume = limiters.get(limiterKey);
+    if (!consume) {
+      // `onOutage` and `algorithm` reach arc's store through the plugin's `store.child(params)`.
+      const options = {
+        max: policy.max,
+        timeWindow: resourceRateLimitWindowMs(policy.timeWindow),
+        allowList: [],
+        skipOnError: false,
+        keyGenerator: (req: FastifyRequest) => req.ip,
+        ...(policy.onOutage ? { onOutage: policy.onOutage } : {}),
+        ...(policy.algorithm ? { algorithm: policy.algorithm } : {}),
+        ...(policy.burst !== undefined ? { burst: policy.burst } : {}),
+      };
+      consume = owner.createRateLimit(options);
+      limiters.set(limiterKey, consume);
+    }
+    return { identity, consume };
+  };
   const limiter: ResourceRateLimiter = {
     durability,
+    prepare(resource, policy) {
+      limiterFor(resource, policy);
+    },
     async consume(resource, policy, context) {
-      const identity = policyIdentity(resource, policy);
-      let consume = limiters.get(identity);
-      if (!consume) {
-        consume = owner.createRateLimit({
-          max: policy.max,
-          timeWindow: resourceRateLimitWindowMs(policy.timeWindow),
-          allowList: [],
-          skipOnError: false,
-          keyGenerator: (req) => req.ip,
-        });
-        limiters.set(identity, consume);
-      }
+      const { identity, consume } = limiterFor(resource, policy);
       // The plugin only needs the supplied key and route config for this numeric policy.
       const req = {
         ip: JSON.stringify([
@@ -187,6 +245,7 @@ export function createMemoryResourceRateLimiter(capacity = 10000): ResourceRateL
   if (!Number.isSafeInteger(capacity) || capacity <= 0)
     throw new Error("rateLimit memory capacity must be a positive safe integer.");
   const windows = new Map<string, { expires: number; count: number }>();
+  const buckets = new MemoryBuckets(capacity);
   return {
     durability: "memory",
     async consume(resource, policy, context) {
@@ -196,6 +255,26 @@ export function createMemoryResourceRateLimiter(capacity = 10000): ResourceRateL
         policyIdentity(resource, policy),
         resourceRateLimitKey(budgetOwner(resource, policy), context),
       ]);
+      if (policy.algorithm === "token-bucket") {
+        const policyShape = {
+          max: policy.max,
+          windowMs,
+          ...(policy.burst !== undefined ? { burst: policy.burst } : {}),
+        };
+        const res = toStoreResult(buckets.step(key, policyShape, "take"), policy.max);
+        return decision(
+          res.current <= policy.max,
+          policy.max,
+          Math.max(0, policy.max - res.current),
+          Math.ceil(res.ttl / 1000),
+        );
+      }
+      if (policy.burst !== undefined)
+        throw bootError({
+          code: "rate-limit-option-invalid",
+          message: '[arc] rateLimit.burst only applies to algorithm "token-bucket".',
+          fix: 'Add algorithm: "token-bucket", or drop burst.',
+        });
       let slot = windows.get(key);
       if (!slot || slot.expires <= now) {
         if (windows.size >= capacity) {

@@ -18,6 +18,7 @@ const ok = () => true;
 describe("defineModule — healthChecks", () => {
   it("collects module checks (dep order) then app checks, and serves them on /_health/ready", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       // 'b' listed first but dependsOn 'a' → orderModules puts 'a' first.
@@ -48,6 +49,7 @@ describe("defineModule — healthChecks", () => {
   it("fails at boot on a duplicate check name across modules, naming both owners", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -61,6 +63,7 @@ describe("defineModule — healthChecks", () => {
   it("fails at boot when an app-level check collides with a module check", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [defineModule({ name: "inventory", healthChecks: [{ name: "flow", check: ok }] })],
@@ -71,6 +74,7 @@ describe("defineModule — healthChecks", () => {
 
   it("a module with NO healthChecks is unchanged (boots, empty contribution)", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [defineModule({ name: "plain", resources: [] })],
@@ -95,6 +99,7 @@ describe("boot health summary", () => {
   it("runs module + host checks once at ready and logs one line; a failure never fails boot", async () => {
     const lines: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: { level: "info", stream: { write: (line: string) => lines.push(line) } },
       modules: [defineModule({ name: "a", healthChecks: [{ name: "a-check", check: ok }] })],

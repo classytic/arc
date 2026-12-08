@@ -25,6 +25,7 @@ describe("module disposers — defer()", () => {
   it("runs deferred disposers LIFO on normal shutdown", async () => {
     const order: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -47,6 +48,7 @@ describe("module disposers — defer()", () => {
     const released: string[] = [];
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -69,6 +71,7 @@ describe("module disposers — defer()", () => {
     const released: string[] = [];
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -101,6 +104,7 @@ describe("module disposers — defer()", () => {
   it("runs a module's onClose BEFORE its disposers (engine stops before its connection closes)", async () => {
     const order: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -123,6 +127,7 @@ describe("module disposers — defer()", () => {
     let booted: Awaited<ReturnType<typeof createApp>> | undefined;
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -151,6 +156,7 @@ describe("module disposers — defer()", () => {
   it("keeps going when a disposer throws, and reports it without throwing", async () => {
     const released: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -176,6 +182,7 @@ describe("module disposers — defer()", () => {
 
   it("marks the module `failed` when a disposer throws, `closed` when none do", async () => {
     const ok = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -192,6 +199,7 @@ describe("module disposers — defer()", () => {
     expect(getModuleState(ok, "clean")).toBe("closed");
 
     const bad = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -213,6 +221,7 @@ describe("module disposers — defer()", () => {
   it("runs disposers for a module that declares no onClose at all", async () => {
     const released: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -232,6 +241,7 @@ describe("module disposers — defer()", () => {
   it("rejects a non-function passed to defer()", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [
@@ -252,6 +262,7 @@ describe("module disposers — returned-disposer shorthand", () => {
   it("treats a disposer returned from plugins() as a final defer", async () => {
     const order: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -272,6 +283,7 @@ describe("module disposers — returned-disposer shorthand", () => {
   it("treats a disposer returned from afterResources() as a defer", async () => {
     const order: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -289,6 +301,7 @@ describe("module disposers — returned-disposer shorthand", () => {
     const released: string[] = [];
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         modules: [

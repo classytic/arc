@@ -14,13 +14,14 @@
  */
 
 import { z } from "zod";
+import type * as z4 from "zod/v4/core";
 import { normalizeSchemaIR } from "../../core/schemaIR.js";
 import { schemaIRToZodShape } from "../../core/schemaIRZod.js";
 import { toJsonSchema } from "../../utils/schemaConverter.js";
 import type { ToolInputSchema } from "./types.js";
 
-/** A Zod v4 schema (carries the `_zod` marker and the Standard Schema slot). */
-export function isZodTypeSchema(value: unknown): value is z.ZodType {
+/** A Zod v4 schema, Classic or Mini (carries the `_zod` marker and the Standard Schema slot). */
+export function isZodTypeSchema(value: unknown): value is z4.$ZodType {
   return value !== null && typeof value === "object" && "_zod" in value && "~standard" in value;
 }
 
@@ -48,7 +49,7 @@ export function buildRouteInputSchema(
   // Body first: it is the primary input channel, and wins a same-name clash below.
   const sources = [routeSchema?.body, routeSchema?.querystring].filter(isRecord);
 
-  const whole: z.ZodType[] = [];
+  const whole: z4.$ZodType[] = [];
   let unflattenable = 0;
   for (const source of sources) {
     if (flattensLosslessly(requestJsonSchema(source))) continue;
@@ -66,7 +67,7 @@ export function buildRouteInputSchema(
     );
   }
 
-  const shape: Record<string, z.ZodTypeAny> = {};
+  const shape: Record<string, z.ZodType> = {};
   if (hasId) shape.id = z.string().describe("Resource ID");
   // No declared input: anything sent would be stripped unseen, so refuse it instead.
   let strict = sources.length === 0;
@@ -87,8 +88,9 @@ export function buildRouteInputSchema(
  */
 export function toolInputShape(
   schema: ToolInputSchema | undefined,
-): Record<string, z.ZodTypeAny> | undefined {
+): Record<string, z4.$ZodType> | undefined {
   if (schema === undefined) return undefined;
   if (!isZodTypeSchema(schema)) return schema;
-  return schema instanceof z.ZodObject ? schema.shape : undefined;
+  const def = schema._zod.def;
+  return def.type === "object" ? (def as z4.$ZodObjectDef).shape : undefined;
 }

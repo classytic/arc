@@ -8,6 +8,7 @@
  * so a deployment is fixed in one pass, not one boot per mistake.
  */
 
+import { ARC_ERROR_CATALOG, ERROR_DOCS_PATH, errorDocAnchor } from "../meta/errorCatalog.js";
 import { ArcError } from "./errors.js";
 
 /** One reason the app cannot boot. */
@@ -41,18 +42,32 @@ export class ArcBootError extends ArcError {
   }
 }
 
-/** One problem, thrown with its message verbatim. */
-export function bootError(problem: BootProblem): ArcBootError {
-  return new ArcBootError(problem.message, [problem]);
+/**
+ * Where the catalog documents `code` inside the installed package; undefined for a code arc does
+ * not own (a module's own invariant), so no line points at an anchor that does not exist.
+ */
+export function bootErrorDocs(code: string): string | undefined {
+  return ARC_ERROR_CATALOG[code] ? `${ERROR_DOCS_PATH}#${errorDocAnchor(code)}` : undefined;
 }
 
-/** `header (N problems):` followed by one `[code] module "x": message` + `fix:` pair per problem. */
+/** One problem: its message, then `fix:` and (for an arc code) `docs:` lines. */
+export function bootError(problem: BootProblem): ArcBootError {
+  const docs = bootErrorDocs(problem.code);
+  return new ArcBootError(
+    `${problem.message}\n  fix: ${problem.fix}${docs ? `\n  docs: ${docs}` : ""}`,
+    [problem],
+  );
+}
+
+/** `header (N problems):` followed by one `[code] module "x": message`, `fix:` and `docs:` per problem. */
 export function formatBootProblems(header: string, problems: readonly BootProblem[]): string {
   const count = `${problems.length} problem${problems.length === 1 ? "" : "s"}`;
-  const lines = problems.map(
-    (p) =>
+  const lines = problems.map((p) => {
+    const docs = bootErrorDocs(p.code);
+    return (
       `  - [${p.code}]${p.module !== undefined ? ` module "${p.module}":` : ""} ${p.message}\n` +
-      `    fix: ${p.fix}`,
-  );
+      `    fix: ${p.fix}${docs ? `\n    docs: ${docs}` : ""}`
+    );
+  });
   return `${header} (${count}):\n${lines.join("\n")}`;
 }

@@ -88,4 +88,36 @@ describe("createApp({ role })", () => {
     const jobs = (app.arc?.scheduledJobs ?? []) as Array<{ name: string }>;
     expect(jobs.map((j) => j.name).sort()).toEqual(["billing.digest", "billing.relay"]);
   });
+
+  it("preset 'edge' mounts no arm and warns ONCE, naming the arms and the drain options", async () => {
+    const lines: string[] = [];
+    const app = await arcApp({
+      preset: "edge",
+      logger: {
+        level: "warn",
+        stream: { write: (line: string) => void lines.push(line) },
+      } as never,
+      modules: [armModule()],
+    });
+    expect(app.arc?.scheduledJobs ?? []).toHaveLength(0);
+    expect(app.hasDecorator("getScheduleStats")).toBe(false);
+    const warnings = lines
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .filter((l) => l.marker === "ARC_EDGE_ARMS_NOT_MOUNTED");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({
+      level: 40,
+      skipped: ["billing.relay", "billing.digest"],
+      drain: {
+        outbox: expect.stringContaining(".drain("),
+        schedules: expect.stringContaining("scheduler"),
+      },
+    });
+  });
+
+  it("preset 'edge' with an explicit role keeps that role's arms", async () => {
+    const app = await arcApp({ preset: "edge", role: "relay", modules: [armModule()] });
+    const jobs = (app.arc?.scheduledJobs ?? []) as Array<{ name: string }>;
+    expect(jobs.map((j) => j.name)).toEqual(["billing.relay"]);
+  });
 });

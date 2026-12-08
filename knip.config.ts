@@ -15,6 +15,7 @@ const config: KnipConfig = {
   // Optional peer deps — conditionally required at runtime, not statically imported
   ignoreDependencies: [
     "pino-pretty",
+    "@opentelemetry/core",
     "@opentelemetry/instrumentation-http",
     "@opentelemetry/instrumentation-mongodb",
     "@opentelemetry/auto-instrumentations-node",

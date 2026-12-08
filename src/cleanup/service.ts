@@ -20,6 +20,7 @@
  */
 
 import { createPurgeEvidence } from "@classytic/primitives/retention";
+import { scheduleInScope } from "../utils/afterResponse.js";
 import { CleanupCancelled, CleanupErrors } from "./errors.js";
 import { computeManifestDigest, computePlanDigest } from "./plan-digest.js";
 import type { CleanupRegistry } from "./registry.js";
@@ -184,11 +185,13 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
   // is swallowed here — the run's own status/evidence is the durable record.
   const jobQueue: CleanupJobQueue = deps.jobQueue ?? {
     enqueue: async (job) => {
-      queueMicrotask(() => {
-        void processRun(job.runId).catch(() => {
+      const run = new Promise<void>((resolve) => queueMicrotask(resolve))
+        .then(() => processRun(job.runId))
+        .catch(() => {
           /* durable failure is recorded on the run + evidence */
         });
-      });
+      // The request's after-response seam keeps the run alive on serverless (awaited or waitUntil).
+      scheduleInScope(run);
     },
   };
 

@@ -385,6 +385,7 @@ const transport = new RedisStreamTransport(redis, {
 ```
 
 - Ordered delivery via consumer groups
+- The blocking read runs on its own connection (`redis.duplicate()`), so a publish never waits behind it
 - Events persisted and acknowledged (**at-least-once** — not exactly-once)
 - Failed messages are auto-reclaimed after `claimTimeoutMs`, which can cause duplicate delivery
 - Consumers **must be idempotent** — use `event.meta.id` as a deduplication key

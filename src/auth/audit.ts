@@ -42,6 +42,7 @@
  */
 
 import type { FastifyInstance } from "fastify";
+import { scheduleAfterResponse, scheduleInScope } from "../utils/afterResponse.js";
 
 // ─────────────────────────────────────────────────────────────────────
 // Public types — kept narrow; BA's own types are intentionally NOT
@@ -386,6 +387,7 @@ export function wireBetterAuthAudit(opts: WireBetterAuthAuditOptions = {}): Bett
   const buffer: AuthEvent[] = [];
   let liveAudit: FastifyInstance["audit"] | null = null;
   let liveLog: FastifyInstance["log"] | null = null;
+  let liveApp: FastifyInstance | null = null;
   let droppedFromBuffer = 0;
   let dispatchFailures = 0;
   let dispatchAttempts = 0;
@@ -548,6 +550,7 @@ export function wireBetterAuthAudit(opts: WireBetterAuthAuditOptions = {}): Bett
     attach(app) {
       liveAudit = app.audit;
       liveLog = app.log;
+      liveApp = app;
 
       // Drain buffered events in order. Errors during drain are logged,
       // not thrown — boot must never fail because of audit retro-fill.
@@ -559,7 +562,7 @@ export function wireBetterAuthAudit(opts: WireBetterAuthAuditOptions = {}): Bett
         );
       }
       if (pending.length === 0) return;
-      void Promise.all(
+      const drained = Promise.all(
         pending.map((event) =>
           liveAudit
             ?.custom("auth", event.subjectId, event.name, event.payload, {
@@ -575,9 +578,13 @@ export function wireBetterAuthAudit(opts: WireBetterAuthAuditOptions = {}): Bett
             }),
         ),
       );
+      scheduleAfterResponse(app, drained);
     },
     emit(event) {
-      void dispatch(event);
+      // A manual emit usually runs in a handler: the after-response seam keeps the write alive.
+      const written = dispatch(event);
+      if (liveApp) scheduleAfterResponse(liveApp, written);
+      else scheduleInScope(written);
     },
     getStats() {
       return {

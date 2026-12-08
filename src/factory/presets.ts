@@ -225,6 +225,9 @@ export const edgePreset: Partial<CreateAppOptions> = {
     level: "warn", // Minimal logging to reduce I/O overhead
   },
   trustProxy: true, // Always behind API Gateway / CDN
+  // No timer fires on a suspended instance: schedule arms (outbox relays included) are not mounted;
+  // a cron route drains instead. An explicit `role` wins.
+  role: "api",
 
   // Security — handled by API Gateway / CDN layer
   helmet: false,

@@ -36,6 +36,13 @@ import {
 import { enterArcLoggerScope } from "../logger/scope.js";
 import { logBootHealthSummary } from "../plugins/health.js";
 import { createRequestIdGenerator } from "../plugins/requestId.js";
+import {
+  type ClientAddressResolver,
+  clientAddress,
+  compileTrustedProxies,
+  installClientAddressResolver,
+} from "../scope/clientAddress.js";
+import { ensureAfterResponse } from "../utils/afterResponse.js";
 import { ArcBootError, bootError } from "../utils/bootError.js";
 import { parseJsonBody } from "../utils/jsonBody.js";
 import {
@@ -43,6 +50,7 @@ import {
   initRuntimeCapabilityRegistry,
 } from "../utils/runtimeCapabilities.js";
 import { initShutdownRegistry } from "../utils/shutdown.js";
+import { assertKnownArcPluginKeys } from "./arcPluginKeys.js";
 import { registerAssetRoots } from "./assets.js";
 import { collectModuleHealthChecks } from "./module/index.js";
 import { composeModules } from "./module/plan.js";
@@ -66,6 +74,10 @@ const STRICT_ENV_FLAGS: ReadonlyArray<readonly [string, string]> = [
   ["ARC_STRICT_PERMISSIONS", "An ungated CRUD route (read or write) no longer fails boot."],
   ["ARC_STRICT_QUERY_PARAMS", "An unknown filter key is DROPPED, which WIDENS the read."],
   ["ARC_STRICT_IMMUTABLE_WRITES", "A PATCH of an immutable field returns 200, unchanged."],
+  [
+    "ARC_STRICT_SCHEMAS",
+    "A `{ body: X }` wrapper schema validates nothing: the endpoint accepts any input.",
+  ],
 ];
 
 // ── Constants ──
@@ -237,6 +249,8 @@ function validateDistributedRuntime(options: CreateAppOptions): string[] {
  * instance is closed before the error propagates — see the wrapper below.
  */
 export async function createApp(options: CreateAppOptions): Promise<FastifyInstance> {
+  assertKnownArcPluginKeys(options.arcPlugins);
+
   /**
    * TOPOLOGY is declared, never guessed: a second replica on the in-memory runtime silently
    * loses cross-instance events and caches.
@@ -369,7 +383,29 @@ async function buildApp(
   // makes `request.ip` the LB's address, so warn when the host inherited the
   // default without deciding; any explicit `trustProxy` silences it.
   const inheritedTrustProxyDefault =
-    options.preset === "production" && options.trustProxy === undefined;
+    options.preset === "production" &&
+    options.trustProxy === undefined &&
+    options.trustedProxies === undefined;
+
+  // `trustedProxies` owns client identity: Fastify's `trustProxy` is derived from it, never set
+  // beside it (two sources would disagree on `request.ip`).
+  if (options.trustedProxies !== undefined && options.trustProxy !== undefined)
+    throw bootError({
+      code: "trusted-proxies-conflict",
+      message:
+        "[arc] createApp: trustProxy and trustedProxies are both set. trustedProxies derives Fastify's trustProxy; two settings would give two client addresses.",
+      fix: "Keep trustedProxies (Cloudflare, hops, CIDRs) and drop trustProxy.",
+    });
+  let proxyLog: Pick<FastifyInstance["log"], "warn"> | undefined;
+  const clientResolver: ClientAddressResolver | undefined =
+    config.trustedProxies === undefined
+      ? undefined
+      : compileTrustedProxies(config.trustedProxies, (address) =>
+          proxyLog?.warn(
+            { peer: address },
+            "[arc] trustedProxies.cloudflare is set, but a request reached the app from a non-Cloudflare address: it is keyed on that address and its CF-Connecting-IP is ignored. Is the origin reachable without going through Cloudflare? (logged once)",
+          ),
+        );
 
   /**
    * A NUMERIC `trustProxy` trusts NOTHING on Fastify >= 5.12.1 (hop-count
@@ -399,7 +435,7 @@ async function buildApp(
     // construction, before any onRequest hook — a hook-assigned id never
     // reaches the logs.
     genReqId: createRequestIdGenerator(),
-    trustProxy: config.trustProxy ?? false,
+    trustProxy: clientResolver ? clientResolver.trustProxy : (config.trustProxy ?? false),
     pluginTimeout: config.pluginTimeout ?? 10_000,
     ...(config.bodyLimit !== undefined ? { bodyLimit: config.bodyLimit } : {}),
     // Pass-throughs only — no arc defaults: Node already bounds slow-loris,
@@ -448,6 +484,8 @@ async function buildApp(
   // prototype chain, so encapsulated declarations reach this audit.
   initRuntimeCapabilityRegistry(fastify);
   initShutdownRegistry(fastify);
+  // Before any plugin: arc-core and every subsystem schedule post-response work through it.
+  ensureAfterResponse(fastify, config.waitUntil ? { waitUntil: config.waitUntil } : {});
 
   // Route `arcLog` through the host's pino (transports, level, redaction),
   // on THIS APP's scope so co-resident apps keep their own writer.
@@ -460,6 +498,21 @@ async function buildApp(
     configureArcLogger({
       ...(options.debug !== undefined && options.debug !== false ? { debug: options.debug } : {}),
       writer,
+    });
+  }
+
+  if (clientResolver) {
+    proxyLog = fastify.log;
+    installClientAddressResolver(fastify, clientResolver);
+    // `request.ip` itself answers the resolved client, so host code and third-party plugins
+    // agree with arc. First onRequest hook: everything after it reads the client.
+    fastify.addHook("onRequest", (request, _reply, done) => {
+      Object.defineProperty(request, "ip", {
+        value: clientAddress(request),
+        enumerable: true,
+        configurable: true,
+      });
+      done();
     });
   }
 
@@ -489,7 +542,8 @@ async function buildApp(
       "[arc] preset: 'production' defaults to trustProxy: false (fail-closed). If this " +
         "app runs behind a load balancer or reverse proxy, request.ip is currently the " +
         "PROXY's address — rate-limit keys collapse onto one bucket and audit logs record " +
-        "the wrong client. Set trustProxy explicitly: the proxies' addresses ('loopback', " +
+        "the wrong client. Set trustedProxies ({ cloudflare: true }, { hops: 1 }, { cidrs }) or " +
+        "trustProxy explicitly: the proxies' addresses ('loopback', " +
         "'10.0.0.0/8', a comma-separated list), a resolver function, or false if clients " +
         "truly connect directly. A hop count trusts nothing on Fastify >= 5.12.1.",
     );
@@ -558,6 +612,7 @@ async function buildApp(
   const arcModules = await registerArcCore(fastify, config, trackPlugin);
 
   if (fastify.arc) {
+    fastify.arc.role = config.role ?? "all";
     fastify.arc.healthChecks = Object.freeze([...moduleHealthChecks]);
     // Integrations collect their own arm from these (e.g. collectModuleWorkflows).
     fastify.arc.moduleDefinitions = Object.freeze([...resolvedModules]);
@@ -566,11 +621,14 @@ async function buildApp(
   // ── 5. Arc plugins (opt-in) ──
   await registerArcPlugins(fastify, config, trackPlugin, arcModules, moduleHealthChecks);
 
-  // ── 6. Auth (scope + strategy + elevation + error handler) ──
+  // ── 6. Error handler, then auth (scope + strategy + elevation) ──
+  // The error handler first: a Fastify context copies its parent's handler when it is created, so auth's
+  // encapsulated routes (the Better Auth catch-all) registered earlier answered Fastify's default shape.
+  // Pinned by `tests/auth/better-auth-error-shape.test.ts`.
+  await registerErrorHandler(fastify, config, trackPlugin, moduleErrorMappers);
   decorateRequestScope(fastify);
   await registerAuth(fastify, config, trackPlugin);
   await registerElevation(fastify, config, trackPlugin);
-  await registerErrorHandler(fastify, config, trackPlugin, moduleErrorMappers);
 
   // ── 7–11. Resources lifecycle (plugins → bootstrap → resources → after → hooks) ──
   await registerResources(fastify, config, resolvedModules, skippedBridges);
@@ -617,6 +675,14 @@ async function buildApp(
   // Capability audit LAST, after every declarant — it validates what hosts
   // actually wired, not just what createApp received.
   auditRuntimeCapabilities(fastify, config.runtime ?? "memory");
+
+  // Registered after every plugin, so it runs before their onClose (Fastify runs them in reverse):
+  // work scheduled after a response finishes while the stores it writes to are still open.
+  try {
+    fastify.addHook("onClose", () => fastify.arcAfterResponse.drain());
+  } catch {
+    // Already ready (a boot phase injected a request); subsystems drain in their own onClose.
+  }
 
   // Boot health summary: every readiness check once, at ready, one log line. Not awaited, so a
   // stalled dependency cannot delay or fail boot (pluginTimeout covers onReady hooks).

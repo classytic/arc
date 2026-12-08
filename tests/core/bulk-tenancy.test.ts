@@ -16,7 +16,13 @@ import { describe, expect, it, vi } from "vitest";
 import { BaseController } from "../../src/core/BaseController.js";
 import { HookSystem } from "../../src/hooks/HookSystem.js";
 
-const member = { kind: "member", userId: "u1", userRoles: [], organizationId: "org-1", orgRoles: [] };
+const member = {
+  kind: "member",
+  userId: "u1",
+  userRoles: [],
+  organizationId: "org-1",
+  orgRoles: [],
+};
 const elevatedWithOrg = { kind: "elevated", elevatedBy: "admin", organizationId: "org-9" };
 const platform = { kind: "elevated", elevatedBy: "admin" };
 const noOrg = { kind: "authenticated", userId: "u2", userRoles: [] };
@@ -96,7 +102,10 @@ describe("bulkDelete / bulkUpdate tenancy", () => {
   it("bulkUpdate follows the same rule", async () => {
     const { ctl, updateMany } = controller();
     await ctl.bulkUpdate(
-      req({ filter: { status: "draft" }, data: { $set: { status: "x" } } }, elevatedWithOrg) as never,
+      req(
+        { filter: { status: "draft" }, data: { $set: { status: "x" } } },
+        elevatedWithOrg,
+      ) as never,
     );
     expect(hasOrg(updateMany.mock.calls[0]?.[0], "org-9")).toBe(true);
   });
@@ -122,7 +131,9 @@ describe("bulkCreate tenancy", () => {
 
   it("the platform view picks per-item orgs — no injection", async () => {
     const { ctl, createMany } = controller();
-    await ctl.bulkCreate(req({ items: [{ name: "a", organizationId: "org-3" }] }, platform) as never);
+    await ctl.bulkCreate(
+      req({ items: [{ name: "a", organizationId: "org-3" }] }, platform) as never,
+    );
     const created = createMany.mock.calls[0]?.[0] as Array<{ organizationId?: string }>;
     expect(created[0]?.organizationId).toBe("org-3");
   });

@@ -14,8 +14,9 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadResources } from "../../src/factory/loadResources.js";
+import { runScopedDir } from "../_support/fixture-dir.js";
 
-const TMP = join(import.meta.dirname, "__tmp_patterns__");
+const TMP = runScopedDir(import.meta.dirname, "__tmp_patterns__");
 
 /** Write a minimal valid resource file */
 function writeResource(dir: string, filename: string, name: string) {

@@ -22,77 +22,88 @@ function evt(type = "order:created"): DomainEvent {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-describe.each(["sequential", "parallel"] as const)("MemoryEventTransport (%s)", (handlerDispatch) => {
-  it("delivers to every matching handler", async () => {
-    const t = new MemoryEventTransport({ logger: silent, handlerDispatch });
-    const seen: string[] = [];
-    t.subscribe("order:*", async () => void seen.push("a"));
-    t.subscribe("order:created", async () => void seen.push("b"));
+describe.each(["sequential", "parallel"] as const)(
+  "MemoryEventTransport (%s)",
+  (handlerDispatch) => {
+    it("delivers to every matching handler", async () => {
+      const t = new MemoryEventTransport({ logger: silent, handlerDispatch });
+      const seen: string[] = [];
+      t.subscribe("order:*", async () => void seen.push("a"));
+      t.subscribe("order:created", async () => void seen.push("b"));
 
-    await t.publish(evt());
+      await t.publish(evt());
 
-    expect(seen.sort()).toEqual(["a", "b"]);
-  });
-
-  it("one throwing handler does not deprive the others of the event", async () => {
-    const t = new MemoryEventTransport({ logger: silent, handlerDispatch });
-    const seen: string[] = [];
-    t.subscribe("order:*", async () => {
-      throw new Error("boom");
-    });
-    t.subscribe("order:*", async () => void seen.push("ran"));
-
-    await t.publish(evt());
-
-    expect(seen).toEqual(["ran"]);
-  });
-
-  it("under 'throw', rejects with an AggregateError carrying EVERY failure", async () => {
-    const t = new MemoryEventTransport({ logger: silent, handlerDispatch, onHandlerError: "throw" });
-    t.subscribe("order:*", async () => {
-      throw new Error("one");
-    });
-    t.subscribe("order:*", async () => {
-      throw new Error("two");
+      expect(seen.sort()).toEqual(["a", "b"]);
     });
 
-    await expect(t.publish(evt())).rejects.toThrow(AggregateError);
-  });
+    it("one throwing handler does not deprive the others of the event", async () => {
+      const t = new MemoryEventTransport({ logger: silent, handlerDispatch });
+      const seen: string[] = [];
+      t.subscribe("order:*", async () => {
+        throw new Error("boom");
+      });
+      t.subscribe("order:*", async () => void seen.push("ran"));
 
-  it("under 'throw', the rejection happens AFTER every handler has run", async () => {
-    const t = new MemoryEventTransport({ logger: silent, handlerDispatch, onHandlerError: "throw" });
-    let lateRan = false;
-    t.subscribe("order:*", async () => {
-      throw new Error("early failure");
-    });
-    t.subscribe("order:*", async () => {
-      await sleep(20);
-      lateRan = true;
-    });
+      await t.publish(evt());
 
-    await expect(t.publish(evt())).rejects.toThrow();
-    expect(lateRan).toBe(true);
-  });
-
-  it("under 'log' (default), publish resolves despite a throwing handler", async () => {
-    const t = new MemoryEventTransport({ logger: silent, handlerDispatch });
-    t.subscribe("order:*", async () => {
-      throw new Error("boom");
+      expect(seen).toEqual(["ran"]);
     });
 
-    await expect(t.publish(evt())).resolves.toBeUndefined();
-  });
+    it("under 'throw', rejects with an AggregateError carrying EVERY failure", async () => {
+      const t = new MemoryEventTransport({
+        logger: silent,
+        handlerDispatch,
+        onHandlerError: "throw",
+      });
+      t.subscribe("order:*", async () => {
+        throw new Error("one");
+      });
+      t.subscribe("order:*", async () => {
+        throw new Error("two");
+      });
 
-  it("a non-matching pattern receives nothing", async () => {
-    const t = new MemoryEventTransport({ logger: silent, handlerDispatch });
-    const seen: string[] = [];
-    t.subscribe("invoice:*", async () => void seen.push("wrong"));
+      await expect(t.publish(evt())).rejects.toThrow(AggregateError);
+    });
 
-    await t.publish(evt());
+    it("under 'throw', the rejection happens AFTER every handler has run", async () => {
+      const t = new MemoryEventTransport({
+        logger: silent,
+        handlerDispatch,
+        onHandlerError: "throw",
+      });
+      let lateRan = false;
+      t.subscribe("order:*", async () => {
+        throw new Error("early failure");
+      });
+      t.subscribe("order:*", async () => {
+        await sleep(20);
+        lateRan = true;
+      });
 
-    expect(seen).toEqual([]);
-  });
-});
+      await expect(t.publish(evt())).rejects.toThrow();
+      expect(lateRan).toBe(true);
+    });
+
+    it("under 'log' (default), publish resolves despite a throwing handler", async () => {
+      const t = new MemoryEventTransport({ logger: silent, handlerDispatch });
+      t.subscribe("order:*", async () => {
+        throw new Error("boom");
+      });
+
+      await expect(t.publish(evt())).resolves.toBeUndefined();
+    });
+
+    it("a non-matching pattern receives nothing", async () => {
+      const t = new MemoryEventTransport({ logger: silent, handlerDispatch });
+      const seen: string[] = [];
+      t.subscribe("invoice:*", async () => void seen.push("wrong"));
+
+      await t.publish(evt());
+
+      expect(seen).toEqual([]);
+    });
+  },
+);
 
 describe("dispatch timing — the whole reason the option exists", () => {
   /** Three 60ms handlers: ~180ms queued, ~60ms overlapped. */
@@ -144,15 +155,19 @@ describe("dispatch timing — the whole reason the option exists", () => {
 });
 
 /** The dial between "queued" and "all at once". */
-describe('handlerConcurrency', () => {
+describe("handlerConcurrency", () => {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-  it('never runs more than the cap at once', async () => {
-    const t = new MemoryEventTransport({ logger: silent, handlerDispatch: 'parallel', handlerConcurrency: 2 });
+  it("never runs more than the cap at once", async () => {
+    const t = new MemoryEventTransport({
+      logger: silent,
+      handlerDispatch: "parallel",
+      handlerConcurrency: 2,
+    });
     let live = 0;
     let peak = 0;
     for (let i = 0; i < 6; i++) {
-      t.subscribe('order:*', async () => {
+      t.subscribe("order:*", async () => {
         live += 1;
         peak = Math.max(peak, live);
         await sleep(20);
@@ -165,36 +180,48 @@ describe('handlerConcurrency', () => {
     expect(peak).toBeLessThanOrEqual(2);
   });
 
-  it('still delivers to EVERY handler when capped', async () => {
-    const t = new MemoryEventTransport({ logger: silent, handlerDispatch: 'parallel', handlerConcurrency: 2 });
+  it("still delivers to EVERY handler when capped", async () => {
+    const t = new MemoryEventTransport({
+      logger: silent,
+      handlerDispatch: "parallel",
+      handlerConcurrency: 2,
+    });
     const seen: number[] = [];
-    for (let i = 0; i < 5; i++) t.subscribe('order:*', async () => void seen.push(i));
+    for (let i = 0; i < 5; i++) t.subscribe("order:*", async () => void seen.push(i));
 
     await t.publish(evt());
 
     expect(seen).toHaveLength(5);
   });
 
-  it('still collects failures when capped', async () => {
+  it("still collects failures when capped", async () => {
     const t = new MemoryEventTransport({
       logger: silent,
-      handlerDispatch: 'parallel',
+      handlerDispatch: "parallel",
       handlerConcurrency: 1,
-      onHandlerError: 'throw',
+      onHandlerError: "throw",
     });
-    t.subscribe('order:*', async () => {
-      throw new Error('a');
+    t.subscribe("order:*", async () => {
+      throw new Error("a");
     });
-    t.subscribe('order:*', async () => {
-      throw new Error('b');
+    t.subscribe("order:*", async () => {
+      throw new Error("b");
     });
 
     await expect(t.publish(evt())).rejects.toThrow(AggregateError);
   });
 
-  it.each([0, -1, 2.5, Number.NaN])('REFUSES a %p cap at construction rather than stalling', (bad) => {
-    expect(
-      () => new MemoryEventTransport({ logger: silent, handlerDispatch: 'parallel', handlerConcurrency: bad }),
-    ).toThrow(/positive integer/);
-  });
+  it.each([0, -1, 2.5, Number.NaN])(
+    "REFUSES a %p cap at construction rather than stalling",
+    (bad) => {
+      expect(
+        () =>
+          new MemoryEventTransport({
+            logger: silent,
+            handlerDispatch: "parallel",
+            handlerConcurrency: bad,
+          }),
+      ).toThrow(/positive integer/);
+    },
+  );
 });

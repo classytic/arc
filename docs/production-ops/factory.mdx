@@ -429,6 +429,112 @@ Default `all` is the pre-2.33 behaviour, so an app that never sets `role` is unc
 
 The contradiction check is deliberate: a relay process that also served routes would take traffic no load balancer knew to send it, and the mistake is invisible until something depends on it.
 
+## Deploying arc on Vercel: two ways
+
+> **Partly verified.** Rows marked *(tested)* are pinned by arc's tests; the rest comes from reading arc's code and Vercel's documentation ([Fastify on Vercel](https://vercel.com/docs/frameworks/backend/fastify), [Fluid compute](https://vercel.com/docs/fluid-compute), [limits](https://vercel.com/docs/functions/limitations), [WebSockets](https://vercel.com/docs/functions/websockets), [`@vercel/functions`](https://vercel.com/docs/functions/functions-api-reference/vercel-functions-package)). No lab deployment has run yet.
+
+**Zero-config.** Vercel finds `src/app`, `src/index` or `src/server` (`.ts`, `.js`, `.mjs` and variants, also at the project root), and the app calls `listen()`. The whole app becomes one function on Fluid compute, and one instance serves several requests at once.
+
+**`toFetchHandler`.** A function file exports a fetch handler built with `toFetchHandler(app)`. It runs every request through `app.inject()`, which buffers the request and the response.
+
+| | Zero-config (`listen`) | `toFetchHandler` |
+|---|---|---|
+| Preset | `'production'` with `runtime: 'distributed'` (several instances) | `'edge'` |
+| Entry | `src/index.ts` calls `app.listen()` | `api/index.ts` exports `{ fetch: toFetchHandler(app) }` and `vercel.json` rewrites every path to it |
+| Port | Vercel's docs pass a fixed `port`; read `process.env.PORT` with a fallback | none |
+| Streaming responses, SSE | Vercel streams a returned Node Readable. A connection lasts at most the function's `maxDuration` (300 s by default), so set `realtime` `maxConnectionMs` below it; clients reconnect | **no**: the response is buffered |
+| WebSocket | Vercel serves `ws` on a Node server with Fluid; one connection is pinned to one instance until `maxDuration`. Several instances need the Redis adapter | **no** |
+| Work after the response (idempotency lock release, usage counts, audit writes, trace flush, outbox nudge, CDN purge, `request.waitUntil`) | pass `createApp({ waitUntil })` from `@vercel/functions`: each request hands Vercel one promise before its handler runs *(tested)* | the Response resolves after the work (`afterResponse: 'await'`, the default); with `createApp({ waitUntil })` or a third `ctx` argument it is handed to the platform instead *(tested)* |
+| Outbox relay | schedule timers do not fire while the instance is suspended. Use `role: 'api'` and the outbox-admin drain route from Vercel Cron (below) *(tested)* | same; the http-cache durable relay runs no timer under `role: 'api'` and relays each write after the response *(tested)* |
+| Rate limiting | per instance unless shared: use a [shared store](./rate-limit-store) | same; `'edge'` turns rate limiting off |
+| Request and response body | 4.5 MB (responses: unless streamed) | 4.5 MB, plus `maxRequestBytes` (1 MiB default) |
+
+### What else to check on the zero-config path
+
+- **Graceful shutdown.** The plugin listens for `SIGTERM` and `SIGINT`, runs `fastify.close()`, and on timeout calls `onForceExit` (default `process.exit(1)`). Vercel does not document signals for Functions. If one arrives, the instance's in-flight requests are drained by `close()`. Keep `drainDelayMs: 0`: there is no load balancer to deregister from.
+- **`installProcessExitReport`.** It handles `uncaughtException` and `unhandledRejection` by closing the app (bounded by `delayMs`, 10 s) and exiting 1, and writes one `PROCESS_EXIT` line to stderr, which Vercel's runtime logs keep. Fluid also lets in-flight requests finish before stopping a process after an uncaught error, so the two agree. Keep `delayMs` below `maxDuration`.
+- **Request scope.** Arc opens one `AsyncLocalStorage` store per request in `onRequest`, so concurrent requests in one instance never see each other's user or organization. Module-level state (caches, counters, in-memory stores) is shared by every request on the instance and is not shared with other instances.
+- **Health plugin.** `/_health/live` and `/_health/ready` answer as normal routes. Vercel never probes them, and the readiness and draining states mean nothing there. Keep them for an external uptime check, or set `arcPlugins: { health: false }`.
+- **`underPressure`.** Its event-loop sampler runs on timers. After an instance resumes from suspension, the delayed sample can read as a large event-loop delay and answer 503 for a moment. Vercel scales on concurrency, so set `underPressure: false`.
+- **Resource discovery.** `resourceDir` reads a directory and imports what it finds at runtime; Vercel's bundler cannot see those imports. Pass `resources: [...]` explicitly.
+
+### Example: zero-config
+
+```typescript
+// src/index.ts
+import { createApp } from '@classytic/arc/factory';
+import { installProcessExitReport, setProcessExitClose } from '@classytic/arc/plugins';
+import { waitUntil } from '@vercel/functions';
+import { resources } from './resources.js';
+
+installProcessExitReport({ delayMs: 10_000 });
+
+const app = await createApp({
+  preset: 'production',
+  runtime: 'distributed',
+  stores: { events: redisTransport },
+  role: 'api',                                   // no timer arms; the cron route drains the outbox
+  waitUntil,                                     // work after the response outlives a suspend
+  auth: { type: 'jwt', jwt: { secret: process.env.JWT_SECRET! } },
+  resources,
+  underPressure: false,
+  trustProxy: true,
+  arcPlugins: { gracefulShutdown: { drainDelayMs: 0 } },
+});
+setProcessExitClose(() => app.close());
+
+await app.listen({ port: Number(process.env.PORT ?? 3000), host: '0.0.0.0' });
+```
+
+### Example: `toFetchHandler`
+
+```typescript
+// api/index.ts
+import { createApp, toFetchHandler } from '@classytic/arc/factory';
+import { resources } from '../src/resources.js';
+
+const app = await createApp({
+  preset: 'edge',
+  auth: { type: 'jwt', jwt: { secret: process.env.JWT_SECRET! } },
+  resources,
+});
+
+// Default afterResponse: 'await', so usage counts and lock releases finish before the Response.
+// On Workers, the runtime's ctx is the third argument: fetch: (req, env, ctx) => handler(req, env, ctx).
+export default { fetch: toFetchHandler(app) };
+```
+
+A handler keeps its own work alive with `request.waitUntil(promise)`; on a long-running server that work is awaited by `app.close()`.
+
+```json
+// vercel.json
+{ "rewrites": [{ "source": "/(.*)", "destination": "/api" }] }
+```
+
+### Draining the outbox from Vercel Cron
+
+`preset: 'edge'` sets `role: 'api'`: no schedule arm mounts, the outbox relay included, and boot logs one `ARC_EDGE_ARMS_NOT_MOUNTED` warning naming the skipped arms. An explicit `role` wins.
+
+Vercel Cron calls a path with `GET` and `Authorization: Bearer $CRON_SECRET`, on production deployments only. `createOutboxAdminModule({ drain })` mounts `GET|POST {prefix}/drain` for it: the secret is compared in constant time, the drain is bounded by `timeoutMs` (25 s by default), and the route answers 200 when nothing is left, 503 with `{ drained, health }` while events are pending or dead-lettered, so the cron's failure alert fires. A Cloud Scheduler OIDC token goes through `verify(request)` instead. An empty secret refuses to build the module.
+
+```typescript
+import { createOutboxAdminModule } from '@classytic/arc/outbox-admin';
+import { requirePlatformRole } from '@classytic/arc/permissions';
+
+createOutboxAdminModule({
+  store,
+  permissions: { view: requirePlatformRole('platform-ops') },
+  drain: { secret: process.env.CRON_SECRET, timeoutMs: 60_000 },
+});
+```
+
+```json
+// vercel.json
+{ "crons": [{ "path": "/admin/outbox/drain", "schedule": "* * * * *" }] }
+```
+
+Check your plan's cron frequency limit. The lease makes overlapping runs safe.
+
 ## Module facts and invariants
 
 A module's factory makes decisions from its own config. When two of those decisions contradict each other, the service can boot, report ready, and fail on the first request that needs both. Declare the decisions as `facts` and the rules they must satisfy as `invariants`, and the contradiction fails boot instead:
@@ -514,6 +620,8 @@ const app = await createApp({
 CORS always exposes arc's own response headers (`set-auth-token`, `x-request-id`), merged into any `exposedHeaders` you declare, so browser code can read the request id that error bodies quote as `correlationId`.
 
 With no `keyGenerator` and no `plan`, the rate-limit key is the signed-in user (`user:<id>`), else the client IP, checked after auth. Many users behind one office or carrier NAT address each get their own `max`; sign-in, sign-up and reset stay limited per IP. An early per-IP ceiling (`ipCeiling`, default `max(2000, 20 × max)` per window; `false` drops it) counts every request before auth. To key per IP as before: `rateLimit: { max: 100, keyGenerator: (req) => req.ip }`. One quota per organisation: `keyGenerator: createTenantKeyGenerator({ strategy: 'organization' })` from `@classytic/arc/scope`.
+
+Across several instances, give the limiter a shared store (`rateLimit: { redis }`); arc connects it before taking traffic and decides what a store outage does per route (`storeFallback.onOutage`). See [Rate limits across instances](./rate-limit-store).
 
 ## Utility Plugins
 

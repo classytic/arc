@@ -189,6 +189,8 @@ export interface ControllerConfigurableOptions {
   maxLimit?: number;
   /** Default limit for pagination (default: 20). */
   defaultLimit?: number;
+  /** How an offset list page counts its total (default `'capped'`); `ResourceConfig.countStrategy`. */
+  countStrategy?: "capped" | "exact" | "none" | false;
   /**
    * Default sort applied when the request doesn't specify one.
    *   - `string` (default: `'-createdAt'`) — Mongo `-field` DESC convention.

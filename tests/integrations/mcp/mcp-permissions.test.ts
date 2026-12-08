@@ -15,7 +15,6 @@ import { createMongooseAdapter } from "@classytic/mongokit/adapter";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { connectMcpTestClient } from "../../../src/integrations/mcp/testing.js";
 import { BaseController } from "../../../src/core/BaseController.js";
 import { defineResource } from "../../../src/core/defineResource.js";
 import {
@@ -29,6 +28,7 @@ import {
   requireRole,
   resourceToTools,
 } from "../../../src/integrations/mcp/index.js";
+import { connectMcpTestClient } from "../../../src/integrations/mcp/testing.js";
 import { allowPublic } from "../../../src/permissions/index.js";
 
 // ============================================================================
@@ -142,14 +142,14 @@ describe("Mixed per-operation permissions", () => {
     const client = await connectMcpClient(server);
 
     // List — allowed (public)
-    const listResult = await client.callTool({ name: "list_posts", arguments: {} });
+    const listResult = await client.callTool({ name: "post_list", arguments: {} });
     const listed = JSON.parse((listResult.content[0] as { text: string }).text);
     expect(listed.data.length).toBe(1);
 
     // Create — denied (no user). 2.15.5: canonical ErrorContract — no
     // session + denial → `arc.unauthorized` 401 (mirrors HTTP errorHandler).
     const createResult = await client.callTool({
-      name: "create_post",
+      name: "post_create",
       arguments: { title: "Anon Post" },
     });
     expect((createResult as any).isError).toBe(true);
@@ -168,7 +168,7 @@ describe("Mixed per-operation permissions", () => {
 
     // Create — allowed
     const createResult = await client.callTool({
-      name: "create_post",
+      name: "post_create",
       arguments: { title: "Alice Post" },
     });
     expect((createResult as any).isError).toBeFalsy();
@@ -177,7 +177,7 @@ describe("Mixed per-operation permissions", () => {
     // present + denial → `arc.forbidden` 403.
     const created = JSON.parse((createResult.content[0] as { text: string }).text);
     const deleteResult = await client.callTool({
-      name: "delete_post",
+      name: "post_delete",
       arguments: { id: created.data._id },
     });
     expect((deleteResult as any).isError).toBe(true);
@@ -194,7 +194,7 @@ describe("Mixed per-operation permissions", () => {
     const server = await createMcpServer({ name: "test", tools }, authRef);
     const client = await connectMcpClient(server);
 
-    const result = await client.callTool({ name: "delete_post", arguments: { id: "any-id" } });
+    const result = await client.callTool({ name: "post_delete", arguments: { id: "any-id" } });
     expect((result as any).isError).toBe(true);
     // The denial reason should propagate into the canonical ErrorContract
     // `message` field (was an ad-hoc inline string pre-2.15.5).
@@ -254,7 +254,7 @@ describe("Custom tools with different auth levels alongside auto-gen", () => {
     const client1 = await connectMcpClient(server1);
 
     // Auto-gen works (public)
-    const listResult = await client1.callTool({ name: "list_posts", arguments: {} });
+    const listResult = await client1.callTool({ name: "post_list", arguments: {} });
     expect((listResult as any).isError).toBeFalsy();
 
     // Admin tool denied
@@ -313,8 +313,8 @@ describe("Hidden fields in MCP tool schemas", () => {
     });
 
     const tools = resourceToTools(resource);
-    const createTool = tools.find((t) => t.name === "create_post");
-    const updateTool = tools.find((t) => t.name === "update_post");
+    const createTool = tools.find((t) => t.name === "post_create");
+    const updateTool = tools.find((t) => t.name === "post_update");
 
     // Create schema should have title, body — NOT internalNotes, secretScore
     const createFields = Object.keys(createTool?.inputSchema ?? {});
@@ -350,7 +350,7 @@ describe("Hidden fields in MCP tool schemas", () => {
     });
 
     const tools = resourceToTools(resource, { hideFields: ["body", "status"] });
-    const createTool = tools.find((t) => t.name === "create_post");
+    const createTool = tools.find((t) => t.name === "post_create");
     const fields = Object.keys(createTool?.inputSchema ?? {});
 
     expect(fields).toContain("title");
@@ -414,7 +414,7 @@ describe("Composite permission patterns", () => {
     };
     const adminServer = await createMcpServer({ name: "admin", tools }, adminAuth);
     const adminClient = await connectMcpClient(adminServer);
-    const adminResult = await adminClient.callTool({ name: "list_posts", arguments: {} });
+    const adminResult = await adminClient.callTool({ name: "post_list", arguments: {} });
     const adminData = JSON.parse((adminResult.content[0] as { text: string }).text);
     expect(adminData.data.length).toBe(2); // both org-x posts
 
@@ -424,7 +424,7 @@ describe("Composite permission patterns", () => {
     };
     const memberServer = await createMcpServer({ name: "member", tools }, memberAuth);
     const memberClient = await connectMcpClient(memberServer);
-    const memberResult = await memberClient.callTool({ name: "list_posts", arguments: {} });
+    const memberResult = await memberClient.callTool({ name: "post_list", arguments: {} });
     const memberData = JSON.parse((memberResult.content[0] as { text: string }).text);
     expect(memberData.data.length).toBe(1);
     expect(memberData.data[0].status).toBe("published");
@@ -432,7 +432,7 @@ describe("Composite permission patterns", () => {
     // No auth — denied
     const anonServer = await createMcpServer({ name: "anon", tools });
     const anonClient = await connectMcpClient(anonServer);
-    const anonResult = await anonClient.callTool({ name: "list_posts", arguments: {} });
+    const anonResult = await anonClient.callTool({ name: "post_list", arguments: {} });
     expect((anonResult as any).isError).toBe(true);
   });
 });

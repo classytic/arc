@@ -1,5 +1,8 @@
 /**
- * Lightweight English pluralization for the Arc CLI.
+ * English plural of a resource name: the default mount path (`/categories`) and display plurals.
+ * Suffix rules for -y, -s/-x/-z/-ch/-sh; -f(e) and -o change only for the listed words, so a
+ * resource name such as `photo`, `logo` or `chef` takes a plain -s. Compound names
+ * (`order-item`, `purchaseOrder`) pluralize their last word.
  *
  * Covers the common cases developers hit when naming resources:
  *   company  → companies
@@ -74,17 +77,11 @@ export function pluralize(word: string): string {
 
   // Suffix rules (order matters — most specific first)
 
-  // -fe / -f → -ves  (leaf → leaves, wolf → wolves, knife → knives)
-  if (lower.endsWith("fe")) return `${word.slice(0, -2)}ves`;
-  if (
-    lower.endsWith("f") &&
-    !lower.endsWith("ff") &&
-    !lower.endsWith("roof") &&
-    !lower.endsWith("chief") &&
-    !lower.endsWith("belief")
-  ) {
-    return `${word.slice(0, -1)}ves`;
-  }
+  // -f / -fe → -ves only for the listed words (leaf → leaves, knife → knives; chef → chefs)
+  const fWord = /(leaf|loaf|wolf|calf|half|shelf|self|elf|thief|sheaf|knife|life|wife)$/i.exec(
+    lower,
+  );
+  if (fWord) return `${word.slice(0, lower.endsWith("fe") ? -2 : -1)}ves`;
 
   // consonant + y → -ies  (company → companies, category → categories)
   if (lower.endsWith("y") && !/[aeiou]y$/i.test(lower)) {
@@ -115,9 +112,8 @@ export function pluralize(word: string): string {
   // sibilant endings: -s, -ss, -sh, -ch, -x, -zz → -es
   if (/(?:s|sh|ch|x|zz)$/i.test(lower)) return `${word}es`;
 
-  // -o → -es for common cases (hero → heroes, tomato → tomatoes)
-  // but not for words ending in a vowel + o (radio → radios)
-  if (lower.endsWith("o") && !/[aeiou]o$/i.test(lower)) return `${word}es`;
+  // -o → -es only for the listed words (hero → heroes; photo → photos)
+  if (/(hero|potato|tomato|echo|veto|torpedo|embargo)$/i.test(lower)) return `${word}es`;
 
   // Default: just add -s
   return `${word}s`;

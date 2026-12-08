@@ -11,7 +11,7 @@
  *   - `ARC_WS_SMOKE_REDIS_URL`  (explicit override, e.g. local docker)
  *   - `UPSTASH_REDIS_URL`       (the shared dev Upstash endpoint —
  *                                same `.env` key the e2e suite uses,
- *                                via dotenv/config)
+ *                                loaded by the vitest setup file)
  *
  * When neither is set, the Redis-mode tests skip — proving arc's
  * smoke path never assumes Redis is installed. When either is set,
@@ -21,8 +21,6 @@
  * so it can run as a pre-commit gate. The Upstash path adds network
  * latency but still completes in <5 s for the two regressions.
  */
-
-import "dotenv/config";
 
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";

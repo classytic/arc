@@ -13,7 +13,9 @@
  */
 import { Redis } from "ioredis";
 import { afterEach, describe, expect, it } from "vitest";
+import { defineResource } from "../../src/core/defineResource.js";
 import { createApp } from "../../src/factory/createApp.js";
+import { allowPublic } from "../../src/permissions/index.js";
 import { resolveResourceRateLimiter } from "../../src/permissions/resourceRateLimit.js";
 
 type Mode = "ok" | "error" | "hang";
@@ -48,7 +50,7 @@ afterEach(async () => {
   while (apps.length) await apps.pop()?.close();
 });
 
-async function buildApp(rateLimit: Record<string, unknown>) {
+async function buildApp(rateLimit: Record<string, unknown>, extra: Record<string, unknown> = {}) {
   const lines: string[] = [];
   const statuses: Array<{ mode: string; outages: number }> = [];
   const app = await createApp({
@@ -64,6 +66,8 @@ async function buildApp(rateLimit: Record<string, unknown>) {
         : {
             storeFallback: {
               timeoutMs: 100,
+              firstCallTimeoutMs: 100,
+              warmupMs: 200,
               retryAfterMs: 60,
               ...(rateLimit.storeFallback as object | undefined),
               onStatus: (s: { mode: string; outages: number }) => statuses.push(s),
@@ -76,13 +80,20 @@ async function buildApp(rateLimit: Record<string, unknown>) {
       f.get("/strict", { config: { rateLimit: { max: 1, timeWindow: "1 minute" } } }, async () => ({
         ok: true,
       }));
+      f.get(
+        "/otp",
+        { config: { rateLimit: { max: 5, timeWindow: "1 minute", onOutage: "deny" } } },
+        async () => ({ ok: true }),
+      );
     },
+    ...extra,
   });
   await app.ready();
   apps.push(app);
   const warnings = () => lines.filter((l) => l.includes("rate-limit store unavailable"));
   const recoveries = () => lines.filter((l) => l.includes("rate-limit store recovered"));
-  return { app, statuses, warnings, recoveries };
+  const unlimited = () => lines.filter((l) => l.includes("WITHOUT a rate limit"));
+  return { app, statuses, warnings, recoveries, unlimited };
 }
 
 const ping = (app: Awaited<ReturnType<typeof buildApp>>["app"], url = "/ping") =>
@@ -118,7 +129,8 @@ describe("rateLimit.storeFallback", () => {
     expect((await ping(app)).statusCode).toBe(200);
     // Counted in the shared store: the request's own bucket, plus the early per-IP ceiling
     // that rides on the same store under its own prefix.
-    const keys = [...fake.counts.keys()];
+    // (`arc:warmup` is the boot warm-up's own call.)
+    const keys = [...fake.counts.keys()].filter((k) => !k.endsWith("arc:warmup"));
     expect(keys.filter((k) => !k.includes("arc-ip-ceiling:"))).toHaveLength(1);
     expect(keys.filter((k) => k.includes("arc-ip-ceiling:"))).toHaveLength(1);
 
@@ -212,6 +224,152 @@ describe("rateLimit.storeFallback", () => {
     const fake = fakeRedis();
     await expect(buildApp({ redis: fake.client, storeFallback: { timeoutMs: 0 } })).rejects.toThrow(
       /storeFallback\.timeoutMs/,
+    );
+  });
+});
+
+describe("rateLimit.storeFallback.onOutage", () => {
+  const codes = async (
+    app: Awaited<ReturnType<typeof buildApp>>["app"],
+    url: string,
+    n: number,
+  ) => {
+    const out = [];
+    for (let i = 0; i < n; i++) out.push((await ping(app, url)).statusCode);
+    return out;
+  };
+
+  it("memory + fleetSize: each instance allows ceil(max / fleetSize) while degraded", async () => {
+    const fake = fakeRedis();
+    fake.state.mode = "error";
+    const { app } = await buildApp({
+      redis: fake.client,
+      max: 10,
+      storeFallback: { fleetSize: 4 },
+    });
+    const first = await ping(app);
+    expect(first.statusCode).toBe(200);
+    expect(first.headers["x-ratelimit-limit"]).toBe("10");
+    expect(first.headers["x-ratelimit-remaining"]).toBe("2"); // 3 per instance, 1 used
+    expect(await codes(app, "/ping", 3)).toEqual([200, 200, 429]);
+  });
+
+  it("deny: 503 with Retry-After while degraded, the shared count once it answers", async () => {
+    const fake = fakeRedis();
+    fake.state.mode = "error";
+    const { app, warnings } = await buildApp({
+      redis: fake.client,
+      storeFallback: { onOutage: "deny" },
+    });
+    const refused = await ping(app);
+    expect(refused.statusCode).toBe(503);
+    expect(refused.headers["retry-after"]).toBe("1"); // retryAfterMs 60 → at least 1 s
+    expect(refused.json()).toMatchObject({ code: "arc.rate_limit_unavailable", status: 503 });
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0]).toContain("refusing rate-limited requests (503)");
+
+    fake.state.mode = "ok";
+    await sleep(80);
+    expect((await ping(app)).statusCode).toBe(200);
+  });
+
+  it("deny per route: a raw route's config.rateLimit.onOutage wins over the app's memory", async () => {
+    const fake = fakeRedis();
+    fake.state.mode = "error";
+    const { app } = await buildApp({ redis: fake.client });
+    expect((await ping(app, "/otp")).statusCode).toBe(503);
+    expect((await ping(app)).statusCode).toBe(200);
+  });
+
+  it("deny per route on an arc resource route (rateLimit.onOutage), memory beside it", async () => {
+    const fake = fakeRedis();
+    fake.state.mode = "error";
+    const sends = defineResource({
+      name: "otp",
+      prefix: "/otp-sends",
+      crud: false,
+      routes: [
+        {
+          method: "POST" as const,
+          path: "/send",
+          permissions: allowPublic(),
+          rateLimit: { max: 3, timeWindow: "1 minute", onOutage: "deny" as const },
+          handler: async () => ({ data: { sent: true } }),
+        },
+        {
+          method: "POST" as const,
+          path: "/peek",
+          permissions: allowPublic(),
+          config: { rateLimit: { max: 3, timeWindow: "1 minute" } },
+          handler: async () => ({ data: { ok: true } }),
+        },
+      ],
+    });
+    const { app } = await buildApp({ redis: fake.client }, { resources: [sends] });
+    const send = await app.inject({ method: "POST", url: "/otp-sends/send", payload: {} });
+    expect(send.statusCode).toBe(503);
+    expect(send.headers["retry-after"]).toBeDefined();
+    const peek = await app.inject({ method: "POST", url: "/otp-sends/peek", payload: {} });
+    expect(peek.statusCode).toBe(200);
+  });
+
+  it("allow: no limit while degraded, one error log per outage", async () => {
+    const fake = fakeRedis();
+    fake.state.mode = "error";
+    const { app, unlimited, statuses } = await buildApp({
+      redis: fake.client,
+      storeFallback: { onOutage: "allow" },
+    });
+    expect(await codes(app, "/ping", 6)).toEqual([200, 200, 200, 200, 200, 200]);
+    expect(unlimited()).toHaveLength(1);
+    expect(unlimited()[0]).toContain('"level":50');
+
+    // A second outage logs again.
+    fake.state.mode = "ok";
+    await sleep(80);
+    await ping(app);
+    fake.state.mode = "error";
+    await sleep(80);
+    await codes(app, "/ping", 2);
+    expect(statuses.map((s) => s.mode)).toEqual(["fallback", "shared", "fallback"]);
+    expect(unlimited()).toHaveLength(2);
+  });
+
+  it("refuses deny with skipOnError: true (the plugin would let the refusal through)", async () => {
+    const fake = fakeRedis();
+    await expect(
+      buildApp({ redis: fake.client, skipOnError: true, storeFallback: { onOutage: "deny" } }),
+    ).rejects.toThrow(/onOutage "deny" cannot be combined with skipOnError: true/);
+    // App-wide skipOnError meets the route that asks for deny.
+    await expect(buildApp({ redis: fake.client, skipOnError: true })).rejects.toThrow(
+      /GET \/otp: onOutage "deny" cannot be combined with skipOnError/,
+    );
+  });
+
+  it("refuses an unknown onOutage, app-wide and per route", async () => {
+    const fake = fakeRedis();
+    await expect(
+      buildApp({ redis: fake.client, storeFallback: { onOutage: "block" } }),
+    ).rejects.toThrow(/rateLimit\.storeFallback\.onOutage must be "memory", "deny" or "allow"/);
+    await expect(buildApp({ redis: fake.client, storeFallback: { fleetSize: 0 } })).rejects.toThrow(
+      /fleetSize must be a positive integer/,
+    );
+    const typo = defineResource({
+      name: "typo",
+      prefix: "/typo",
+      crud: false,
+      routes: [
+        {
+          method: "POST" as const,
+          path: "/send",
+          permissions: allowPublic(),
+          config: { rateLimit: { max: 3, timeWindow: "1 minute", onOutage: "block" } },
+          handler: async () => ({ data: { ok: true } }),
+        },
+      ],
+    });
+    await expect(buildApp({ redis: fake.client }, { resources: [typo] })).rejects.toThrow(
+      /config\.rateLimit\.onOutage must be "memory", "deny" or "allow"/,
     );
   });
 });

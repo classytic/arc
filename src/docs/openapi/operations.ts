@@ -16,6 +16,17 @@ import type { RegistryEntry } from "../../types/index.js";
 import { pluralize } from "../../utils/pluralize.js";
 import type { Operation, Response } from "./types.js";
 
+/** A resource's pipeline steps, read from its `describe` projection: guards, then transforms, then interceptors. */
+export function pipelineStepsOf(
+  resource: RegistryEntry,
+): Array<{ type: string; name: string; operations?: string[] }> {
+  const pipeline = resource.described.pipeline;
+  if (!pipeline) return [];
+  return (["guard", "transform", "interceptor"] as const).flatMap((type) =>
+    pipeline[`${type}s`].map((step) => ({ type, ...step })),
+  );
+}
+
 /**
  * Standard error responses that every CRUD route ships. Per-route
  * additions (e.g. 404 on get/update/delete, 409 on create/update) are
@@ -125,7 +136,7 @@ export function createOperation(
     descParts.push(`**Presets**: ${resource.presets.join(", ")}`);
   }
   // Pipeline steps that apply to this operation
-  const applicableSteps = (resource.pipelineSteps ?? []).filter((s) => {
+  const applicableSteps = pipelineStepsOf(resource).filter((s) => {
     if (!s.operations) return true;
     return s.operations.includes(operation);
   });

@@ -120,8 +120,7 @@ describe("RedisUsageStore — retention without pipeline support", () => {
   // A minimal wrapper that never implements `pipeline()` must still satisfy
   // the contract; only the round-trip count differs.
   runUsageStoreContract({
-    createStore: () =>
-      new RedisUsageStore({ redis: createMockRedis(), retentionSeconds: 3600 }),
+    createStore: () => new RedisUsageStore({ redis: createMockRedis(), retentionSeconds: 3600 }),
   });
 });
 
@@ -198,18 +197,15 @@ describe("RedisUsageStore — Redis specifics", () => {
       // and discarding every counter written is the worst available outcome,
       // because `summary()` answers `{}` for an expired bucket and a
       // never-written one alike — the loss reads as "no usage yet".
-      expect(
-        () => new RedisUsageStore({ redis: createMockRedis(), retentionSeconds }),
-      ).toThrow(/positive number/);
+      expect(() => new RedisUsageStore({ redis: createMockRedis(), retentionSeconds })).toThrow(
+        /positive number/,
+      );
     },
   );
 
   it("skips a non-numeric field rather than reporting NaN into a quota", async () => {
     const redis = createMockRedis();
-    redis._hashes.set(
-      "arc:usage:a:2026-07",
-      new Map([["k", 5]]) as unknown as Map<string, number>,
-    );
+    redis._hashes.set("arc:usage:a:2026-07", new Map([["k", 5]]) as unknown as Map<string, number>);
     // Something else wrote a string into this hash.
     (redis._hashes.get("arc:usage:a:2026-07") as Map<string, unknown>).set("junk", "not-a-number");
 

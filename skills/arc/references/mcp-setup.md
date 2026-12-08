@@ -2,6 +2,8 @@
 
 Peer deps: `@modelcontextprotocol/server` ^2.4 and `@modelcontextprotocol/node` ^2.1.2, `zod`. Tests also use `@modelcontextprotocol/client`.
 
+This page covers what arc adds on top of the SDK. For the SDK itself (`registerTool`, `title`, `annotations`, `outputSchema`, transports, clients) read the SDK's own skill, [mcp-typescript-sdk-skills](https://github.com/modelcontextprotocol/typescript-sdk/tree/main/skills/mcp-typescript-sdk-skills), and its [tools guide](https://github.com/modelcontextprotocol/typescript-sdk/blob/main/docs/servers/tools.md).
+
 ```typescript
 import { mcpPlugin } from '@classytic/arc/mcp';
 import { createApp, loadResources } from '@classytic/arc/factory';
@@ -19,12 +21,16 @@ const app = await createApp({
 
 | Source | Tool name | Annotations |
 |---|---|---|
-| `list` | `list_{plural}` | `readOnlyHint` |
-| `get` | `get_{name}` | `readOnlyHint` |
-| `create` | `create_{name}` | not destructive, not idempotent |
-| `update`, `delete` | `update_{name}`, `delete_{name}` | `destructiveHint`, `idempotentHint` |
-| `actions` | `{action}_{name}` (input: `id` + action schema) | `destructiveHint` |
-| custom routes | `{operation or slug}_{name}` | by HTTP method: GET/HEAD read-only; PUT/DELETE destructive + idempotent; POST/PATCH destructive |
+| `list` | `{name}_list` | `readOnlyHint` |
+| `get` | `{name}_get` | `readOnlyHint` |
+| `create` | `{name}_create` | not destructive, not idempotent |
+| `update`, `delete` | `{name}_update`, `{name}_delete` | `destructiveHint`, `idempotentHint` |
+| `actions` | `{name}_{action}` (input: `id` + action schema) | `destructiveHint` |
+| custom routes | `{name}_{operation or slug}` | by HTTP method: GET/HEAD read-only; PUT/DELETE destructive + idempotent; POST/PATCH destructive |
+| `aggregations` | `{name}_aggregation_{aggregation}` | `readOnlyHint` |
+
+Names read resource first, so one resource's tools sort together (`database_list`, `database_rotate_password`).
+`defineResource({ mcp: { name: 'db' } })` renames the `{name}` segment; `mcp: { name: 'price_quote' }` on an action, route or aggregation names that one tool outright (no prefix added); `mcp.title` sets the display name clients show. A name outside `A-Z a-z 0-9 _ . -` (1-128) refuses the build (`mcp-invalid-tool-name`).
 
 - CRUD hints are all explicit and include `openWorldHint: false`; an omitted hint means the cautious spec default.
 - A CRUD op becomes a tool only when `permissions.<op>` is declared and the op is not left out of a `crud` allow-list.
@@ -32,7 +38,10 @@ const app = await createApp({
 - Tools run the same controller pipeline as REST: auth, tenant scope, permission policy, hooks, field masking, events.
 - `list_*` accepts `page`, `limit`, `cursor` (keyset; `page` ignored when set), `sort`, `search`, `select`, `populate`, filters. `get_*` accepts `id`, `select`. `limit` max follows the resource `queryParser.maxLimit`.
 - Mutating tools accept `_idempotencyKey` when an idempotency store is wired (register `idempotencyPlugin` before `mcpPlugin`). `idempotency.required` on a resource without a store throws at boot.
-- Route/action tools: `mcp: false` hides, `mcp: { description, annotations }` customizes. `defineResource({ mcp: false })` removes the whole resource.
+- Route/action tools: `mcp: false` hides, `mcp: { name, title, description, annotations }` customizes. `defineResource({ mcp: false })` removes the whole resource.
+- `tools/list` is per caller: a tool whose gate definitely refuses this caller (the `callable` verdict in `arc://schemas/{name}`) is left out. A gate that reads the record or body is `conditional` and stays listed; every call still runs its gate.
+- An action handler's `req.scope` is the `RequestScope` union on MCP as on HTTP, so `getOrgId(req.scope)` and the other accessors answer the same on both.
+- Input schemas keep `integer`, `minimum`/`maximum` (`min`/`max` in `fieldRules`), `pattern` and `default` (applied to actions, routes and create bodies, never to update or filters). A field with no `description` gets none. An invalid `pattern` refuses the build (`mcp-invalid-pattern`).
 
 ## McpPluginOptions
 
@@ -45,7 +54,7 @@ const app = await createApp({
 | `prefix` | `/mcp` | Endpoint path |
 | `serverName`, `serverVersion` | `arc-mcp`, `1.0.0` | |
 | `instructions` | none | LLM guidance |
-| `toolNamePrefix` | none | `'crm'` gives `crm_list_products` |
+| `toolNamePrefix` | none | `'crm'` gives `crm_product_list` |
 | `overrides` | none | Per-resource `McpResourceConfig` |
 | `extraTools`, `extraPrompts` | none | Hand-written tools/prompts |
 | `authCacheTtlMs` | 5000 | Auth-result cache; `0` disables |
@@ -60,8 +69,8 @@ await app.register(mcpPlugin, {
   overrides: {
     job: {
       operations: ['list', 'get'],
-      toolNamePrefix: 'db',                       // db_list_jobs
-      names: { get: 'get_job_by_id' },
+      toolNamePrefix: 'db',                       // db_job_list
+      names: { get: 'job_get_by_id' },
       hideFields: ['internalScore'],
       descriptions: {
         list: 'Browse jobs',

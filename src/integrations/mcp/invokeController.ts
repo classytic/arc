@@ -76,6 +76,8 @@ export interface InvokeControllerOptions {
   readonly allow?: ToolAdmission;
   /** Resolved identity for this invocation — `null` runs as public scope. */
   readonly session: McpAuthResult | null;
+  /** The HTTP caller's address (`ToolContext.clientAddress`), for the rate-limit key. */
+  readonly clientAddress?: string;
   readonly tenantMiddlewares?: readonly unknown[];
   /** Resource name surfaced into the permission context (`PermissionContext.resource`). */
   readonly resourceName: string;
@@ -241,7 +243,11 @@ export async function invokeController(
     );
     if (
       options.allow &&
-      !(await options.allow(session, (reqCtx.metadata as ArcInternalMetadata)._scope))
+      !(await options.allow(
+        session,
+        (reqCtx.metadata as ArcInternalMetadata)._scope,
+        options.clientAddress,
+      ))
     )
       return rateLimitedResult(actionName);
     const dispatch = async (): Promise<CallToolResult> => {

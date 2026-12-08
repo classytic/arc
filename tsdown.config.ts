@@ -44,6 +44,7 @@ export default defineConfig({
     // Hooks, Registry, Utils
     "src/hooks/index.ts",
     "src/registry/index.ts",
+    "src/meta/index.ts",
     "src/utils/index.ts",
 
     // Context (AsyncLocalStorage), Logger, Middleware, Pipeline — zero-dep primitives
@@ -107,6 +108,7 @@ export default defineConfig({
     "src/cli/commands/introspect.ts",
     "src/cli/commands/init.ts",
     "src/cli/commands/doctor.ts",
+    "src/cli/commands/agentsMd.ts",
 
     // Integrations — each is opt-in, separate entry point
     "src/integrations/index.ts",

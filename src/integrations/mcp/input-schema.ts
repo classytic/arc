@@ -44,7 +44,7 @@ export function buildInputSchema(
      */
     adapterBodies?: AdapterBodies;
   },
-): Record<string, z.ZodTypeAny> {
+): Record<string, z.ZodType> {
   switch (op) {
     case "list":
       return fieldRulesToZod(fieldRules, { mode: "list", ...opts });
@@ -82,7 +82,7 @@ export function buildInputSchema(
   }
 }
 
-function getIdShape(): Record<string, z.ZodTypeAny> {
+function getIdShape(): Record<string, z.ZodType> {
   return { id: z.string().describe("Resource ID") };
 }
 

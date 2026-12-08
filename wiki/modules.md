@@ -70,9 +70,9 @@ defineModule({
 
 `owns: ["order"]` declares this module authoritatively provides the app-level `order` resource; arc DROPS the app's same-named fork. Replaces a host-side "which resources did modules take over" filter list with a colocated declaration.
 
-**The claim is VERIFIED (2.31), unconditionally.** Boot fails if a claimed name is not among the resources the *claiming* module supplies — an unmet claim would delete the app's route and leave nothing serving it (a silent 404 in production). A sibling module supplying the name does not satisfy the claim; ownership is local to its declarant. Claiming a name with no matching app resource is a no-op, so a module may pre-declare before any fork exists.
+**The claim is VERIFIED, unconditionally.** Boot fails if a claimed name is not among the resources the *claiming* module supplies — an unmet claim would delete the app's route and leave nothing serving it (a silent 404 in production). A sibling module supplying the name does not satisfy the claim; ownership is local to its declarant. Claiming a name with no matching app resource is a no-op, so a module may pre-declare before any fork exists.
 
-**`owns: "provided"` (2.32)** derives the list from what the module actually mounted — the default whenever the supersession list IS the module's own resource set. Resource resolution, name validation, ownership derivation, and supersession are ONE atomic phase, so drift stops being representable. Read the result from `arc.moduleDescriptors` ([[factory]]), never re-derived from `ArcModule` (whose `resources` may still be an unresolved factory and whose `owns` may be the literal `"provided"`).
+**`owns: "provided"`** derives the list from what the module actually mounted — the default whenever the supersession list IS the module's own resource set. Resource resolution, name validation, ownership derivation, and supersession are ONE atomic phase, so drift stops being representable. Read the result from `arc.moduleDescriptors` ([[factory]]), never re-derived from `ArcModule` (whose `resources` may still be an unresolved factory and whose `owns` may be the literal `"provided"`).
 
 ## Authoring
 
@@ -93,17 +93,17 @@ export function createAccountingModule(deps: AccountingModuleDeps): ArcModule {
 
 Deps are a typed object, so the compiler is the container; "exports" are the package's public API, because JS modules already encapsulate.
 
-**Typed seams (2.21)** — type host-facing override bundles as `ResourceSeams` (or a `Pick<>` allow-list) and compose with `mergeResourceConfig`, both from `@classytic/arc`. Kills the `as never` tax module authors paid assembling configs from injected parts. Top-level arrays concat, plain objects merge recursively (nested arrays replace), instances last-win. The `adapter` slot is widened via `AdapterLike` so doc-type-erased boundaries take any kit adapter cast-free.
+**Typed seams** — type host-facing override bundles as `ResourceSeams` (or a `Pick<>` allow-list) and compose with `mergeResourceConfig`, both from `@classytic/arc`. Kills the `as never` tax module authors paid assembling configs from injected parts. Top-level arrays concat, plain objects merge recursively (nested arrays replace), instances last-win. The `adapter` slot is widened via `AdapterLike` so doc-type-erased boundaries take any kit adapter cast-free.
 
 **`errorMappers`** merge into the app's error handler at boot, AFTER host-declared ones (host keeps priority) — composing a module is sufficient for its domain errors to cross the wire mapped.
 
-## Self-describing arms (2.24)
+## Self-describing arms
 
 `healthChecks` · `eventHandlers` · `workflows` · `scheduledJobs`. Arc collects them across the graph in `dependsOn` order, fails boot on a duplicate name (attributing both owners), and merges into the single health / schedule tables. Each is an array OR a factory `(fastify) => …` resolved AFTER bootstraps, so it can close over a booted engine.
 
 **Prefer `eventHandlers` over subscribing in `afterResources`:** arc owns their admission and drain, then unsubscribes before disposing module engines. Redis Streams identities derive from module owner and declared handler name (or an unambiguous pattern set); ambiguous unnamed subscribers refuse registration. Changing a subscriber identity can replay completed effects; see [[events]].
 
-**`boundary` (2.29)** wraps a handler so a throw is logged (`{ err, event, eventId, handler }`) and swallowed. **Off by default** — a throw reaching the transport is what leaves a Redis Streams message unacked so it redelivers and DLQs, and swallowing by default would downgrade every module handler to best-effort. Opt in for fire-and-forget work (projections, cache invalidation, fan-out). `{ onError }` swaps the log for a metrics sink, inside the boundary.
+**`boundary`** wraps a handler so a throw is logged (`{ err, event, eventId, handler }`) and swallowed. **Off by default** — a throw reaching the transport is what leaves a Redis Streams message unacked so it redelivers and DLQs, and swallowing by default would downgrade every module handler to best-effort. Opt in for fire-and-forget work (projections, cache invalidation, fan-out). `{ onError }` swaps the log for a metrics sink, inside the boundary.
 
 Strict module graph verification rejects both structural and event-durability violations; warning mode reports them for migration. Relay and scheduler roles retain resource registry metadata but mount no resource HTTP routes.
 
@@ -132,7 +132,7 @@ When a module reads another's export it must compose AFTER it; encoding that by 
 
 **Cross-module contracts are PORTS, never lookups.** The consumer declares a port in its deps (`LedgerBridge`, `CatalogBridge`); the host adapts the producer's export to it. A container lookup would weld modules together and kill the service-boundary property — a port can be re-implemented over HTTP/events without the consumer knowing.
 
-## The module graph (2.42)
+## The module graph
 
 A module states its shape, and arc resolves, verifies and publishes it at boot:
 

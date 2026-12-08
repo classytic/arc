@@ -18,7 +18,7 @@ const base = { logger: false, preset: "testing", auth: false } as const;
 
 describe("createApp not-found handler", () => {
   it("returns the ErrorContract shape for an unknown route", async () => {
-    app = await createApp({ ...base });
+    app = await createApp({ underPressure: false, ...base });
     const res = await app.inject({ method: "GET", url: "/nope/here?x=1" });
     expect(res.statusCode).toBe(404);
     const body = res.json();
@@ -33,20 +33,21 @@ describe("createApp not-found handler", () => {
   });
 
   it("covers every method", async () => {
-    app = await createApp({ ...base });
+    app = await createApp({ underPressure: false, ...base });
     const res = await app.inject({ method: "POST", url: "/nope", payload: {} });
     expect(res.statusCode).toBe(404);
     expect(res.json().code).toBe("arc.not_found");
   });
 
   it("errorHandler: { notFound: false } leaves Fastify's default (host owns it)", async () => {
-    app = await createApp({ ...base, errorHandler: { notFound: false } });
+    app = await createApp({ underPressure: false, ...base, errorHandler: { notFound: false } });
     const res = await app.inject({ method: "GET", url: "/nope" });
     expect(res.json()).toMatchObject({ error: "Not Found", statusCode: 404 });
   });
 
   it("a host handler replaces arc's via errorHandler.notFound", async () => {
     app = await createApp({
+      underPressure: false,
       ...base,
       errorHandler: { notFound: async (_req, reply) => reply.status(404).send({ custom: true }) },
     });
@@ -55,7 +56,7 @@ describe("createApp not-found handler", () => {
   });
 
   it("errorHandler: false installs no arc handler at all", async () => {
-    app = await createApp({ ...base, errorHandler: false });
+    app = await createApp({ underPressure: false, ...base, errorHandler: false });
     const res = await app.inject({ method: "GET", url: "/nope" });
     expect(res.json()).toMatchObject({ statusCode: 404 });
   });

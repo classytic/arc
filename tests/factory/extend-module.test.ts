@@ -220,7 +220,12 @@ describe("extendModule — arc consumes the merged shape", () => {
       ]) as never,
     });
 
-    const app = await createApp({ auth: false, logger: false, modules: [extended] });
+    const app = await createApp({
+      underPressure: false,
+      auth: false,
+      logger: false,
+      modules: [extended],
+    });
     await app.ready();
 
     await app.events.publish("order:created", { id: "o1" });

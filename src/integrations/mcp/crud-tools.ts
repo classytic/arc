@@ -16,6 +16,7 @@ import type { ResourcePermissions } from "../../types/index.js";
 import { pluralize } from "../../utils/pluralize.js";
 import { idempotencyKeyRequiredResult, type ToolAdmission } from "./http-parity.js";
 import { invokeController } from "./invokeController.js";
+import { mcpToolName } from "./toolNames.js";
 import type {
   CrudDescriptionMeta,
   CrudDescriptionOverride,
@@ -104,7 +105,7 @@ export function createCrudHandler(
   },
 ): ToolDefinition["handler"] {
   const permission = permissions?.[op as keyof ResourcePermissions];
-  const toolName = extras?.toolName ?? `${op}_${resourceName}`;
+  const toolName = extras?.toolName ?? mcpToolName({ resource: resourceName, operation: op });
   return async (input, ctx) => {
     if (
       extras?.keyRequired &&
@@ -125,6 +126,7 @@ export function createCrudHandler(
     }
     return invokeController(controller, op, payload, {
       session: ctx.session,
+      ...(ctx.clientAddress ? { clientAddress: ctx.clientAddress } : {}),
       allow: extras?.allow,
       resourceName,
       permissions: permission,

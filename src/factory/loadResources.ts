@@ -58,7 +58,7 @@ export interface ResourceLike {
   toPlugin: () => unknown;
   /** Resource name (used for route generation, logging, duplicate detection) */
   name?: string;
-  /** Route prefix (default: `/${name}s`) */
+  /** Route prefix (default: the plural of `name` (`/categories`)) */
   prefix?: string;
   /** Skip the global `resourcePrefix` from createApp — register at root */
   skipGlobalPrefix?: boolean;

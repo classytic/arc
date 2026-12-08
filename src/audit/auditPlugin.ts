@@ -23,6 +23,7 @@ import type { RepositoryLike } from "@classytic/repo-core/adapter";
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
 import { transactionContext } from "../context/transactionContext.js";
+import { clientAddress } from "../scope/clientAddress.js";
 import { getClientId, getUserId, type RequestScope } from "../scope/types.js";
 import type { UserBase } from "../types/index.js";
 import { declareRuntimeCapability } from "../utils/runtimeCapabilities.js";
@@ -485,6 +486,10 @@ export interface RequestAuditLogger {
 }
 
 /** What {@link auditContextOf} reads — a FastifyRequest, or arc's `IRequestContext`. */
+function hasIp(request: AuditRequestLike): request is AuditRequestLike & { readonly ip: string } {
+  return typeof request.ip === "string";
+}
+
 export interface AuditRequestLike {
   readonly scope?: unknown;
   readonly user?: unknown;
@@ -511,7 +516,7 @@ export function auditContextOf(request: AuditRequestLike): AuditContext {
     ...(actorId ? { actorId: String(actorId) } : {}),
     organizationId: scope ? autoAuditGetOrgId(scope) : undefined,
     requestId: request.id,
-    ipAddress: request.ip,
+    ipAddress: hasIp(request) ? clientAddress(request) : undefined,
     userAgent: typeof userAgent === "string" ? userAgent : undefined,
     // The route TEMPLATE, never the raw url: ids and query strings stay out of audit rows.
     endpoint:

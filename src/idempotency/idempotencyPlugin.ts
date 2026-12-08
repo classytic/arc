@@ -15,6 +15,8 @@ import { fingerprintRequest, IdempotencyError } from "@classytic/repo-core/idemp
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
 import { warnDeprecated } from "../logger/deprecation.js";
+import { ensureAfterResponse } from "../utils/afterResponse.js";
+import { bootError } from "../utils/bootError.js";
 import { createDomainError } from "../utils/errors.js";
 import { requireSingleHeaderValue } from "../utils/headers.js";
 import { operationIdentity as scopedOperationIdentity } from "../utils/operationIdentity.js";
@@ -31,6 +33,11 @@ import type { IdempotencyResult, IdempotencyStore } from "./stores/interface.js"
 import { createIdempotencyResult } from "./stores/interface.js";
 import { MemoryIdempotencyStore } from "./stores/memory.js";
 import { resolveIdempotencyTiming } from "./timing.js";
+
+/** Most the whole boot self-check waits on the store. */
+const SELF_CHECK_BUDGET_MS = 5_000;
+/** Share of `pluginTimeout` the self-check may take, so its refusal lands before avvio's. */
+const SELF_CHECK_SHARE = 0.5;
 
 export interface IdempotencyPluginOptions {
   /** Enable idempotency (default: false) */
@@ -245,9 +252,10 @@ const idempotencyPlugin: FastifyPluginAsync<IdempotencyPluginOptions> = async (
   //   - a CORRECTNESS violation (the probe proved the store ignores the key
   //     filter) is deterministic, a pure function of schema/config, and
   //     catastrophic in production → REFUSE TO BOOT;
-  //   - an AVAILABILITY failure (the probe could not complete — connection
-  //     not ready, timeout, permissions) says nothing about key filtering →
-  //     WARN and continue.
+  //   - an AVAILABILITY failure (a probe call rejects — connection refused,
+  //     permissions) says nothing about key filtering → WARN and continue;
+  //   - a probe call that never answers within the boot budget → REFUSE,
+  //     coded `idempotency-selfcheck-timeout`, before avvio's plugin timeout.
   //
   // Collapsing them was a real fault in the first cut of this check, caught
   // on the very next boot: a mongoose connection that dropped mid-boot made
@@ -274,9 +282,41 @@ const idempotencyPlugin: FastifyPluginAsync<IdempotencyPluginOptions> = async (
     const probeKeyB = `__arc_idempotency_selfcheck__:${probeSuffix}:b`;
     /** Correctness verdicts rethrow; everything else degrades to a warning. */
     class SelfCheckViolation extends Error {}
+    // A store call that never settles refuses boot, coded, inside the plugin's own budget; left
+    // unbounded it surfaces as avvio's uncoded "Plugin did not start in time: 'arc-idempotency'".
+    const pluginTimeout = fastify.initialConfig?.pluginTimeout ?? 0;
+    const budgetMs =
+      pluginTimeout > 0
+        ? Math.min(SELF_CHECK_BUDGET_MS, Math.floor(pluginTimeout * SELF_CHECK_SHARE))
+        : SELF_CHECK_BUDGET_MS;
+    const deadlineAt = Date.now() + budgetMs;
+    let timedOut = false;
+    const bounded = <T>(step: string, call: Promise<T>): Promise<T> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => {
+            timedOut = true;
+            reject(
+              bootError({
+                code: "idempotency-selfcheck-timeout",
+                message: `idempotencyPlugin self-check: the store "${store.name}" did not answer \`${step}\` within the self-check's ${budgetMs}ms boot budget.`,
+                fix: "Open the store's connection before createApp registers plugins (a Mongoose connection that is not open buffers every call until it is), check the store's server and indexes, or pass `selfCheck: false` for a store that cannot answer at boot.",
+              }),
+            );
+          },
+          Math.max(0, deadlineAt - Date.now()),
+        );
+        timer.unref?.();
+      });
+      return Promise.race([call, deadline]).finally(() => clearTimeout(timer));
+    };
     try {
-      await store.set(probeKeyA, createIdempotencyResult(299, { probe: true }, {}, 60_000));
-      const own = await store.get(probeKeyA);
+      await bounded(
+        "set",
+        store.set(probeKeyA, createIdempotencyResult(299, { probe: true }, {}, 60_000)),
+      );
+      const own = await bounded("get", store.get(probeKeyA));
       // NOTE: a missing/incorrect own-key read is AMBIGUOUS — an unreachable
       // store looks identical to a non-persisting one from here — so it is
       // deliberately NOT a violation. The unambiguous signal is the foreign
@@ -293,7 +333,7 @@ const idempotencyPlugin: FastifyPluginAsync<IdempotencyPluginOptions> = async (
       } else {
         // Only meaningful once the own-key read PROVED the probe is stored:
         // otherwise a foreign miss is trivially satisfied by an empty store.
-        const foreign = await store.get(probeKeyB);
+        const foreign = await bounded("get", store.get(probeKeyB));
         if (foreign) {
           throw new SelfCheckViolation(
             "idempotencyPlugin self-check: a probe read under key B returned key A's entry — the store " +
@@ -312,7 +352,7 @@ const idempotencyPlugin: FastifyPluginAsync<IdempotencyPluginOptions> = async (
       const isMisconfiguration =
         err instanceof SelfCheckViolation ||
         (err as { code?: string } | null)?.code === "IDEMPOTENCY_STORE_MISCONFIGURED";
-      if (isMisconfiguration) throw err;
+      if (isMisconfiguration || timedOut) throw err;
       fastify.log?.warn?.(
         { err },
         "idempotencyPlugin self-check could not complete (store unreachable at boot?) — continuing. " +
@@ -331,7 +371,11 @@ const idempotencyPlugin: FastifyPluginAsync<IdempotencyPluginOptions> = async (
       // down the deployment it exists to protect. Residue is not a problem
       // worth that: probes carry a 60s TTL and `get` already filters expired
       // entries, so an interrupted boot's leftovers age out on their own.
-      await store.deleteByPrefix(`__arc_idempotency_selfcheck__:${probeSuffix}:`).catch(() => {});
+      // Not awaited after a timeout: a store that hung once must not hold boot again here.
+      const cleanup = store
+        .deleteByPrefix(`__arc_idempotency_selfcheck__:${probeSuffix}:`)
+        .catch(() => {});
+      if (!timedOut) await bounded("deleteByPrefix", cleanup).catch(() => {});
     }
   }
 
@@ -673,16 +717,25 @@ const idempotencyPlugin: FastifyPluginAsync<IdempotencyPluginOptions> = async (
   // re-cut). `store.unlock` is expected to be idempotent per the store
   // contract, so the handful of paths that previously called unlock from
   // both onError + onSend are safely collapsed here.
-  fastify.addHook("onResponse", async (request) => {
+  //
+  // The release is SCHEDULED, never awaited here: an awaited store call held every later
+  // onResponse hook behind it, and on serverless ran after the response was handed back.
+  const afterResponse = ensureAfterResponse(fastify);
+  fastify.addHook("onResponse", (request, _reply, done) => {
     // Replays never acquired a lock.
-    if (request.idempotencyReplayed) return;
-    const fullKey = request._idempotencyFullKey;
-    if (!fullKey) return;
-    await releaseIdempotencyLock(store, fullKey, request.id, fencedCompletions.has(request));
+    const fullKey = request.idempotencyReplayed ? undefined : request._idempotencyFullKey;
+    if (fullKey) {
+      afterResponse.schedule(
+        releaseIdempotencyLock(store, fullKey, request.id, fencedCompletions.has(request)),
+        request,
+      );
+    }
+    done();
   });
 
-  // Cleanup on close — only for a store arc constructed. See `ownsStore`.
+  // Cleanup on close — only for a store arc constructed. See `ownsStore`. Scheduled releases first.
   fastify.addHook("onClose", async () => {
+    await afterResponse.drain();
     if (ownsStore) await store.close?.();
   });
 

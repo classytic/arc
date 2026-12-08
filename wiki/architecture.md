@@ -14,7 +14,7 @@ src/
     middlewares/ auth/permission/pipeline/rate-limit/field-write preHandler assembly (routerShared re-exports)
     crud/        pure CRUD helpers — requestPipeline (repo-options, hooks, cache), resourceVerbs (count/distinct/exists)
   factory/       createApp — main entry point                                                      → [[factory]]
-    types/       CreateAppOptions split (2.22) — app-options, auth, security, plugin-options; index barrel
+    types/       CreateAppOptions split — app-options, auth, security, plugin-options; index barrel
   auth/          authPlugin (JWT), betterAuth adapter, sessionManager, redis-session              → [[auth]]
   permissions/   permissions + shared tenant preparation + resource limits + dynamic + fields + roleHierarchy                        → [[permissions]]
   scope/         RequestScope discriminated union + accessors                                     → [[request-scope]]
@@ -30,12 +30,12 @@ src/
   docs/          OpenAPI spec generator, Scalar UI, externalPaths
   utils/         queryParser, stateMachine, compensate, retry, circuitBreaker, schemaConverter, shutdown coordinator
   types/         shared type defs, Fastify declaration merges                                     → [[types]]
-    resource/    ResourceConfig split (2.22) — config, routes, schemas, fields, hooks, actions, extensions, tenant, cache, presets, events, rate-limit; index barrel
+    resource/    ResourceConfig split — config, routes, schemas, fields, hooks, actions, extensions, tenant, cache, presets, events, rate-limit; index barrel
   schemas/       JSON Schema generation from field rules
   pipeline/      guard, pipe, intercept, transform — execution pipeline stages
   middleware/    request-level middleware, multipartBody (file upload)
   audit/         auditPlugin, store interface + memory + repository adapter
-  usage/         usagePlugin (2.22) — per-actor per-period counters; UsageStore + MemoryUsageStore → [[plugins]]
+  usage/         usagePlugin — per-actor per-period counters; UsageStore + MemoryUsageStore → [[plugins]]
   idempotency/   idempotencyPlugin, memory/Redis stores + repository adapter
   context/       async request context (AsyncLocalStorage)
   registry/      resource registry, introspection plugin
@@ -44,7 +44,7 @@ src/
   presets/       bulk, softDelete, ownedByUser, slugLookup, tree, multiTenant, audited, search, files-upload → [[presets]]
 ```
 
-**No `src/adapters/`** — removed in 2.12. The adapter contract lives in `@classytic/repo-core/adapter`; every kit-specific adapter ships from its kit (`@classytic/<kit>/adapter`) → [[adapters]].
+**No `src/adapters/`**. The adapter contract lives in `@classytic/repo-core/adapter`; every kit-specific adapter ships from its kit (`@classytic/<kit>/adapter`) → [[adapters]].
 
 ## Heavy files (know before changing)
 

@@ -10,16 +10,23 @@ export interface InvalidatorOptions {
   report: DeliveryContext["report"];
   enqueued(batch: InvalidationBatch, durationMs: number): void;
   log: DeliveryContext["log"];
+  /** Keep a durable write alive after the response. */
+  schedule?: DeliveryContext["schedule"];
 }
 
 /**
- * Queues tags, de-duplicates them per window, and delivers one batch per mode, split to the purger's
- * per-call limit. A tag queued hard and soft in one window is purged hard. Never throws to a caller.
+ * Batched delivery: queues tags, de-duplicates them per window, and delivers one batch per mode, split to
+ * the purger's per-call limit; a tag queued hard and soft in one window is purged hard. Durable delivery:
+ * each call is persisted at once and the window only schedules the relay, which batches at delivery.
+ * Never throws to a caller.
  */
 export function createInvalidator(opts: InvalidatorOptions) {
   const queued: Record<PurgeMode, Set<string>> = { hard: new Set(), soft: new Set() };
   let timer: ReturnType<typeof setTimeout> | undefined;
   let chain: Promise<void> = Promise.resolve();
+  /** Durable writes not yet settled, so `flush()` relays after them and `pending()` still lists them. */
+  const persisting = new Map<Promise<void>, InvalidationBatch>();
+  const durable = opts.delivery.kind === "durable";
   const softCapable = opts.purger.capabilities?.softPurge === true;
 
   async function send(batch: InvalidationBatch): Promise<void> {
@@ -43,6 +50,14 @@ export function createInvalidator(opts: InvalidatorOptions) {
     if (timer) {
       clearTimeout(timer);
       timer = undefined;
+    }
+    if (durable) {
+      const writes = [...persisting.keys()];
+      chain = chain.then(async () => {
+        await Promise.all(writes);
+        await opts.delivery.drain();
+      });
+      return chain;
     }
     const hard = [...queued.hard];
     const soft = [...queued.soft].filter((t) => !queued.hard.has(t));
@@ -71,14 +86,25 @@ export function createInvalidator(opts: InvalidatorOptions) {
     invalidate(input: readonly string[] | string, mode: PurgeMode = "hard"): void {
       const tags = normalizeTags(typeof input === "string" ? [input] : input);
       if (!tags.length) return;
-      for (const tag of tags) queued[mode].add(tag);
+      if (durable) {
+        const batch: InvalidationBatch = { tags, mode };
+        const write: Promise<void> = send(batch).finally(() => persisting.delete(write));
+        persisting.set(write, batch);
+        opts.schedule?.(write);
+      } else for (const tag of tags) queued[mode].add(tag);
       if (!timer) {
         timer = setTimeout(() => void flush(), opts.windowMs);
         timer.unref?.();
       }
     },
     flush,
-    pending: (): string[] => [...new Set([...queued.hard, ...queued.soft])],
+    pending: (): string[] => [
+      ...new Set([
+        ...queued.hard,
+        ...queued.soft,
+        ...[...persisting.values()].flatMap((b) => b.tags),
+      ]),
+    ],
   };
 }
 

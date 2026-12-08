@@ -1,0 +1,4 @@
+{
+  "//": "plain `throw new Error(` in src/ outside cli/ and meta/: only falls (tests/meta/error-catalog.test.ts)",
+  "count": 318
+}

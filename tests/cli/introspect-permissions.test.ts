@@ -38,9 +38,10 @@ describe("CLI introspect permission rendering", () => {
       await introspect([entryPath]);
 
       const output = logSpy.mock.calls.map((call) => call.join(" ")).join("\n");
-      expect(output).toContain("Permissions:");
-      expect(output).toContain("list: allowList()");
-      expect(output).toContain("create: requireAdmin()");
+      // `introspect` is `describe --text`: one line per operation with its gate and transports.
+      expect(output).toContain("1. product (/products)");
+      expect(output).toMatch(/list\s+GET \/products\s+custom \[http/);
+      expect(output).toMatch(/create\s+POST \/products\s+custom \[http/);
       expect(errorSpy).not.toHaveBeenCalled();
     } finally {
       logSpy.mockRestore();

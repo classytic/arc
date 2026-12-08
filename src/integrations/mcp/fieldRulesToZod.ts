@@ -4,7 +4,7 @@
  * Converts Arc's schemaOptions.fieldRules into flat Zod shapes
  * compatible with the MCP SDK's registerTool() inputSchema format.
  *
- * Returns `Record<string, z.ZodTypeAny>` (flat shape), NOT z.object().
+ * Returns `Record<string, z.ZodType>` (flat shape), NOT z.object().
  * The SDK wraps it internally.
  *
  * @example
@@ -20,6 +20,7 @@
  */
 
 import { z } from "zod";
+import { compilePattern } from "../../core/schemaIRZod.js";
 
 // ============================================================================
 // Types
@@ -78,7 +79,7 @@ export interface FieldRuleEntry {
  * (both flow through `QueryResolver.resolve`), so exposing it on `get` gives an
  * MCP agent the same field-projection it already has on list.
  */
-export const PROJECTION_FIELD: z.ZodTypeAny = z
+export const PROJECTION_FIELD: z.ZodType = z
   .string()
   .optional()
   .describe(
@@ -93,10 +94,10 @@ export const PROJECTION_FIELD: z.ZodTypeAny = z
 const DEFAULT_MCP_MAX_LIMIT = 100;
 
 /** `limit` is per-resource — see `maxLimit` on the options. */
-const limitField = (maxLimit: number): z.ZodTypeAny =>
+const limitField = (maxLimit: number): z.ZodType =>
   z.number().int().min(1).max(maxLimit).optional().describe(`Items per page (max ${maxLimit})`);
 
-const PAGINATION_SHAPE: Record<string, z.ZodTypeAny> = {
+const PAGINATION_SHAPE: Record<string, z.ZodType> = {
   page: z
     .number()
     .int()
@@ -127,12 +128,12 @@ const PAGINATION_SHAPE: Record<string, z.ZodTypeAny> = {
 /**
  * Convert Arc fieldRules to a flat Zod shape.
  *
- * @returns Flat shape `Record<string, z.ZodTypeAny>` — pass directly to defineTool() or registerTool()
+ * @returns Flat shape `Record<string, z.ZodType>` — pass directly to defineTool() or registerTool()
  */
 export function fieldRulesToZod(
   fieldRules: Record<string, FieldRuleEntry> | undefined,
   options: FieldRulesToZodOptions = {},
-): Record<string, z.ZodTypeAny> {
+): Record<string, z.ZodType> {
   const { mode = "create", hiddenFields = [], readonlyFields = [], extraHideFields = [] } = options;
 
   if (mode === "list") {
@@ -143,19 +144,18 @@ export function fieldRulesToZod(
 
   const allHidden = new Set([...hiddenFields, ...extraHideFields]);
   const allReadonly = new Set(readonlyFields);
-  const shape: Record<string, z.ZodTypeAny> = {};
+  const shape: Record<string, z.ZodType> = {};
 
   for (const [name, rule] of Object.entries(fieldRules)) {
     if (rule.systemManaged || rule.hidden || allHidden.has(name)) continue;
     if (allReadonly.has(name)) continue;
     if (mode === "update" && rule.immutable) continue;
 
-    const field = buildFieldSchema(rule);
-
     if (mode === "update") {
-      shape[name] = field.optional();
+      shape[name] = buildFieldSchema(rule, name).optional();
     } else {
-      const isRequired = rule.required === true && !rule.optional;
+      const field = buildFieldSchema(rule, name, true);
+      const isRequired = (rule.required === true && !rule.optional) || rule.default !== undefined;
       shape[name] = isRequired ? field : field.optional();
     }
   }
@@ -167,49 +167,41 @@ export function fieldRulesToZod(
 // Internal
 // ============================================================================
 
-/** Build Zod type for a single field rule */
-function buildFieldSchema(rule: FieldRuleEntry): z.ZodTypeAny {
-  // Enum takes priority — use z.enum() instead of z.string()
+/**
+ * Build the Zod type for one field rule. `applyDefault` only for a create body: a default on an
+ * update would overwrite the stored value, and on a filter it would narrow the list.
+ */
+function buildFieldSchema(rule: FieldRuleEntry, name: string, applyDefault = false): z.ZodType {
+  let schema: z.ZodType;
   if (rule.enum?.length) {
-    const schema = z.enum(rule.enum as [string, ...string[]]);
-    return rule.description ? schema.describe(rule.description) : schema;
-  }
-
-  const base = typeToZod(rule.type);
-
-  // String constraints
-  if (base instanceof z.ZodString) {
-    let s = base;
-    if (rule.minLength != null) s = s.min(rule.minLength);
-    if (rule.maxLength != null) s = s.max(rule.maxLength);
-    if (rule.pattern) {
-      try {
-        s = s.regex(new RegExp(rule.pattern));
-      } catch {
-        /* invalid regex — skip */
-      }
-    }
-    return rule.description ? s.describe(rule.description) : s;
-  }
-
-  // Number constraints
-  if (base instanceof z.ZodNumber) {
-    let n = base;
+    schema = z.enum(rule.enum as [string, ...string[]]);
+  } else if (rule.type === "number" || rule.type === "integer") {
+    let n: z.ZodNumber | z.ZodNumberFormat = rule.type === "integer" ? z.int() : z.number();
     if (rule.min != null) n = n.min(rule.min);
     if (rule.max != null) n = n.max(rule.max);
-    return rule.description ? n.describe(rule.description) : n;
+    schema = n;
+  } else if (rule.type === "string" || rule.type === undefined) {
+    let s = z.string();
+    if (rule.minLength != null) s = s.min(rule.minLength);
+    if (rule.maxLength != null) s = s.max(rule.maxLength);
+    if (rule.pattern) s = s.regex(compilePattern(rule.pattern, name));
+    schema = s;
+  } else {
+    schema = typeToZod(rule.type);
   }
-
-  return rule.description ? base.describe(rule.description) : base;
+  if (applyDefault && rule.default !== undefined) schema = schema.default(rule.default as never);
+  return rule.description ? schema.describe(rule.description) : schema;
 }
 
-/** Map Arc field type string to base Zod type */
-function typeToZod(type: string | undefined): z.ZodTypeAny {
+/** Map an Arc field type with no constraints of its own to its base Zod type. */
+function typeToZod(type: string | undefined): z.ZodType {
   switch (type) {
     case "string":
       return z.string();
     case "number":
       return z.number();
+    case "integer":
+      return z.int();
     case "boolean":
       return z.boolean();
     case "date":
@@ -253,7 +245,7 @@ function opDescription(op: string, fieldName: string): string {
 function buildListShape(
   fieldRules: Record<string, FieldRuleEntry> | undefined,
   options: FieldRulesToZodOptions,
-): Record<string, z.ZodTypeAny> {
+): Record<string, z.ZodType> {
   const {
     filterableFields = [],
     hiddenFields = [],
@@ -264,7 +256,7 @@ function buildListShape(
   const allHidden = new Set([...hiddenFields, ...extraHideFields]);
 
   // Start with pagination fields
-  const shape: Record<string, z.ZodTypeAny> = {
+  const shape: Record<string, z.ZodType> = {
     ...PAGINATION_SHAPE,
     limit: limitField(maxLimit),
   };
@@ -304,12 +296,13 @@ function buildListShape(
     if (rule.hidden || rule.systemManaged) continue;
 
     // Exact-match field (always present)
-    const filterField = buildFieldSchema(rule);
+    const filterField = buildFieldSchema(rule, name);
     shape[name] = filterField.optional();
 
     // Operator-suffixed fields: field[gt], field[lte], etc.
     if (allowedOperators?.length) {
-      const isNumericOrDate = rule.type === "number" || rule.type === "date";
+      const isNumericOrDate =
+        rule.type === "number" || rule.type === "integer" || rule.type === "date";
 
       for (const op of allowedOperators) {
         // Skip comparison ops for non-numeric fields (string[gt] is meaningless)

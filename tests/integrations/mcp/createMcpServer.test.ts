@@ -377,11 +377,11 @@ describe("resourceToTools → createMcpServer integration", () => {
 
     const { tools: listed } = await client.listTools();
     expect(listed.map((t: { name: string }) => t.name)).toEqual([
-      "list_items",
-      "get_item",
-      "create_item",
-      "update_item",
-      "delete_item",
+      "item_list",
+      "item_get",
+      "item_create",
+      "item_update",
+      "item_delete",
     ]);
   });
 
@@ -390,7 +390,7 @@ describe("resourceToTools → createMcpServer integration", () => {
     const server = await createMcpServer({ name: "test", tools });
     const client = await connectMcpClient(server);
 
-    const result = await client.callTool({ name: "list_items", arguments: {} });
+    const result = await client.callTool({ name: "item_list", arguments: {} });
     const text = (result.content[0] as { text: string }).text;
     const parsed = JSON.parse(text);
 
@@ -405,7 +405,7 @@ describe("resourceToTools → createMcpServer integration", () => {
     const client = await connectMcpClient(server);
 
     const result = await client.callTool({
-      name: "create_item",
+      name: "item_create",
       arguments: { name: "New Item", price: 25 },
     });
     const text = (result.content[0] as { text: string }).text;
@@ -422,7 +422,7 @@ describe("resourceToTools → createMcpServer integration", () => {
     const client = await connectMcpClient(server);
 
     const { tools: listed } = await client.listTools();
-    const createTool = listed.find((t: { name: string }) => t.name === "create_item");
+    const createTool = listed.find((t: { name: string }) => t.name === "item_create");
 
     expect(createTool?.inputSchema?.required).toContain("name");
     expect(createTool?.inputSchema?.properties?.status?.enum).toEqual(["active", "archived"]);
@@ -434,7 +434,7 @@ describe("resourceToTools → createMcpServer integration", () => {
     const client = await connectMcpClient(server);
 
     const { tools: listed } = await client.listTools();
-    const listTool = listed.find((t: { name: string }) => t.name === "list_items");
+    const listTool = listed.find((t: { name: string }) => t.name === "item_list");
 
     expect(listTool?.inputSchema?.properties).toHaveProperty("status");
     expect(listTool?.inputSchema?.properties).toHaveProperty("page");

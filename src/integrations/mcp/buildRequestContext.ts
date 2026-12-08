@@ -163,6 +163,21 @@ export function buildRequestContext(
   }
 }
 
+/**
+ * The request an action handler receives over MCP: the context with `scope` set to the
+ * `RequestScope` union, as the HTTP action route hands it (a Fastify request), so `getOrgId`
+ * and the other scope accessors answer the same on both transports. The union is the one
+ * `buildRequestContext` resolved (`metadata._scope`), never rebuilt here.
+ */
+export function actionHandlerRequest<T extends IRequestContext>(
+  ctx: T,
+): Omit<T, "scope"> & { scope: RequestScope } {
+  const scope = (ctx.metadata as { _scope?: RequestScope } | undefined)?._scope ?? {
+    kind: "public",
+  };
+  return { ...ctx, scope };
+}
+
 // ============================================================================
 // Internal
 // ============================================================================

@@ -40,6 +40,8 @@
  * ```
  */
 
+import { scheduleInScope } from "./afterResponse.js";
+
 // ============================================================================
 // Types
 // ============================================================================
@@ -151,7 +153,8 @@ export async function withCompensation<
       // is returned; a step that later fails must never have been reported
       // as completed. Rejections surface via onStepFailed. The chain ends
       // in a catch so nothing detached can become an unhandled rejection.
-      void step
+      // Kept alive past the response through the request's after-response seam.
+      const detached = step
         .execute(ctx)
         .then(
           (result) =>
@@ -170,6 +173,7 @@ export async function withCompensation<
         .catch(() => {
           /* backstop */
         });
+      scheduleInScope(detached);
       continue;
     }
 

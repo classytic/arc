@@ -224,29 +224,44 @@ describe("invokeController — error shapes", () => {
     });
   });
 
-  it("collapses unknown errors to arc.internal_error 500", async () => {
-    const controller = {
-      get: vi.fn(async () => {
-        throw new Error("boom");
-      }),
-    };
+  it.each([
+    ["staging", "Internal Server Error"],
+    [undefined, "Internal Server Error"],
+    ["prod", "Internal Server Error"],
+    ["test", "boom"],
+  ] as const)(
+    "collapses unknown errors to arc.internal_error 500; NODE_ENV=%j shows %j",
+    async (value, message) => {
+      const prev = process.env.NODE_ENV;
+      if (value === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = value;
+      const controller = {
+        get: vi.fn(async () => {
+          throw new Error("boom");
+        }),
+      };
+      try {
+        const result = await invokeController(
+          controller,
+          "get",
+          { id: "x" },
+          {
+            session: SESSION,
+            resourceName: "post",
+          },
+        );
 
-    const result = await invokeController(
-      controller,
-      "get",
-      { id: "x" },
-      {
-        session: SESSION,
-        resourceName: "post",
-      },
-    );
-
-    expect(result.isError).toBe(true);
-    expect(parseError(result)).toMatchObject({
-      code: "arc.internal_error",
-      status: 500,
-    });
-  });
+        expect(result.isError).toBe(true);
+        expect(parseError(result)).toMatchObject({
+          code: "arc.internal_error",
+          status: 500,
+          message,
+        });
+      } finally {
+        process.env.NODE_ENV = prev;
+      }
+    },
+  );
 });
 
 // ============================================================================

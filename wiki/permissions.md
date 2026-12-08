@@ -6,7 +6,7 @@
 
 ---
 
-## The decision contract (2.30)
+## The decision contract
 
 A check returns `boolean | AuthorizationDecision` — pure data, never a mutation:
 
@@ -22,7 +22,7 @@ const canRead: PermissionCheck = (ctx) =>
 
 Read scope via `scopeOf(ctx)`, never `ctx.request` — that is what lets a combinator hand a child a new context instead of mutating the request, and what makes non-HTTP transports resolve identity.
 
-`PermissionResult` / `normalizePermissionResult` were REMOVED in 2.30 → `AuthorizationDecision` / `normalizeToDecision`.
+A permission check returns an `AuthorizationDecision`; normalize any check's result with `normalizeToDecision` ([[removed]] lists the names it replaced).
 
 ## Policy filters
 
@@ -36,11 +36,11 @@ Arc emits a Mongo-style operator dialect (`$or`, `$in`, `$and`), normalized at t
 
 `runAuthorizationConformance` ([[testing]]) proves CRUD and aggregation enforce one permission identically.
 
-## Ownership is fail-closed (2.30)
+## Ownership is fail-closed
 
 `ownedByUser` denies with no identity, and denies a record whose `ownerField` is empty (`missingOwner: "allow"` is a bounded legacy opt-in). **The default `ownerField` is `userId`** — a mismatched name makes every record look unowned. For "the owner, or an admin" use `requireOwnership(field, { bypassRoles: [...] })`; the middleware preset bypasses only for elevated platform scope.
 
-## Layout (v2.10)
+## Layout
 
 | File | Responsibility |
 |---|---|
@@ -56,7 +56,7 @@ Arc emits a Mongo-style operator dialect (`$or`, `$in`, `$and`), normalized at t
 ```ts
 allOf(checkA, checkB)      // AND
 anyOf(checkA, checkB)      // OR
-not(check, reason?)        // inverts result (v2.10)
+not(check, reason?)        // inverts result
 when(predicate, check)     // conditional
 denyAll('reason')          // always 403
 ```
@@ -74,17 +74,17 @@ denyAll('reason')          // always 403
 
 Full matrix: `docs/getting-started/permissions.mdx`.
 
-## `requireGrant` — per-record grants / record sharing (2.22)
+## `requireGrant` — per-record grants / record sharing
 
 Subject × record × mode grants (verdict + recipe: `designs/record-sharing.md`). Arc ships the GATE only: `requireGrant({ mode, resolve, bypassRoles })` + the `GRANT_MODES` lattice (`see < list < read < write < manage`, held ≥ required via `modeSatisfies`). Grant STORAGE is a host `defineResource` (tenant-scoped, `audit: true` — DB-agnostic over `RepositoryLike`); `resolve` is structural. Resolutions: `boolean` | `{ mode }` (lattice-checked for single-record ops) | `{ filters }` (list-shaped — flows through `PermissionResult.filters` into the ONE list query; never per-item ACL walks). Fail-closed: resolver throw, empty resolution, and corrupted mode strings all deny. Anonymous callers reach the resolver by design (share links = a signed token referencing a grant ROW with `subjectType: 'link'` — revocable by deleting the row). Turnkey layer: **`@classytic/arc-shares`** (arc-ecosystem) — ShareStore port + adapter, createShares service, revocable HMAC share links, prebuilt permission sets (ownership folded into the resolver — see the package for why anyOf(requireOwnership, requireGrant) would short-circuit). Pinned by `tests/permissions/require-grant.test.ts`.
 
-## CRUD public-by-omission (2.20)
+## CRUD public-by-omission
 
 An omitted CRUD permission mounts the route with **no gate** (unlike custom
-routes/actions, which fail boot). Two 2.20 changes close the trap:
+routes/actions, which fail boot). Two rules close the trap:
 
-- `readOnly()` now returns explicit `denyAll` for create/update/delete — pre-2.20
-  it left them undefined, i.e. **unauthenticated writes**.
+- `readOnly()` returns explicit `denyAll` for create/update/delete; leaving them
+  undefined would mean **unauthenticated writes**.
 - Boot diagnostic `crud-public-by-omission` (post-preset, reads
   `resolvedConfig`): under `strictPermissions` (the default) ANY ungated CRUD op,
   read or write, is fatal (`error`, thrown with that `code`). With strict off:
@@ -93,7 +93,7 @@ routes/actions, which fail boot). Two 2.20 changes close the trap:
   Middleware-only presets (ownedByUser) do NOT count as gates: ownership checks
   no-op for anonymous callers.
 
-## Field-write denial (v2.9)
+## Field-write denial
 
 Default: `onFieldWriteDenied: 'reject'` — `ForbiddenError` listing denied fields. Opt in to silent `strip` per resource. See [[core]] and [[gotchas]] #11.
 
@@ -113,12 +113,12 @@ Default: `onFieldWriteDenied: 'reject'` — `ForbiddenError` listing denied fiel
 
 `permissions/dynamic.ts` computes permissions at runtime from a matrix config, with per-node cache and cross-node invalidation. Use when roles/permissions are DB-backed.
 
-## `permissionMatrix` (2.21) — arbitrary-gate CRUD matrix
+## `permissionMatrix` — arbitrary-gate CRUD matrix
 
 `permissionMatrix({ read, write, delete? }, overrides?)` maps `read` → list/get, `write` → create/update; `delete` defaults to `write`. Gates are any `PermissionCheck` (org roles, ownership, `anyOf`, async) — unlike the fixed role-based presets, it's the generalization every host and arc-* module hand-rolled as a 5-line `{ list: view, get: view, ... }` map. Composes with `overrides` like every other preset.
 
-## Removed in v2.10
-- `@classytic/arc/policies` — pluggable policy engine; `permissions/` covers every documented use case. See [[removed]].
+## No policy engine
+- There is no `@classytic/arc/policies`: `permissions/` covers every documented use case. See [[removed]].
 
 ## Related
 - [[request-scope]] — input to every permission check

@@ -34,7 +34,7 @@ import {
 import type { PermissionCheck } from "../../permissions/types.js";
 import { getOrgId, getUserId } from "../../scope/types.js";
 import type { ResourcePermissions, RouteDefinition } from "../../types/index.js";
-import { pluralize } from "../../utils/pluralize.js";
+import { ArcBootError } from "../../utils/bootError.js";
 import { convertActionSchemaToZod, createActionToolHandler } from "./action-tools.js";
 import { buildAggregationTools } from "./aggregation-tools.js";
 import { buildScope } from "./buildRequestContext.js";
@@ -63,6 +63,7 @@ import {
   withIdempotencyKeyField,
 } from "./route-tools.js";
 import { createMcpController } from "./tool-helpers.js";
+import { mcpToolName, toolResourceSegment } from "./toolNames.js";
 import type {
   CallToolResult,
   CrudOperation,
@@ -80,7 +81,7 @@ import type {
 
 export interface ResourceToToolsConfig extends McpResourceConfig {
   toolNamePrefix?: string;
-  /** Per-operation tool name overrides: `{ get: 'get_job_by_id' }` */
+  /** Per-operation tool name overrides: `{ get: 'job_get_by_id' }` */
   names?: Partial<Record<CrudOperation, string>>;
   /**
    * App-level execution wiring (hooks, events, audit, log, idempotency
@@ -144,6 +145,7 @@ export function resourceToTools(
 
   const tools: ToolDefinition[] = [];
   const prefix = config.toolNamePrefix;
+  const segment = toolResourceSegment(resource);
   const wiring = config.wiring;
   assertMcpIdempotencyFencing(wiring);
   const hasIdempotencyStore = idempotencyStoreOf(wiring?.idempotencyStore) !== undefined;
@@ -167,11 +169,12 @@ export function resourceToTools(
             "would be demanded and never deduplicated.",
         );
       }
-      const name =
-        config.names?.[op] ??
-        (op === "list"
-          ? `${prefix ? `${prefix}_` : ""}list_${pluralize(resource.name)}`
-          : `${prefix ? `${prefix}_` : ""}${op}_${resource.name}`);
+      const name = mcpToolName({
+        resource: segment,
+        operation: op,
+        prefix,
+        override: config.names?.[op],
+      });
 
       // Render the auto-derived blurb once, then pass it into the override
       // resolver so the function-form override can extend the default
@@ -316,7 +319,12 @@ export function resourceToTools(
       ? { ...mcpConfig.annotations }
       : routeAnnotations(route.method);
 
-    const toolName = prefix ? `${prefix}_${opName}_${resource.name}` : `${opName}_${resource.name}`;
+    const toolName = mcpToolName({
+      resource: segment,
+      operation: opName,
+      prefix,
+      override: mcpConfig?.name,
+    });
 
     // The route's own schema is the tool's input contract — see route-input-schema.ts.
     // Its `config.idempotency` holds on MCP as on HTTP; an `mcpHandler` route owns its own.
@@ -365,13 +373,15 @@ export function resourceToTools(
       : undefined;
     tools.push({
       name: toolName,
+      ...(mcpConfig?.title ? { title: mcpConfig.title } : {}),
       description: toolDescription,
       annotations: toolAnnotations,
       inputSchema: inputShape,
       source: routeSource,
       handler: passthrough
         ? async (input, ctx) => {
-            if (allowRoute && !(await allowRoute(ctx.session))) return rateLimitedResult(toolName);
+            if (allowRoute && !(await allowRoute(ctx.session, undefined, ctx.clientAddress)))
+              return rateLimitedResult(toolName);
             return passthrough(input, ctx);
           }
         : createCustomRouteHandler(
@@ -440,21 +450,35 @@ export function resourceToTools(
 
       // Build input schema. Id-bound actions advertise an `id` field;
       // id-less actions skip it so agents don't pass a meaningless value.
-      const inputShape: Record<string, z.ZodTypeAny> = idLess
+      const inputShape: Record<string, z.ZodType> = idLess
         ? {}
         : { id: z.string().describe("Resource ID") };
 
       const rawSchema = typeof def !== "function" ? def.schema : undefined;
       if (rawSchema && typeof rawSchema === "object") {
-        const converted = convertActionSchemaToZod(rawSchema as Record<string, unknown>);
+        let converted: Record<string, z.ZodType>;
+        try {
+          converted = convertActionSchemaToZod(rawSchema as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof ArcBootError) {
+            throw new ArcBootError(
+              `[Arc/MCP] Resource '${resource.name}' action '${actionName}': ${err.message}`,
+              err.problems,
+            );
+          }
+          throw err;
+        }
         for (const [key, val] of Object.entries(converted)) {
           inputShape[key] = val;
         }
       }
 
-      const toolName = prefix
-        ? `${prefix}_${actionName}_${resource.name}`
-        : `${actionName}_${resource.name}`;
+      const toolName = mcpToolName({
+        resource: segment,
+        operation: actionName,
+        prefix,
+        override: mcpCfg?.name,
+      });
 
       const keyRequired = keyRequiredActions.has(actionName);
       const handlerDedup = actionConfig.handlerDedupOwners[actionName] !== undefined;
@@ -512,6 +536,7 @@ export function resourceToTools(
 
       tools.push({
         name: toolName,
+        ...(mcpCfg?.title ? { title: mcpCfg.title } : {}),
         description: String(description),
         annotations,
         inputSchema: strict ? z.strictObject(inputShape) : inputShape,
@@ -592,6 +617,7 @@ export function resourceToTools(
     tools.push(
       ...buildAggregationTools({
         resourceName: resource.name,
+        toolSegment: segment,
         displayName: resource.displayName ?? resource.name,
         aggregations: resource.aggregations,
         schemaOptions: resource.schemaOptions,

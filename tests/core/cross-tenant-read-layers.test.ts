@@ -51,7 +51,14 @@ function passthroughParser(): QueryParserInterface {
 }
 
 function createReq(overrides: Partial<IRequestContext> = {}): IRequestContext {
-  return { params: {}, query: {}, body: {}, user: null, headers: {}, ...overrides } as IRequestContext;
+  return {
+    params: {},
+    query: {},
+    body: {},
+    user: null,
+    headers: {},
+    ...overrides,
+  } as IRequestContext;
 }
 
 const meta = (extra: Record<string, unknown> = {}): ArcInternalMetadata =>
@@ -93,7 +100,11 @@ describe("cross-tenant reads — layer 3: buildTenantRepoOptions", () => {
   it("a cross-tenant read forwards no tenant, and says bypass explicitly", () => {
     // Explicit because a kit wired `multiTenantPlugin({ required: true })` rejects a call with no
     // tenant context rather than treating silence as permission.
-    const out = buildTenantRepoOptions(createReq(), "organizationId", meta({ _crossTenantRead: true }));
+    const out = buildTenantRepoOptions(
+      createReq(),
+      "organizationId",
+      meta({ _crossTenantRead: true }),
+    );
     expect(out.organizationId).toBeUndefined();
     expect(out.bypassTenant).toBe(true);
   });
@@ -149,7 +160,10 @@ describe("cross-tenant reads — layer 5: the compound get filter", () => {
   });
 
   it("a cross-tenant read does NOT pin the tenant, so another tenant's row can be fetched", () => {
-    const filter = control.buildIdFilter("p1", reqWithMeta(meta({ _crossTenantRead: true }))) as unknown;
+    const filter = control.buildIdFilter(
+      "p1",
+      reqWithMeta(meta({ _crossTenantRead: true })),
+    ) as unknown;
     expect(tenantIn(filter)).toBeUndefined();
   });
 

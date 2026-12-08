@@ -6,7 +6,7 @@
  * The MCP SDK is also a peer dep — only loaded when mcpPlugin is registered.
  */
 
-import type { z } from "zod";
+import type * as z4 from "zod/v4/core";
 import type { ResourceDefinition } from "../../core/defineResource.js";
 
 // ============================================================================
@@ -57,6 +57,8 @@ export interface ToolContext<TSession = McpAuthResult> {
   log: (level: "info" | "warning" | "error" | "debug", message: string) => Promise<void>;
   /** Raw MCP SDK extra context (for advanced use) */
   extra: Record<string, unknown>;
+  /** The HTTP caller's address (`clientAddress`, arc's client identity); absent off HTTP. */
+  clientAddress?: string;
 }
 
 /**
@@ -122,8 +124,8 @@ export interface ToolDefinition<TSession = McpAuthResult> {
   source?: string;
 }
 
-/** A tool's input contract: a flat Zod shape, or a whole Zod schema validated as-is. */
-export type ToolInputSchema = Record<string, z.ZodTypeAny> | z.ZodType;
+/** A tool's input contract: a flat Zod (Classic or Mini) shape, or a whole schema validated as-is. */
+export type ToolInputSchema = Record<string, z4.$ZodType> | z4.$ZodType;
 
 /** Output of definePrompt() — plain data, not yet registered */
 export interface PromptDefinition {
@@ -131,7 +133,7 @@ export interface PromptDefinition {
   description: string;
   title?: string;
   /** Flat Zod shape for prompt arguments */
-  argsSchema?: Record<string, z.ZodTypeAny>;
+  argsSchema?: Record<string, z4.$ZodType>;
   handler: (args: Record<string, unknown>) => PromptResult;
 }
 
@@ -246,9 +248,9 @@ export interface McpResourceConfig {
   descriptions?: Partial<Record<CrudOperation, CrudDescriptionOverride>>;
   /** Fields to hide from MCP tool schemas (beyond schemaOptions.hiddenFields) */
   hideFields?: string[];
-  /** Per-operation tool name overrides: `{ get: 'get_job_by_id' }` */
+  /** Per-operation tool name overrides: `{ get: 'job_get_by_id' }` */
   names?: Partial<Record<CrudOperation, string>>;
-  /** Per-resource tool name prefix (overrides global `toolNamePrefix`): `'db'` → `db_list_jobs` */
+  /** Per-resource tool name prefix (overrides global `toolNamePrefix`): `'db'` → `db_job_list` */
   toolNamePrefix?: string;
 }
 
@@ -486,7 +488,7 @@ export interface McpAuthResult {
  * const server = await createMcpServer({
  *   name: 'my-api',
  *   version: '1.0.0',
- *   instructions: 'Use list_users to browse users.',
+ *   instructions: 'Use user_list to browse users.',
  *   tools: [
  *     defineTool('greet', {
  *       description: 'Say hello',

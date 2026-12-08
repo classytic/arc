@@ -12,27 +12,52 @@ import {
   recordUnenforcedRateLimit,
   resolveResourceRateLimiter,
 } from "../../permissions/resourceRateLimit.js";
+import { clientAddress } from "../../scope/clientAddress.js";
 import type { FastifyWithDecorators } from "../../types/index.js";
+import type { RateLimitAlgorithm, RateLimitOutageMode } from "../../types/resource/rate-limit.js";
 import { arcRouteValidatorCompiler } from "../routeValidator.js";
 import { isReplayBoundary, isValidationGate } from "./chain.js";
 
 type RateKeyGenerator = (req: FastifyRequest) => string | number | Promise<string | number>;
 type RateAllowList = readonly string[] | ((req: FastifyRequest, key: string) => unknown);
 
-const SUPPORTED_RATE_OPTIONS = ["max", "timeWindow", "keyGenerator", "groupId", "allowList"];
+const SUPPORTED_RATE_OPTIONS = [
+  "max",
+  "timeWindow",
+  "keyGenerator",
+  "groupId",
+  "allowList",
+  "onOutage",
+  "algorithm",
+  "burst",
+];
 
 /** `@fastify/rate-limit` per-route options arc's limiter honours; any other option refuses. */
 function routeRateHostOptions(
   policy: Record<string, unknown>,
   where: string,
-): { keyGenerator?: RateKeyGenerator; allowList?: RateAllowList; groupId?: string } {
+): {
+  keyGenerator?: RateKeyGenerator;
+  allowList?: RateAllowList;
+  groupId?: string;
+  onOutage?: RateLimitOutageMode;
+  algorithm?: RateLimitAlgorithm;
+  burst?: number;
+} {
   const fail = (problem: string) => new Error(`[arc] ${where}: config.rateLimit.${problem}`);
   for (const [option, value] of Object.entries(policy))
     if (value !== undefined && !SUPPORTED_RATE_OPTIONS.includes(option))
       throw fail(
         `${option} is not supported on arc's resource limiter (supported: ${SUPPORTED_RATE_OPTIONS.join(", ")}). Remove it, or set it on the app-wide createApp({ rateLimit }).`,
       );
-  const { keyGenerator, allowList, groupId } = policy;
+  const { keyGenerator, allowList, groupId, onOutage, algorithm, burst } = policy;
+  if (algorithm !== undefined && algorithm !== "fixed" && algorithm !== "token-bucket")
+    throw fail('algorithm must be "fixed" or "token-bucket".');
+  if (
+    burst !== undefined &&
+    (typeof burst !== "number" || !Number.isSafeInteger(burst) || burst <= 0)
+  )
+    throw fail("burst must be a positive integer.");
   if (keyGenerator !== undefined && typeof keyGenerator !== "function")
     throw fail("keyGenerator must be a function of the request.");
   if (
@@ -43,10 +68,20 @@ function routeRateHostOptions(
     throw fail("allowList must be an array of keys or a function (req, key).");
   if (groupId !== undefined && (typeof groupId !== "string" || groupId.length === 0))
     throw fail("groupId must be a non-empty string.");
+  if (
+    onOutage !== undefined &&
+    onOutage !== "memory" &&
+    onOutage !== "deny" &&
+    onOutage !== "allow"
+  )
+    throw fail('onOutage must be "memory", "deny" or "allow".');
   return {
     ...(keyGenerator ? { keyGenerator: keyGenerator as RateKeyGenerator } : {}),
     ...(allowList ? { allowList: allowList as RateAllowList } : {}),
     ...(groupId ? { groupId: groupId as string } : {}),
+    ...(onOutage ? { onOutage: onOutage as RateLimitOutageMode } : {}),
+    ...(algorithm ? { algorithm: algorithm as RateLimitAlgorithm } : {}),
+    ...(burst !== undefined ? { burst: burst as number } : {}),
   };
 }
 
@@ -91,11 +126,16 @@ export function tryRegisterRoute(
         timeWindow: ratePolicy.timeWindow,
         bucket: context.rateLimitBucket,
         ...(host.groupId ? { groupId: host.groupId } : {}),
+        ...(host.onOutage ? { onOutage: host.onOutage } : {}),
+        ...(host.algorithm ? { algorithm: host.algorithm } : {}),
+        ...(host.burst !== undefined ? { burst: host.burst } : {}),
       };
+      // Builds the store child now, so an option the algorithm refuses fails boot, not a request.
+      limiter.prepare?.(context.resourceName, policy);
       if (host.groupId) {
         const limits = groupLimits.get(limiter) ?? new Map<string, string>();
         groupLimits.set(limiter, limits);
-        const declared = `${policy.max} per ${policy.timeWindow}`;
+        const declared = `${policy.max} per ${policy.timeWindow}${policy.burst !== undefined ? ` (burst ${policy.burst})` : ""}${policy.algorithm ? ` [${policy.algorithm}]` : ""}`;
         const prior = limits.get(host.groupId);
         if (prior !== undefined && prior !== declared)
           throw new Error(
@@ -113,7 +153,7 @@ export function tryRegisterRoute(
         // Same order as @fastify/rate-limit: the key (host's, else the address), then allowList.
         const key = keyGenerator ? String(await keyGenerator(req)) : undefined;
         if (allowList) {
-          const candidate = key ?? req.ip;
+          const candidate = key ?? clientAddress(req);
           const bypass =
             typeof allowList === "function"
               ? await allowList(req, candidate)
@@ -122,7 +162,7 @@ export function tryRegisterRoute(
         }
         const decision = await limiter.consume(context.resourceName, policy, {
           scope: req.scope,
-          ip: req.ip,
+          ip: clientAddress(req),
           ...(key !== undefined ? { key } : {}),
         });
         for (const [header, value] of Object.entries(decision.headers)) reply.header(header, value);

@@ -40,6 +40,12 @@
 
 import { arcLog } from "../logger/index.js";
 import type { OpenApiSchemas } from "../types/index.js";
+import {
+  definitionsOf,
+  referencedKeys,
+  rewriteLocalRefs,
+  withoutDefinitions,
+} from "./schemaRefs.js";
 
 const log = arcLog("schema");
 
@@ -86,23 +92,27 @@ function zodTarget(target: JsonSchemaTarget): string {
 
 type ToJSONSchemaFn = (schema: unknown, opts?: unknown) => Record<string, unknown>;
 let _toJSONSchema: ToJSONSchemaFn | null = null;
+type CompileFn = <T extends object>(schema: T) => T;
+let _compile: CompileFn | null = null;
 
 // Resolve Zod at module load (async, non-blocking; no top-level await so the
 // module stays ESM+CJS safe). The settled promise is exported below as
 // `ensureSchemaConverter()` so async registration paths can AWAIT readiness
 // instead of relying on "the promise will probably have settled by now".
-const zodReady: Promise<void> = import("zod")
-  .then(({ z }) => {
-    if (typeof z?.toJSONSchema === "function") {
-      // Zod's `toJSONSchema` is typed against its internal $ZodType. We
-      // accept any "schema-shaped" record at the arc boundary and re-cast
-      // through `unknown` so neither the schema nor the options bag leaks
-      // `any` outward — call site receives `Record<string, unknown>`.
+// `zod/v4/core` serves Zod Classic and Zod Mini schemas alike.
+const zodReady: Promise<void> = import("zod/v4/core")
+  .then((core) => {
+    if (typeof core?.toJSONSchema === "function") {
+      // Typed against core's `$ZodType`; arc accepts any schema-shaped record at the boundary.
       _toJSONSchema = (schema, opts) =>
-        z.toJSONSchema(
-          schema as Parameters<typeof z.toJSONSchema>[0],
-          opts as Parameters<typeof z.toJSONSchema>[1],
+        core.toJSONSchema(
+          schema as Parameters<typeof core.toJSONSchema>[0],
+          opts as Parameters<typeof core.toJSONSchema>[1],
         ) as Record<string, unknown>;
+    }
+    if (typeof core?.compile === "function") {
+      _compile = <T extends object>(schema: T): T =>
+        core.compile(schema as Parameters<typeof core.compile>[0]) as T;
     }
   })
   .catch(() => {
@@ -118,6 +128,20 @@ const zodReady: Promise<void> = import("zod")
  */
 export function ensureSchemaConverter(): Promise<void> {
   return zodReady;
+}
+
+/**
+ * The AOT-compiled copy of a Zod schema (`z.compile`): same results and issues, faster on valid
+ * input. The schema itself when it cannot be compiled; `undefined` while zod is not loaded.
+ */
+export function compileZodSchema<T extends object>(schema: T): T | undefined {
+  if (!_compile) return undefined;
+  if (!isZodSchema(schema)) return schema;
+  try {
+    return _compile(schema);
+  } catch {
+    return schema;
+  }
 }
 
 // ============================================================================
@@ -284,7 +308,9 @@ export function toJsonSchema(
       if ("$schema" in converted) {
         delete converted.$schema;
       }
-      return converted;
+      return io === "input" && target.startsWith("openapi")
+        ? nameInputDefinitions(input, converted, zodTarget(target))
+        : converted;
     } catch (cause) {
       return unconvertible(
         mode,
@@ -311,6 +337,52 @@ export function toJsonSchema(
 
   // Unrecognized — return as-is (don't break opaque schemas)
   return input as Record<string, unknown>;
+}
+
+/**
+ * A request-side definition whose shape differs from the response-side one (a `.default()`, a
+ * transform) is renamed `<id>Input`, so one OpenAPI document can hold both shapes of an id.
+ * A definition that references a renamed one is renamed too.
+ */
+function nameInputDefinitions(
+  schema: unknown,
+  converted: Record<string, unknown>,
+  target: string,
+): Record<string, unknown> {
+  const inputDefs = definitionsOf(converted);
+  if (!inputDefs || !_toJSONSchema) return converted;
+  let outputDefs: Record<string, unknown> = {};
+  try {
+    outputDefs =
+      definitionsOf(_toJSONSchema(schema, { target, io: "output", unrepresentable: "any" })) ?? {};
+  } catch {
+    // No output shape to compare against: every named definition is input-only.
+  }
+  const renamed = new Set<string>();
+  for (const [key, def] of Object.entries(inputDefs)) {
+    if (!key.startsWith("__schema") && JSON.stringify(def) !== JSON.stringify(outputDefs[key])) {
+      renamed.add(key);
+    }
+  }
+  for (let grew = renamed.size > 0; grew; ) {
+    grew = false;
+    for (const [key, def] of Object.entries(inputDefs)) {
+      if (renamed.has(key) || key.startsWith("__schema")) continue;
+      if ([...referencedKeys(def)].some((ref) => renamed.has(ref))) {
+        renamed.add(key);
+        grew = true;
+      }
+    }
+  }
+  if (renamed.size === 0) return converted;
+  const defsKey = "$defs" in converted ? "$defs" : "definitions";
+  const rewrite = (key: string) =>
+    renamed.has(key) ? `#/${defsKey}/${key}Input` : `#/${defsKey}/${key}`;
+  const defs: Record<string, unknown> = {};
+  for (const [key, def] of Object.entries(inputDefs)) {
+    defs[renamed.has(key) ? `${key}Input` : key] = rewriteLocalRefs(def, rewrite);
+  }
+  return { ...rewriteLocalRefs(withoutDefinitions(converted), rewrite), [defsKey]: defs };
 }
 
 // ============================================================================

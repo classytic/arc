@@ -12,9 +12,11 @@
  */
 
 import { CRUD_OPERATIONS, MUTATION_OPERATIONS } from "../constants.js";
+import { catalogFix } from "../meta/errorCatalog.js";
 import { getAvailablePresets } from "../presets/index.js";
 import type { PresetResult, ResourceConfig, RouteDefinition } from "../types/index.js";
 import type { WriteVerbKey } from "../types/resource/writes.js";
+import { ArcBootError, type BootProblem, formatBootProblems } from "../utils/bootError.js";
 
 // ============================================================================
 // Types
@@ -617,8 +619,15 @@ export function assertValidConfig(config: ResourceConfig, options?: ValidateOpti
   const result = validateResourceConfig(config, options);
 
   if (!result.valid) {
-    const errorMsg = formatValidationErrors(config.name ?? "unknown", result);
-    throw new Error(errorMsg);
+    const problems: BootProblem[] = result.errors.map((e) => ({
+      code: "config-invalid",
+      message: `resource '${config.name ?? "unknown"}' ${e.field}: ${e.message}`,
+      fix: e.suggestion ?? catalogFix("config-invalid", "see the message"),
+    }));
+    throw new ArcBootError(
+      formatBootProblems(`Resource "${config.name ?? "unknown"}" validation failed`, problems),
+      problems,
+    );
   }
 
   // Warnings are available via validateResourceConfig() return value.

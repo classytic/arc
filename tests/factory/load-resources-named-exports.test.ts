@@ -17,9 +17,10 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadResources } from "../../src/factory/loadResources.js";
+import { runScopedDir } from "../_support/fixture-dir.js";
 import { setupTestDatabase, teardownTestDatabase } from "../setup.js";
 
-const TMP = join(import.meta.dirname, "__tmp_named_exports__");
+const TMP = runScopedDir(import.meta.dirname, "__tmp_named_exports__");
 
 describe("loadResources — named export discovery", () => {
   beforeAll(async () => {

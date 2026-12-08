@@ -8,7 +8,7 @@
  * read fields earlier ones set:
  *
  *   1. expandReferenceData   — `referenceData: true` → crud / limits / cache
- *   2. expandCustomRoutesOnly — `customRoutesOnly: true` → the three skip flags
+ *   2. expandCustomRoutesOnly — `customRoutesOnly: true` → no CRUD, no validation
  *   3. expandHistory         — 2.22 `history: true` → audit flag + the
  *                              `GET /:id/history` route
  *   4. resolveCrudAllowList  — 2.16 `crud:` allow-list → disabledRoutes /
@@ -69,17 +69,10 @@ function expandReferenceData<TDoc>(config: ResourceConfig<TDoc>): ResourceConfig
 }
 
 /**
- * Expand the `customRoutesOnly: true` shorthand into its three primitive
- * flags. The shorthand exists because hosts wiring a "service resource"
- * (custom routes only, no adapter, no auto-CRUD) had to remember to set
- * `disableDefaultRoutes` + `skipValidation` + `skipRegistry` in lockstep —
- * forgetting any one of them produced confusing errors ("controller
- * required when CRUD routes are enabled" for a resource that ships none).
- *
- * Explicit narrow settings always win — the shorthand only fills in
- * flags that were not set so power users can opt back into a specific
- * primitive (`customRoutesOnly: true, skipRegistry: false` keeps OpenAPI
- * docs while still skipping CRUD + validation).
+ * Expand `customRoutesOnly: true` into `disableDefaultRoutes` + `skipValidation`; explicit
+ * settings win. It never sets `skipRegistry`: a served resource missing from the registry is
+ * missing from every route manifest, permission matrix and docs surface, so leaving the
+ * registry stays an explicit `skipRegistry: true`.
  */
 function expandCustomRoutesOnly<TDoc>(config: ResourceConfig<TDoc>): ResourceConfig<TDoc> {
   if (config.customRoutesOnly !== true) return config;
@@ -88,7 +81,6 @@ function expandCustomRoutesOnly<TDoc>(config: ResourceConfig<TDoc>): ResourceCon
     customRoutesOnly: undefined,
     disableDefaultRoutes: config.disableDefaultRoutes ?? true,
     skipValidation: config.skipValidation ?? true,
-    skipRegistry: config.skipRegistry ?? true,
   };
 }
 

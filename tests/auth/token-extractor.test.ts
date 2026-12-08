@@ -6,10 +6,17 @@
  */
 
 import Fastify, { type FastifyInstance } from "fastify";
-import jwt from "jsonwebtoken";
+import { SignJWT } from "jose";
 import { afterEach, describe, expect, it } from "vitest";
 
 const JWT_SECRET = "test-secret-must-be-at-least-32-characters-long";
+
+/** An HS256 token as @fastify/jwt issues one (`iat` set). */
+const sign = (claims: Record<string, unknown>) =>
+  new SignJWT(claims)
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .sign(new TextEncoder().encode(JWT_SECRET));
 
 async function registerAuthPlugin(app: FastifyInstance, opts: Record<string, unknown> = {}) {
   const { default: authPlugin } = await import("../../src/auth/authPlugin.js");
@@ -38,7 +45,7 @@ describe("tokenExtractor option", () => {
     });
     await app.ready();
 
-    const token = jwt.sign({ id: "user-1", role: "admin", type: "access" }, JWT_SECRET);
+    const token = await sign({ id: "user-1", role: "admin", type: "access" });
 
     // Bearer header works
     const res = await app.inject({
@@ -63,7 +70,7 @@ describe("tokenExtractor option", () => {
     });
     await app.ready();
 
-    const token = jwt.sign({ id: "user-2", role: "editor", type: "access" }, JWT_SECRET);
+    const token = await sign({ id: "user-2", role: "editor", type: "access" });
 
     // Custom header works
     const res = await app.inject({
@@ -105,7 +112,7 @@ describe("tokenExtractor option", () => {
     });
     await app.ready();
 
-    const token = jwt.sign({ id: "user-3", type: "access" }, JWT_SECRET);
+    const token = await sign({ id: "user-3", type: "access" });
 
     // Even with a valid Bearer token, custom extractor returning null = 401
     const res = await app.inject({
@@ -134,7 +141,7 @@ describe("tokenExtractor option", () => {
     expect(noTokenRes.statusCode).toBe(200);
 
     // With token in custom header
-    const token = jwt.sign({ id: "user-4", role: "viewer", type: "access" }, JWT_SECRET);
+    const token = await sign({ id: "user-4", role: "viewer", type: "access" });
     capturedUser = null;
     const withTokenRes = await app.inject({
       method: "GET",

@@ -11,7 +11,7 @@ import type { RateLimitConfig, ResourceExtensions } from "../../types/index.js";
  * HTTP methods for which Fastify's rate-limit plugin applies per-route config.
  */
 export interface RouteRateLimitConfig {
-  rateLimit: { max: number; timeWindow: string } | false;
+  rateLimit: RateLimitConfig | false;
 }
 
 /**
@@ -86,6 +86,9 @@ export function buildRateLimitConfig(
     rateLimit: {
       max: rateLimit.max,
       timeWindow: rateLimit.timeWindow,
+      ...(rateLimit.onOutage !== undefined ? { onOutage: rateLimit.onOutage } : {}),
+      ...(rateLimit.algorithm !== undefined ? { algorithm: rateLimit.algorithm } : {}),
+      ...(rateLimit.burst !== undefined ? { burst: rateLimit.burst } : {}),
     },
   };
 }

@@ -158,6 +158,15 @@ export type {
   ArcListResult,
   ArcUpdateResult,
 } from "./core/BaseController.js";
+// Named by every inferred `defineResource` return type, so an unannotated factory emits declarations.
+export type {
+  DeclarationOf,
+  InferResource,
+  InferredAction,
+  ResourceDeclaration,
+  ResourcePath,
+  ResourceWithActions,
+} from "./core/inferResource.js";
 export type {
   AllowPublicOptions,
   AuthorizationDecision,

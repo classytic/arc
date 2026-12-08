@@ -57,12 +57,12 @@ describe("module ports — types", () => {
   it("types createApp({ ports }) and bootModuleApp({ ports }) against the registry", () => {
     const outbox: OutboxStore = { append: async () => {} };
     const typed: ArcModule = defineModule({ name: "order", requires: { ports: ["outbox"] } });
-    void (() => createApp({ modules: [typed], ports: { outbox } }));
+    void (() => createApp({ underPressure: false, modules: [typed], ports: { outbox } }));
     void (() => bootModuleApp([typed], { ports: { outbox } }));
     // @ts-expect-error — the value must be an OutboxStore
-    void (() => createApp({ ports: { outbox: 42 } }));
+    void (() => createApp({ underPressure: false, ports: { outbox: 42 } }));
     // @ts-expect-error — "outbx" is not a registered port
-    void (() => createApp({ ports: { outbx: outbox } }));
+    void (() => createApp({ underPressure: false, ports: { outbx: outbox } }));
   });
 
   it("keeps a typed module assignable to the erased ArcModule and to extendModule", () => {

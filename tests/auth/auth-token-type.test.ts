@@ -8,10 +8,18 @@
  */
 
 import Fastify, { type FastifyInstance } from "fastify";
+import { SignJWT } from "jose";
 import { afterEach, describe, expect, it } from "vitest";
 import { authPlugin } from "../../src/auth/authPlugin.js";
 
 const JWT_SECRET = "a-secure-secret-that-is-at-least-32-chars-long!!";
+
+/** An HS256 token as @fastify/jwt issues one (`iat` set), with whatever claims the case needs. */
+const sign = (claims: Record<string, unknown>) =>
+  new SignJWT(claims)
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .sign(new TextEncoder().encode(JWT_SECRET));
 
 describe("Auth Token Type Enforcement", () => {
   let app: FastifyInstance;
@@ -134,7 +142,7 @@ describe("Auth Token Type Enforcement", () => {
     });
 
     it("should mirror custom userProperty to request.user for Arc compatibility", async () => {
-      await createApp({ userProperty: "currentUser" }, (instance) => {
+      await createApp({ underPressure: false, userProperty: "currentUser" }, (instance) => {
         instance.get(
           "/custom-user-prop",
           { preHandler: [instance.authenticate] },
@@ -234,8 +242,7 @@ describe("Auth Token Type Enforcement", () => {
       await createApp();
       // Raw token with no `type` field — signed with the same secret, so the
       // signature is valid. Pre-v2.9 this would have been accepted.
-      const jwt = await import("jsonwebtoken");
-      const legacyToken = jwt.default.sign({ id: "user-1" }, JWT_SECRET);
+      const legacyToken = await sign({ id: "user-1" });
 
       const res = await app.inject({
         method: "GET",
@@ -248,8 +255,7 @@ describe("Auth Token Type Enforcement", () => {
 
     it("rejects tokens with UNEXPECTED type claim (e.g. type=invite, type=verify)", async () => {
       await createApp();
-      const jwt = await import("jsonwebtoken");
-      const inviteToken = jwt.default.sign({ id: "user-1", type: "invite" }, JWT_SECRET);
+      const inviteToken = await sign({ id: "user-1", type: "invite" });
 
       const res = await app.inject({
         method: "GET",
@@ -291,9 +297,8 @@ describe("Auth Token Type Enforcement", () => {
 
   describe("strictTokenType: false (opt-in legacy mode)", () => {
     it("accepts tokens with no type claim when strictTokenType=false", async () => {
-      await createApp({ strictTokenType: false });
-      const jwt = await import("jsonwebtoken");
-      const legacyToken = jwt.default.sign({ id: "user-1", role: "admin" }, JWT_SECRET);
+      await createApp({ underPressure: false, strictTokenType: false });
+      const legacyToken = await sign({ id: "user-1", role: "admin" });
 
       const res = await app.inject({
         method: "GET",
@@ -309,9 +314,8 @@ describe("Auth Token Type Enforcement", () => {
     it("accepts tokens with arbitrary type claim when strictTokenType=false", async () => {
       // Legacy behavior — any non-refresh token was accepted. Users who
       // deliberately opt in get that behavior back, not silently.
-      await createApp({ strictTokenType: false });
-      const jwt = await import("jsonwebtoken");
-      const customToken = jwt.default.sign({ id: "user-1", type: "custom" }, JWT_SECRET);
+      await createApp({ underPressure: false, strictTokenType: false });
+      const customToken = await sign({ id: "user-1", type: "custom" });
 
       const res = await app.inject({
         method: "GET",
@@ -325,7 +329,7 @@ describe("Auth Token Type Enforcement", () => {
     it("STILL rejects refresh tokens even in lenient mode", async () => {
       // Non-negotiable: refresh-token-as-access is a confused-deputy
       // vulnerability regardless of strictTokenType.
-      await createApp({ strictTokenType: false });
+      await createApp({ underPressure: false, strictTokenType: false });
       const tokens = app.auth.issueTokens({ id: "user-1" });
 
       const res = await app.inject({
@@ -343,7 +347,7 @@ describe("Auth Token Type Enforcement", () => {
       // Optional-auth = 'authenticateOptional'. The strict check there must
       // stay non-throwing so public routes keep working — the token just
       // gets ignored as if absent.
-      await createApp({}, (instance) => {
+      await createApp({ underPressure: false }, (instance) => {
         instance.get(
           "/optional",
           { preHandler: [instance.optionalAuthenticate] },
@@ -353,8 +357,7 @@ describe("Auth Token Type Enforcement", () => {
           },
         );
       });
-      const jwt = await import("jsonwebtoken");
-      const legacyToken = jwt.default.sign({ id: "user-1" }, JWT_SECRET);
+      const legacyToken = await sign({ id: "user-1" });
 
       const res = await app.inject({
         method: "GET",
@@ -369,7 +372,7 @@ describe("Auth Token Type Enforcement", () => {
     });
 
     it("honors lenient mode on optional-auth routes too", async () => {
-      await createApp({ strictTokenType: false }, (instance) => {
+      await createApp({ underPressure: false, strictTokenType: false }, (instance) => {
         instance.get(
           "/optional-lenient",
           { preHandler: [instance.optionalAuthenticate] },
@@ -379,8 +382,7 @@ describe("Auth Token Type Enforcement", () => {
           },
         );
       });
-      const jwt = await import("jsonwebtoken");
-      const legacyToken = jwt.default.sign({ id: "user-1" }, JWT_SECRET);
+      const legacyToken = await sign({ id: "user-1" });
 
       const res = await app.inject({
         method: "GET",

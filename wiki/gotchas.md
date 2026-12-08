@@ -41,11 +41,11 @@
 17. **MCP `auth: false` → `ctx.user` is `null`, not `"anonymous"`.** Guards still work correctly. See [[mcp]].
 18. **MCP DNS-rebinding protection defaults ON under `auth: false`, OFF with auth.** `auth: false` is the loopback shape a browser can attack; an authenticated deploy answers on its own domain, where defaulting `Host` validation on would 403 it. Override with `dnsRebindingProtection`. Its `onRequest` hook is app-wide (`fp()` skips encapsulation) — the URL-prefix test inside it is what keeps arc's policy off the host's own routes. See [[mcp]].
 
-18. **`multipartBody()` is a no-op for JSON.** Safe to always add to create/update middlewares.
+19. **`multipartBody()` is a no-op for JSON.** Safe to always add to create/update middlewares.
 
-19. **Don't import values from `@classytic/arc/types`** — it's a type-only barrel. Scope helpers live in `@classytic/arc/scope`; `envelope` + `getUserId(user)` in `@classytic/arc/utils`. The root barrel still re-exports for DX. See [[types]].
+20. **Don't import values from `@classytic/arc/types`** — it's a type-only barrel. Scope helpers live in `@classytic/arc/scope`; `envelope` + `getUserId(user)` in `@classytic/arc/utils`. The root barrel still re-exports for DX. See [[types]].
 
-20. **Dual-publish trap — modules that subscribe to `arcEvents` must not also publish to it.** Symptom: every subscriber fires twice for the same logical event, audit rows duplicate, downstream cache invalidation runs twice. Root cause is a domain service holding both a publisher and a notification helper that *also* publishes; both call `app.events.publish('order:placed', ...)` against the same bus, so subscribers see the event on each leg.
+21. **Dual-publish trap — modules that subscribe to `arcEvents` must not also publish to it.** Symptom: every subscriber fires twice for the same logical event, audit rows duplicate, downstream cache invalidation runs twice. Root cause is a domain service holding both a publisher and a notification helper that *also* publishes; both call `app.events.publish('order:placed', ...)` against the same bus, so subscribers see the event on each leg.
 
     Wrong:
     ```ts
@@ -63,8 +63,8 @@
 A store or transport you hand to a plugin (`store:`, `transport:`, `stores.*`)
 stays yours to close. Arc closes only the defaults it constructed itself.
 
-The rule exists because the alternative was silent data loss: `onClose` used to
-close every store, and `MemoryIdempotencyStore.close()` CLEARS its maps — so in
+The rule exists because the alternative is silent data loss: if `onClose` closed
+every store, `MemoryIdempotencyStore.close()` CLEARS its maps — so in
 a two-apps-in-one-process topology (which every integration suite is), shutting
 down the first app wiped the second's live idempotency records and replayable
 requests quietly became re-executable. Applies to `idempotencyPlugin`,

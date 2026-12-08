@@ -17,6 +17,7 @@
  * await generate('resource', ['product']);
  */
 
+export { agentsMd } from "./commands/agentsMd.js";
 export { describe } from "./commands/describe.js";
 export { exportDocs } from "./commands/docs.js";
 export { doctor } from "./commands/doctor.js";

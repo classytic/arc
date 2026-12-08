@@ -41,6 +41,7 @@
 import type { z } from "zod";
 import { defineTool } from "./defineTool.js";
 import { denied, isAuthenticated } from "./guards.js";
+import { toCallToolError } from "./tool-helpers.js";
 import type { ToolAnnotations, ToolContext, ToolDefinition } from "./types.js";
 
 /** Minimal AI SDK tool shape we need to invoke. */
@@ -97,7 +98,7 @@ export function bridgeToMcp(bridge: McpBridge): ToolDefinition {
     input: bridge.inputSchema,
     annotations: bridge.annotations,
     handler: async (input, ctx) => {
-      if (!isAuthenticated(ctx)) return denied("Authentication required");
+      if (!isAuthenticated(ctx)) return denied("Authentication required", "arc.unauthorized");
 
       if (bridge.guard) {
         const reason = bridge.guard(ctx);
@@ -109,8 +110,7 @@ export function bridgeToMcp(bridge: McpBridge): ToolDefinition {
         const result = await tool.execute(input as unknown);
         return toMcpEnvelope(result);
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        return denied(message);
+        return toCallToolError(err instanceof Error ? err : new Error(String(err)));
       }
     },
   });

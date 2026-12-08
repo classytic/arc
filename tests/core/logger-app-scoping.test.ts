@@ -62,8 +62,16 @@ function aLogger() {
 
 describe("arcLog is scoped per app", () => {
   it("a warning inside app A does not reach app B's logger", async () => {
-    const appA = await createApp({ auth: false, logger: { level: "silent" } });
-    const appB = await createApp({ auth: false, logger: { level: "silent" } });
+    const appA = await createApp({
+      underPressure: false,
+      auth: false,
+      logger: { level: "silent" },
+    });
+    const appB = await createApp({
+      underPressure: false,
+      auth: false,
+      logger: { level: "silent" },
+    });
     live.push(appA, appB);
     const warnA = spyOnWarn(appA as never);
     const warnB = spyOnWarn(appB as never);
@@ -90,13 +98,21 @@ describe("arcLog is scoped per app", () => {
   });
 
   it("booting a SECOND app does not steal the first app's writer", async () => {
-    const appA = await createApp({ auth: false, logger: { level: "silent" } });
+    const appA = await createApp({
+      underPressure: false,
+      auth: false,
+      logger: { level: "silent" },
+    });
     live.push(appA);
     const warnA = spyOnWarn(appA as never);
 
     // Boot a second app AFTER A is live — the exact sequence that used to
     // repoint the process-global writer at B.
-    const appB = await createApp({ auth: false, logger: { level: "silent" } });
+    const appB = await createApp({
+      underPressure: false,
+      auth: false,
+      logger: { level: "silent" },
+    });
     live.push(appB);
 
     appA.get("/warn", async () => {

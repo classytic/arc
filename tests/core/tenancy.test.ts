@@ -33,17 +33,37 @@ const anonymous = { kind: "public" } as unknown as RequestScope;
 
 describe("resolveTenancy — the rule", () => {
   it.each([
-    ["member with an org", member, false, { mode: "scoped", field: "organizationId", orgId: "org-1" }],
+    [
+      "member with an org",
+      member,
+      false,
+      { mode: "scoped", field: "organizationId", orgId: "org-1" },
+    ],
     [
       "elevated admin impersonating an org",
       elevatedWithOrg,
       false,
       { mode: "scoped", field: "organizationId", orgId: "org-9" },
     ],
-    ["elevated admin with no org → platform view", elevatedNoOrg, false, { mode: "unscoped", reason: "platform" }],
-    ["signed in, no org selected", authenticatedNoOrg, false, { mode: "unscoped", reason: "no-org" }],
+    [
+      "elevated admin with no org → platform view",
+      elevatedNoOrg,
+      false,
+      { mode: "unscoped", reason: "platform" },
+    ],
+    [
+      "signed in, no org selected",
+      authenticatedNoOrg,
+      false,
+      { mode: "unscoped", reason: "no-org" },
+    ],
     ["anonymous", anonymous, false, { mode: "unscoped", reason: "no-org" }],
-    ["member on a DECLARED cross-tenant read", member, true, { mode: "unscoped", reason: "cross-tenant" }],
+    [
+      "member on a DECLARED cross-tenant read",
+      member,
+      true,
+      { mode: "unscoped", reason: "cross-tenant" },
+    ],
   ])("%s", (_label, scope, crossTenant, expected) => {
     expect(
       resolveTenancy({ _scope: scope, _crossTenantRead: crossTenant }, "organizationId"),

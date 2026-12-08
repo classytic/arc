@@ -47,15 +47,21 @@ export interface ResourcePermissions {
   delete?: PermissionCheck;
 }
 
+/** A resource's MCP settings beyond on/off. */
+export interface ResourceMcpConfig {
+  /** The resource segment of its tool names (`<name>_<operation>`); default the resource `name`. */
+  readonly name?: string;
+}
+
 export interface ResourceConfig<TDoc = AnyRecord> {
   name: string;
   displayName?: string;
   tag?: string;
-  /** Defaults to `/${name}s` if not provided. */
+  /** Defaults to the plural of `name` (`/categories`) if not provided. */
   prefix?: string;
   /**
    * Skip the global `resourcePrefix` from `createApp()`. The resource
-   * registers at its own `prefix` (or `/${name}s`) directly on root.
+   * registers at its own `prefix` (or the plural of `name` (`/categories`)) directly on root.
    * Useful for webhooks, health, admin routes that shouldn't be under
    * `/api/v1`.
    *
@@ -377,8 +383,8 @@ export interface ResourceConfig<TDoc = AnyRecord> {
   strictPermissions?: boolean;
   /**
    * A `{ body: X }` wrapper where arc expects the schema itself (an action's `schema`, a route's
-   * `body` slot) is read as an empty schema, so the endpoint accepts anything. Default: warn at
-   * registration. `true` (or `ARC_STRICT_SCHEMAS=true`) fails `defineResource()` instead.
+   * `body` slot) is read as an empty schema, so the endpoint accepts anything. Default: fails
+   * `defineResource()`. `false` (or `ARC_STRICT_SCHEMAS=false`) downgrades it to a warning.
    */
   strictSchemas?: boolean;
   /**
@@ -401,6 +407,15 @@ export interface ResourceConfig<TDoc = AnyRecord> {
    * value programmatically so callers can self-correct.
    */
   maxLimit?: number;
+  /**
+   * How an offset list page counts its total. Default `'capped'`: the count stops at the kit's
+   * ceiling (mongokit and pgkit: 10,000) and a total at the ceiling reads as a floor with
+   * `totalIsEstimate: true`; the envelope keeps `page`, `total` and `pages`. `'exact'` counts
+   * every matching row, `'none'` skips the count. `false` sends no strategy, so the kit's own
+   * default decides (`configurePaginationDefaults` in mongokit). A kit without a capped count
+   * counts exactly. Keyset pages never count.
+   */
+  countStrategy?: "capped" | "exact" | "none" | false;
   /**
    * Mark this resource as **reference data** — small, mostly-static rows
    * (currencies, countries, plans, credentials, pipeline stages) that
@@ -436,20 +451,10 @@ export interface ResourceConfig<TDoc = AnyRecord> {
    */
   referenceData?: boolean;
   /**
-   * Shorthand for the "service resource" pattern — a resource that ships
-   * ONLY custom routes (no auto-CRUD, no adapter, no validation, no
-   * introspection registry entry). Setting `customRoutesOnly: true`
-   * is equivalent to the three-flag combo:
-   *
-   * ```ts
-   * { disableDefaultRoutes: true, skipValidation: true, skipRegistry: true }
-   * ```
-   *
-   * Each of those flags stays public — power users that need to opt OUT
-   * of one (e.g. `customRoutesOnly: true` + `skipRegistry: false` because
-   * a custom-routes-only resource still wants OpenAPI docs) can pass the
-   * narrow flag explicitly; explicit settings always win over the
-   * shorthand. The shorthand only fills in flags that were not set.
+   * Shorthand for the "service resource" pattern: only custom routes (no auto-CRUD, no adapter,
+   * no validation). Equivalent to `{ disableDefaultRoutes: true, skipValidation: true }`;
+   * explicit settings win. The resource stays in the registry (route manifests, permission
+   * matrix, docs); `skipRegistry: true` is the explicit opt-out.
    *
    * @example
    * ```ts
@@ -480,9 +485,11 @@ export interface ResourceConfig<TDoc = AnyRecord> {
    * @example
    * ```ts
    * defineResource({ name: 'internal-job-log', mcp: false, ... });
+   * // tools read `db_list`, `db_rotate_password`:
+   * defineResource({ name: 'database', mcp: { name: 'db' }, ... });
    * ```
    */
-  mcp?: boolean;
+  mcp?: boolean | ResourceMcpConfig;
   /** Internal: track applied presets */
   _appliedPresets?: string[];
   /** HTTP method for update routes. Default: 'PATCH' */

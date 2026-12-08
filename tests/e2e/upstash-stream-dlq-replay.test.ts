@@ -17,8 +17,6 @@
  *   npm run test:e2e -- tests/e2e/upstash-stream-dlq-replay.test.ts
  */
 
-import "dotenv/config";
-
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DeadLetteredEvent, DomainEvent } from "../../src/events/EventTransport.js";

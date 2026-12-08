@@ -15,8 +15,9 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { loadResources } from "../../src/factory/loadResources.js";
+import { runScopedDir } from "../_support/fixture-dir.js";
 
-const TMP = join(import.meta.dirname, "__tmp_import_compat__");
+const TMP = runScopedDir(import.meta.dirname, "__tmp_import_compat__");
 const WINDOWS_SAFE_REMOVE = {
   recursive: true,
   force: true,

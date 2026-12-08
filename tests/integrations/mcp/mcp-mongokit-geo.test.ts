@@ -103,7 +103,7 @@ describe("MCP geo operator passthrough — Arc → MongoKit", () => {
     });
 
     const tools = resourceToTools(placeResource);
-    const found = tools.find((t) => t.name === "list_places");
+    const found = tools.find((t) => t.name === "place_list");
     if (!found) throw new Error("list_places tool not generated");
     listTool = found;
   });

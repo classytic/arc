@@ -23,8 +23,7 @@
  *
  * @example Cloudflare Workers
  * ```typescript
- * import { createApp } from '@classytic/arc/factory';
- * import { toFetchHandler } from '@classytic/arc/factory/edge';
+ * import { createApp, toFetchHandler } from '@classytic/arc/factory';
  *
  * const app = await createApp({
  *   preset: 'edge',
@@ -47,6 +46,18 @@
  */
 
 import type { FastifyInstance } from "fastify";
+import {
+  FETCH_INVOCATION_HEADER,
+  openFetchInvocation,
+  TaskAwaiter,
+  type WaitUntil,
+} from "../utils/afterResponse.js";
+import { bootError } from "../utils/bootError.js";
+
+/** The platform execution context a fetch runtime passes third (Workers, Hono adapters). */
+export interface FetchExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
 
 export interface FetchHandlerOptions {
   /**
@@ -68,6 +79,14 @@ export interface FetchHandlerOptions {
    * @default 1_048_576 (1 MiB — matches Fastify's default bodyLimit)
    */
   maxRequestBytes?: number;
+  /**
+   * What happens to work scheduled after the response (`request.waitUntil`, usage counts, lock
+   * releases). `'await'` (default without a platform `waitUntil`): the Response resolves after it
+   * finishes, so a platform that freezes on return loses nothing. `'waitUntil'` (default when the
+   * call's `ctx.waitUntil` or `createApp({ waitUntil })` exists): handed to the platform, which
+   * keeps the invocation alive. `'waitUntil'` with neither source refuses the request.
+   */
+  afterResponse?: "await" | "waitUntil";
 }
 
 /**
@@ -85,14 +104,18 @@ export interface FetchHandlerOptions {
 export function toFetchHandler(
   app: FastifyInstance,
   options: FetchHandlerOptions = {},
-): (request: Request) => Promise<Response> {
+): (request: Request, env?: unknown, ctx?: FetchExecutionContext) => Promise<Response> {
   const { autoReady = true, maxRequestBytes = 1_048_576 } = options;
   // ONE shared readiness promise — concurrent cold-start requests all await
   // the same boot instead of racing a boolean (the second request must not
   // dispatch before plugins finish registering).
   let readyPromise: Promise<unknown> | null = null;
 
-  return async (request: Request): Promise<Response> => {
+  return async (
+    request: Request,
+    _env?: unknown,
+    ctx?: FetchExecutionContext,
+  ): Promise<Response> => {
     if (autoReady) {
       // `app.ready()` returns a thenable FastifyInstance — wrap it so the
       // cached value is a plain promise.
@@ -127,12 +150,46 @@ export function toFetchHandler(
       if (bytes.byteLength > 0) payload = Buffer.from(bytes);
     }
 
-    const response = await app.inject({
-      method: request.method as "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS",
-      url: url.pathname + url.search,
-      headers,
-      ...(payload ? { payload } : {}),
-    });
+    // Per call first (Hono / Workers shape), then the app's. Read here: createApp installs it.
+    const platform: WaitUntil | undefined = ctx?.waitUntil
+      ? (p) => ctx.waitUntil(p)
+      : app.hasDecorator("arcAfterResponse")
+        ? app.arcAfterResponse.platform
+        : undefined;
+    const mode = options.afterResponse ?? (platform ? "waitUntil" : "await");
+    if (mode === "waitUntil" && !platform) {
+      throw bootError({
+        code: "fetch-wait-until-missing",
+        message: "[arc] toFetchHandler: afterResponse 'waitUntil' needs the platform's waitUntil.",
+        fix: "Pass the runtime's ctx as the third argument, or createApp({ waitUntil }).",
+      });
+    }
+    const invocation = { awaiter: new TaskAwaiter() };
+    let dispatched: () => void = () => {};
+    const settled = new Promise<void>((resolve) => {
+      dispatched = resolve;
+    })
+      // One macrotask: the onResponse chain, which schedules without awaiting, has run.
+      .then(() => new Promise<void>((resolve) => setImmediate(resolve)))
+      .then(() => invocation.awaiter.settled());
+    // Registered before the request runs: a platform may only honour waitUntil during the invocation.
+    if (mode === "waitUntil") platform?.(settled);
+
+    const opened = openFetchInvocation(invocation);
+    headers[FETCH_INVOCATION_HEADER] = opened.id;
+    let response: Awaited<ReturnType<FastifyInstance["inject"]>>;
+    try {
+      response = await app.inject({
+        method: request.method as "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS",
+        url: url.pathname + url.search,
+        headers,
+        ...(payload ? { payload } : {}),
+      });
+    } finally {
+      dispatched();
+      opened.close();
+    }
+    if (mode === "await") await settled;
 
     // Convert Fastify response headers to Headers object
     const responseHeaders = new Headers();

@@ -320,7 +320,7 @@ Arc CLI projects load env files with this priority (first loaded wins):
 | 2 | `.env.test` | Test environment defaults | committed |
 | 3 | `.env` | Shared defaults (fallback) | committed |
 
-All matching files are loaded and merged — earlier files take priority via `dotenv({ override: false })`.
+All matching files are loaded and merged — earlier files take priority, because `process.loadEnvFile` never overwrites a variable that is already set.
 
 **How it works:**
 1. `NODE_ENV` is normalized: `production`/`prod` → `prod`, `development` → `dev`, `test`/`qa` → `test`

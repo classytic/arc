@@ -6,8 +6,8 @@
  * union), and the realtime plugin masks every SSE frame the same way.
  * Before this suite's feature landed, MCP tools serialized controller
  * output RAW — `fields: { salary: fields.visibleTo(['admin']) }` masked
- * salary over REST and SSE but leaked it verbatim through `get_user` /
- * `list_users` MCP tools. These tests pin REST ↔ MCP parity for the
+ * salary over REST and SSE but leaked it verbatim through `user_get` /
+ * `user_list` MCP tools. These tests pin REST ↔ MCP parity for the
  * read-masking policy step across all four tool families.
  */
 
@@ -99,7 +99,7 @@ async function callTool(
 
 describe("MCP field-read masking — CRUD tools", () => {
   it("strips hidden and role-gated fields for a non-privileged session (get)", async () => {
-    const doc = (await callTool(mockResource(), "get_user", { id: "u1" }, session())) as Record<
+    const doc = (await callTool(mockResource(), "user_get", { id: "u1" }, session())) as Record<
       string,
       unknown
     >;
@@ -110,7 +110,7 @@ describe("MCP field-read masking — CRUD tools", () => {
   });
 
   it("masks every item of a list result", async () => {
-    const rows = (await callTool(mockResource(), "list_users", {}, session())) as Record<
+    const rows = (await callTool(mockResource(), "user_list", {}, session())) as Record<
       string,
       unknown
     >[];
@@ -126,7 +126,7 @@ describe("MCP field-read masking — CRUD tools", () => {
     (resource.controller as { list: ReturnType<typeof vi.fn> }).list = vi.fn().mockResolvedValue({
       data: { data: [{ ...DOC }], total: 1, page: 1 },
     });
-    const body = (await callTool(resource, "list_users", {}, session())) as {
+    const body = (await callTool(resource, "user_list", {}, session())) as {
       data: Record<string, unknown>[];
       total: number;
     };
@@ -138,7 +138,7 @@ describe("MCP field-read masking — CRUD tools", () => {
   it("keeps visibleTo fields for sessions carrying the required user role", async () => {
     const doc = (await callTool(
       mockResource(),
-      "get_user",
+      "user_get",
       { id: "u1" },
       session({ roles: ["admin"] }),
     )) as Record<string, unknown>;
@@ -149,7 +149,7 @@ describe("MCP field-read masking — CRUD tools", () => {
   it("unions org roles into the effective role set (member scope)", async () => {
     const doc = (await callTool(
       mockResource(),
-      "get_user",
+      "user_get",
       { id: "u1" },
       session({ organizationId: "org1", orgRoles: ["admin"] }),
     )) as Record<string, unknown>;
@@ -159,7 +159,7 @@ describe("MCP field-read masking — CRUD tools", () => {
   it("redacts redactFor fields for sessions holding the flagged role", async () => {
     const doc = (await callTool(
       mockResource(),
-      "get_user",
+      "user_get",
       { id: "u1" },
       session({ roles: ["viewer"] }),
     )) as Record<string, unknown>;
@@ -167,7 +167,7 @@ describe("MCP field-read masking — CRUD tools", () => {
   });
 
   it("masks unauthenticated (null-session) calls fail-closed", async () => {
-    const doc = (await callTool(mockResource(), "get_user", { id: "u1" }, null)) as Record<
+    const doc = (await callTool(mockResource(), "user_get", { id: "u1" }, null)) as Record<
       string,
       unknown
     >;
@@ -178,7 +178,7 @@ describe("MCP field-read masking — CRUD tools", () => {
   it("leaves resources without a fields map untouched", async () => {
     const doc = (await callTool(
       mockResource({ fields: undefined }),
-      "get_user",
+      "user_get",
       { id: "u1" },
       session(),
     )) as Record<string, unknown>;
@@ -199,7 +199,7 @@ describe("MCP field-read masking — custom route tools", () => {
         },
       ],
     } as unknown as Partial<ResourceDefinition>);
-    const doc = (await callTool(resource, "whoami_user", {}, session())) as Record<string, unknown>;
+    const doc = (await callTool(resource, "user_whoami", {}, session())) as Record<string, unknown>;
     expect(doc.name).toBe("Ada");
     expect(doc).not.toHaveProperty("password");
     expect(doc).not.toHaveProperty("salary");
@@ -217,7 +217,7 @@ describe("MCP field-read masking — action tools", () => {
         },
       },
     } as unknown as Partial<ResourceDefinition>);
-    const doc = (await callTool(resource, "promote_user", { id: "u1" }, session())) as Record<
+    const doc = (await callTool(resource, "user_promote", { id: "u1" }, session())) as Record<
       string,
       unknown
     >;
@@ -236,7 +236,7 @@ describe("MCP field-read masking — action tools", () => {
         },
       },
     } as unknown as Partial<ResourceDefinition>);
-    const out = await callTool(resource, "count_user", { id: "u1" }, session());
+    const out = await callTool(resource, "user_count", { id: "u1" }, session());
     expect(out).toBe(42);
   });
 });

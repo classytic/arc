@@ -27,7 +27,7 @@ adapter.generateSchemas(schemaOptions, { idField, resourceName })
 
 Non-fatal by design: any step throwing degrades to `undefined` metadata with a warn — the resource boots, docs degrade visibly. Every step is pinned by `tests/core/schema-pipeline.test.ts` (characterization — one test per step, with the failure isolation case).
 
-## Route half — the precedence rule (2.21)
+## Route half — the precedence rule
 
 `buildGeneratedCrudSchemas(openApi, customSchemas)`: auto-gen builds per-op schemas from the adapter output, then customSchemas layers on top **part-level**:
 
@@ -35,7 +35,7 @@ Non-fatal by design: any step throwing degrades to `undefined` metadata with a w
 - Parts the custom schema does NOT touch keep their auto-gen (custom `body` never erases generated `params`).
 - Ops with no customSchemas entry keep full auto-gen.
 
-**History (why this is a rule, not a preference):** pre-2.21 this was a deep merge that UNIONED `required[]` — a custom body describing a *different* wire shape (legacy controllers mapping public bodies onto kernel models) still demanded the model's required fields. Dormant while adapters shipped no generator; detonated across 28 production resources when mongokit 3.21 turned generation on by default. Pinned by `tests/core/custom-schemas-precedence.test.ts` + `resource-plugin-schema-synthesis.test.ts`.
+**History (why this is a rule, not a preference):** a deep merge would UNION `required[]` — a custom body describing a *different* wire shape (legacy controllers mapping public bodies onto kernel models) would still demand the model's required fields, which breaks every such resource once its kit generates schemas. Pinned by `tests/core/custom-schemas-precedence.test.ts` + `resource-plugin-schema-synthesis.test.ts`.
 
 ## Zod v4 everywhere a schema slot exists (pinned 2.22)
 
@@ -56,7 +56,7 @@ Every schema slot arc accepts — `customSchemas.{op}.{body,querystring,params,r
 - [[gotchas]] — `select` never normalized; systemManaged vs preserveForElevated
 
 
-## Zod conversion direction (2.31)
+## Zod conversion direction
 
 A Zod schema has TWO shapes and `z.toJSONSchema()` emits one. Arc converts by direction:
 

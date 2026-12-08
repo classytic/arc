@@ -15,6 +15,7 @@ import { defineResource } from "../../src/core/defineResource.js";
 import { createApp } from "../../src/factory/createApp.js";
 import { loadResources } from "../../src/factory/loadResources.js";
 import { allowPublic } from "../../src/permissions/index.js";
+import { runScopedDir } from "../_support/fixture-dir.js";
 import {
   createMockModel,
   createMockRepository,
@@ -220,7 +221,7 @@ describe("resourcePrefix + skipGlobalPrefix", () => {
   // ============================================================================
 
   describe("production simulation with loadResources", () => {
-    const TMP = join(import.meta.dirname, "__tmp_prefix_prod__");
+    const TMP = runScopedDir(import.meta.dirname, "__tmp_prefix_prod__");
 
     afterAll(() => {
       if (existsSync(TMP)) rmSync(TMP, { recursive: true, force: true });
@@ -364,7 +365,7 @@ export default defineResource({
   // ============================================================================
 
   describe("JS-only project", () => {
-    const TMP = join(import.meta.dirname, "__tmp_prefix_js__");
+    const TMP = runScopedDir(import.meta.dirname, "__tmp_prefix_js__");
 
     afterAll(() => {
       if (existsSync(TMP)) rmSync(TMP, { recursive: true, force: true });

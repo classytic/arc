@@ -111,6 +111,7 @@
       "DEFAULT_TENANT_FIELD",
       "DEFAULT_UPDATE_METHOD",
       "DataPolicy",
+      "DeclarationOf",
       "DynamicPermissionMatrix",
       "DynamicPermissionMatrixConfig",
       "EventDefinition",
@@ -134,7 +135,9 @@
       "IRequestContext",
       "InferAdapterDoc",
       "InferDocType",
+      "InferResource",
       "InferResourceDoc",
+      "InferredAction",
       "IntrospectionData",
       "IntrospectionPluginOptions",
       "JWTPayload",
@@ -167,10 +170,13 @@
       "RequestIdOptions",
       "RequestWithExtras",
       "ResourceConfig",
+      "ResourceDeclaration",
       "ResourceDefinition",
       "ResourceFacetsConfig",
       "ResourceMetadata",
+      "ResourcePath",
       "ResourceSeams",
+      "ResourceWithActions",
       "ResourceWrites",
       "RouteHandler",
       "RouteSchemaOptions",
@@ -226,7 +232,7 @@
       "version",
       "when"
     ],
-    "typesHash": "02fecbf4325c0126"
+    "typesHash": "f69b1a4a30cd0c04"
   },
   "./permissions": {
     "stability": "stable",
@@ -242,6 +248,7 @@
       "applyFieldWritePermissions",
       "authenticated",
       "buildPermissionMatrix",
+      "buildRouteManifest",
       "collectPublicSurface",
       "conjoinPolicyFilters",
       "createDynamicPermissionMatrix",
@@ -325,6 +332,7 @@
       "ResourceRateLimitPolicy",
       "ResourceRateLimiter",
       "RoleHierarchy",
+      "RouteManifestRegistry",
       "UserBase",
       "adminOnly",
       "allOf",
@@ -336,6 +344,7 @@
       "applyFieldWritePermissions",
       "authenticated",
       "buildPermissionMatrix",
+      "buildRouteManifest",
       "collectPublicSurface",
       "conjoinPolicyFilters",
       "createDynamicPermissionMatrix",
@@ -384,7 +393,7 @@
       "scopeOf",
       "when"
     ],
-    "typesHash": "aa80d4b668d1103b"
+    "typesHash": "1e0dd36ab9154e98"
   },
   "./cache": {
     "stability": "stable",
@@ -428,7 +437,7 @@
       "upstashAsCacheClient",
       "versionKey"
     ],
-    "typesHash": "fd44e9edd06fd136"
+    "typesHash": "a81fd9e41afb829a"
   },
   "./types": {
     "stability": "stable",
@@ -498,7 +507,9 @@
       "PresetHook",
       "PresetResult",
       "QueryParserInterface",
+      "RateLimitAlgorithm",
       "RateLimitConfig",
+      "RateLimitOutageMode",
       "RawRouteHandler",
       "RegistryEntry",
       "RegistryStats",
@@ -513,6 +524,7 @@
       "ResourceHookContext",
       "ResourceHooks",
       "ResourceIdempotencyConfig",
+      "ResourceMcpConfig",
       "ResourceMetadata",
       "ResourcePermissions",
       "ResourceWrites",
@@ -529,7 +541,7 @@
       "WriteContext",
       "WriteVerbKey"
     ],
-    "typesHash": "cdf0bd2b66ad2d93"
+    "typesHash": "db45865dc1633bac"
   },
   "./types/storage": {
     "stability": "stable",
@@ -542,7 +554,7 @@
       "StorageReadResult",
       "StorageUploadInput"
     ],
-    "typesHash": "c063e389cdcf9b12"
+    "typesHash": "2ccb1520a4f4a45a"
   },
   "./core": {
     "stability": "stable",
@@ -584,6 +596,7 @@
       "defineAggregation",
       "defineResource",
       "defineResourceVariants",
+      "defineRoute",
       "formatValidationErrors",
       "getActionTarget",
       "getControllerContext",
@@ -631,6 +644,7 @@
       "ControllerConstructionOptions",
       "CrudInput",
       "CrudOperation",
+      "CrudSchemas",
       "DEFAULT_ID_FIELD",
       "DEFAULT_LIMIT",
       "DEFAULT_MAX_LIMIT",
@@ -638,7 +652,9 @@
       "DEFAULT_TENANT_FIELD",
       "DEFAULT_UPDATE_METHOD",
       "DEFAULT_VERSION_FIELD",
+      "DeclarationOf",
       "DefineActionConfig",
+      "DefineRouteConfig",
       "FacetsResponse",
       "FetchDenialReason",
       "FetchResult",
@@ -646,6 +662,8 @@
       "HOOK_PHASES",
       "HookOperation",
       "HookPhase",
+      "InferResource",
+      "InferredAction",
       "InputSchema",
       "ListResult",
       "MAX_FILTER_DEPTH",
@@ -659,9 +677,13 @@
       "QueryResolver",
       "QueryResolverConfig",
       "RESERVED_QUERY_PARAMS",
+      "ResourceDeclaration",
       "ResourceDefinition",
       "ResourceFacetsConfig",
+      "ResourcePath",
       "ResourceSeams",
+      "ResourceWithActions",
+      "RouteContext",
       "RouteInputIssue",
       "RouteInputOptions",
       "RouteInputSlots",
@@ -689,6 +711,7 @@
       "defineAggregation",
       "defineResource",
       "defineResourceVariants",
+      "defineRoute",
       "formatValidationErrors",
       "getActionTarget",
       "getControllerContext",
@@ -705,7 +728,7 @@
       "sendControllerResponse",
       "validateResourceConfig"
     ],
-    "typesHash": "7db0ef0a76062695"
+    "typesHash": "1bd0be388ae21801"
   },
   "./presets": {
     "stability": "stable",
@@ -761,7 +784,7 @@
       "softDeletePreset",
       "treePreset"
     ],
-    "typesHash": "9e0b4959d09c8fdd"
+    "typesHash": "236b623010057020"
   },
   "./presets/tenant": {
     "stability": "stable",
@@ -773,7 +796,7 @@
       "TenantFieldSpec",
       "multiTenantPreset"
     ],
-    "typesHash": "c5e9b211b0ed4aff"
+    "typesHash": "d463b92f595a6ea1"
   },
   "./presets/files-upload": {
     "stability": "stable",
@@ -793,7 +816,7 @@
       "StorageUploadInput",
       "filesUploadPreset"
     ],
-    "typesHash": "75fd65ac45c76ea5"
+    "typesHash": "63360018e68e01f3"
   },
   "./presets/search": {
     "stability": "stable",
@@ -808,7 +831,7 @@
       "SearchableRepository",
       "searchPreset"
     ],
-    "typesHash": "1df487d9c318e7c0"
+    "typesHash": "164534352c79325c"
   },
   "./auth": {
     "stability": "stable",
@@ -844,7 +867,7 @@
       "extractBetterAuthOpenApi",
       "mirrorTrustedOriginsFromCors"
     ],
-    "typesHash": "c5747108aaf37a66"
+    "typesHash": "43fdf3d190307600"
   },
   "./hooks": {
     "stability": "stable",
@@ -878,7 +901,7 @@
       "createHookSystem",
       "defineHook"
     ],
-    "typesHash": "323d09baf187d57f"
+    "typesHash": "e30dc0a06ace9d74"
   },
   "./middleware": {
     "stability": "stable",
@@ -896,7 +919,7 @@
       "multipartBody",
       "sortMiddlewares"
     ],
-    "typesHash": "a4cc20f193934681"
+    "typesHash": "53e6258c9ef97bcc"
   },
   "./pipeline": {
     "stability": "stable",
@@ -925,18 +948,21 @@
       "pipe",
       "transform"
     ],
-    "typesHash": "d3f7f8143c028f79"
+    "typesHash": "efa221c9cf1b5130"
   },
   "./context": {
     "stability": "stable",
     "runtime": [
+      "closeIdentityMap",
       "getTraceHeaders",
       "hasRequestScopedCache",
       "requestContext",
+      "requestIdentityMap",
       "requestScopedCache",
       "runWorkScope",
       "scopedValue",
       "transactionContext",
+      "withFreshIdentityMap",
       "workSeedFromEvent"
     ],
     "types": [
@@ -944,16 +970,19 @@
       "RequestStore",
       "WorkKind",
       "WorkSeed",
+      "closeIdentityMap",
       "getTraceHeaders",
       "hasRequestScopedCache",
       "requestContext",
+      "requestIdentityMap",
       "requestScopedCache",
       "runWorkScope",
       "scopedValue",
       "transactionContext",
+      "withFreshIdentityMap",
       "workSeedFromEvent"
     ],
-    "typesHash": "361d0d77da772da7"
+    "typesHash": "c806e21252e93073"
   },
   "./logger": {
     "stability": "stable",
@@ -973,7 +1002,7 @@
       "createPinoWriter",
       "runWithArcLogger"
     ],
-    "typesHash": "d5a961f56aaa0904"
+    "typesHash": "b8b33bf17c764702"
   },
   "./registry": {
     "stability": "stable",
@@ -1013,7 +1042,43 @@
       "getCascadingResourcesWithMetadata",
       "introspectionPlugin"
     ],
-    "typesHash": "f9a9e9962c0e4694"
+    "typesHash": "2c10ddbc7b1762ed"
+  },
+  "./meta": {
+    "stability": "experimental",
+    "runtime": [
+      "ARC_DEPRECATIONS",
+      "ARC_ERROR_CATALOG",
+      "ARC_OTHER_ERRORS",
+      "ARC_REMOVALS",
+      "ARC_WIRE_ERRORS",
+      "ERROR_DOCS_PATH",
+      "errorDocAnchor",
+      "renderApiChanges",
+      "renderErrorReference",
+      "renderRemovals"
+    ],
+    "types": [
+      "ARC_DEPRECATIONS",
+      "ARC_ERROR_CATALOG",
+      "ARC_OTHER_ERRORS",
+      "ARC_REMOVALS",
+      "ARC_WIRE_ERRORS",
+      "ArcApiScope",
+      "ArcCatalogCode",
+      "ArcDeprecation",
+      "ArcDeprecationId",
+      "ArcErrorEntry",
+      "ArcErrorKind",
+      "ArcRemoval",
+      "ArcRemovalId",
+      "ERROR_DOCS_PATH",
+      "errorDocAnchor",
+      "renderApiChanges",
+      "renderErrorReference",
+      "renderRemovals"
+    ],
+    "typesHash": "01e437a46a6979d6"
   },
   "./utils": {
     "stability": "stable",
@@ -1056,6 +1121,7 @@
       "defineErrorMapper",
       "defineGuard",
       "deleteResponse",
+      "disconnectSignal",
       "errorContractSchema",
       "forwardedStreamHeaders",
       "getDefaultCrudSchemas",
@@ -1086,6 +1152,8 @@
       "runAdmittedWork",
       "simpleEqualityMatcher",
       "toJsonSchema",
+      "toWebRequest",
+      "webHeaders",
       "withCompensation"
     ],
     "types": [
@@ -1144,6 +1212,7 @@
       "SseStream",
       "SseStreamOptions",
       "StateMachine",
+      "ToWebRequestOptions",
       "TransitionConfig",
       "UI_MESSAGE_STREAM_HEADERS",
       "UnauthorizedError",
@@ -1166,6 +1235,7 @@
       "defineErrorMapper",
       "defineGuard",
       "deleteResponse",
+      "disconnectSignal",
       "errorContractSchema",
       "forwardedStreamHeaders",
       "getDefaultCrudSchemas",
@@ -1196,13 +1266,16 @@
       "runAdmittedWork",
       "simpleEqualityMatcher",
       "toJsonSchema",
+      "toWebRequest",
+      "webHeaders",
       "withCompensation"
     ],
-    "typesHash": "fd9c6849280c5cf8"
+    "typesHash": "a9b601c33740f7e4"
   },
   "./cli": {
     "stability": "stable",
     "runtime": [
+      "agentsMd",
       "describe",
       "doctor",
       "exportDocs",
@@ -1211,6 +1284,7 @@
       "introspect"
     ],
     "types": [
+      "agentsMd",
       "describe",
       "doctor",
       "exportDocs",
@@ -1218,7 +1292,7 @@
       "init",
       "introspect"
     ],
-    "typesHash": "b1624d38f4aced8e"
+    "typesHash": "59891dd9ea4b4f50"
   },
   "./plugins": {
     "stability": "stable",
@@ -1234,14 +1308,17 @@
       "errorHandlerPlugin",
       "gracefulShutdownPlugin",
       "healthPlugin",
+      "installProcessExitReport",
       "metricsPlugin",
       "pressurePlugin",
       "realtimePlugin",
+      "recordExitCause",
       "registerSseStats",
       "replyHelpersPlugin",
       "requestIdPlugin",
       "sanitizeRequestId",
       "schedulesPlugin",
+      "setProcessExitClose",
       "ssePlugin",
       "versioningPlugin"
     ],
@@ -1277,6 +1354,8 @@
       "PressureSnapshot",
       "PressureState",
       "PressureThresholds",
+      "ProcessExitCause",
+      "ProcessExitReportOptions",
       "RealtimeOptions",
       "RequestIdOptions",
       "SSEOptions",
@@ -1300,18 +1379,21 @@
       "errorHandlerPlugin",
       "gracefulShutdownPlugin",
       "healthPlugin",
+      "installProcessExitReport",
       "metricsPlugin",
       "pressurePlugin",
       "realtimePlugin",
+      "recordExitCause",
       "registerSseStats",
       "replyHelpersPlugin",
       "requestIdPlugin",
       "sanitizeRequestId",
       "schedulesPlugin",
+      "setProcessExitClose",
       "ssePlugin",
       "versioningPlugin"
     ],
-    "typesHash": "417c68273929a774"
+    "typesHash": "9f98f0a034ae19a0"
   },
   "./plugins/tracing": {
     "stability": "stable",
@@ -1328,7 +1410,7 @@
       "traced",
       "tracingPlugin"
     ],
-    "typesHash": "1c98c44cabf22b62"
+    "typesHash": "fa5a8f350ee56210"
   },
   "./audit": {
     "stability": "stable",
@@ -1358,7 +1440,7 @@
       "createAuditEntry",
       "repositoryAsAuditStore"
     ],
-    "typesHash": "574959e0ad0cdb38"
+    "typesHash": "f23f592d92fe03c8"
   },
   "./docs": {
     "stability": "stable",
@@ -1377,7 +1459,7 @@
       "openApiPlugin",
       "scalarPlugin"
     ],
-    "typesHash": "fb5a88b0c1a57941"
+    "typesHash": "5936394ace018485"
   },
   "./encryption": {
     "stability": "stable",
@@ -1412,7 +1494,7 @@
       "parseFieldEnvelope",
       "parseFieldKeyRing"
     ],
-    "typesHash": "95c5abd6d3883799"
+    "typesHash": "50d75a67c7fe6c6c"
   },
   "./idempotency": {
     "stability": "stable",
@@ -1438,7 +1520,7 @@
       "idempotencyPlugin",
       "repositoryAsIdempotencyStore"
     ],
-    "typesHash": "f406bb2f12965bdf"
+    "typesHash": "8733bc513bf68aec"
   },
   "./idempotency/redis": {
     "stability": "stable",
@@ -1456,7 +1538,7 @@
       "ioredisAsIdempotencyClient",
       "upstashAsIdempotencyClient"
     ],
-    "typesHash": "23187ffa93733770"
+    "typesHash": "c62cba9964c266ac"
   },
   "./events": {
     "stability": "stable",
@@ -1469,6 +1551,7 @@
       "EventOutbox",
       "MemoryEventTransport",
       "MemoryOutboxStore",
+      "OutboxRelayFailedError",
       "createDeadLetterPublisher",
       "createEventRegistry",
       "createOutboxModule",
@@ -1520,6 +1603,7 @@
       "OutboxModuleOptions",
       "OutboxRelayErrorHandler",
       "OutboxRelayErrorKind",
+      "OutboxRelayFailedError",
       "PayloadOf",
       "RedisEventTransportOptions",
       "RedisLike",
@@ -1550,7 +1634,7 @@
       "wrapWithBoundary",
       "wrapWithSchema"
     ],
-    "typesHash": "437c01ada3e9d913"
+    "typesHash": "06b437896a71e052"
   },
   "./events/redis": {
     "stability": "stable",
@@ -1564,7 +1648,7 @@
       "RedisLike",
       "TRANSPORT_UNAVAILABLE"
     ],
-    "typesHash": "126e1fddec1e3379"
+    "typesHash": "c5566c2a5b4bd254"
   },
   "./events/redis-stream": {
     "stability": "stable",
@@ -1576,7 +1660,7 @@
       "RedisStreamTransport",
       "RedisStreamTransportOptions"
     ],
-    "typesHash": "9f1ba5de8a22a60a"
+    "typesHash": "a693e419ea3b75f4"
   },
   "./testing": {
     "stability": "stable",
@@ -1689,7 +1773,7 @@
       "testActorHeaders",
       "waitFor"
     ],
-    "typesHash": "0f7904f46296132c"
+    "typesHash": "ff502393fc430c07"
   },
   "./testing/storage": {
     "stability": "stable",
@@ -1701,7 +1785,7 @@
       "StorageContractSetupResult",
       "runStorageContract"
     ],
-    "typesHash": "bafae353cdfe059d"
+    "typesHash": "989d3e9a9f0e820f"
   },
   "./testing/cleanup": {
     "stability": "stable",
@@ -1713,7 +1797,7 @@
       "CleanupRunStoreContractSetupResult",
       "runCleanupRunStoreContract"
     ],
-    "typesHash": "5f25bd5a64e8f2c5"
+    "typesHash": "8bc8f336af323171"
   },
   "./factory": {
     "stability": "stable",
@@ -1742,6 +1826,7 @@
       "getModuleState",
       "getOptionalModuleExports",
       "getPreset",
+      "getRateLimitStoreStatus",
       "hasModule",
       "hasModuleExports",
       "lazyModuleExports",
@@ -1795,6 +1880,7 @@
       "DurabilityFacts",
       "EagerGlobResult",
       "EventHandlerDefinition",
+      "FetchExecutionContext",
       "FetchHandlerOptions",
       "HandlerDurabilityFact",
       "JwtAuthOption",
@@ -1823,6 +1909,7 @@
       "MultipartOptions",
       "PlanModulesOptions",
       "PortName",
+      "RateLimitStoreStatus",
       "RawBodyOptions",
       "RelayNudge",
       "RelayOption",
@@ -1833,6 +1920,7 @@
       "ResourceModule",
       "SkippedBridge",
       "UnderPressureOptions",
+      "WaitUntil",
       "WorkerHealthOptions",
       "activateBridges",
       "analyzeModuleGraph",
@@ -1855,6 +1943,7 @@
       "getModuleState",
       "getOptionalModuleExports",
       "getPreset",
+      "getRateLimitStoreStatus",
       "hasModule",
       "hasModuleExports",
       "lazyModuleExports",
@@ -1878,7 +1967,7 @@
       "verifyModuleGraph",
       "withRelayNudge"
     ],
-    "typesHash": "4a414f36935f5f91"
+    "typesHash": "c13e1054587dba57"
   },
   "./schemas": {
     "stability": "stable",
@@ -1912,7 +2001,7 @@
       "Type",
       "TypeBoxTypeProvider"
     ],
-    "typesHash": "7fc928d8afce7aba"
+    "typesHash": "126528589b5ae1ed"
   },
   "./migrations": {
     "stability": "stable",
@@ -1938,7 +2027,7 @@
       "defineMigration",
       "withSchemaVersion"
     ],
-    "typesHash": "f58585c519c03c20"
+    "typesHash": "8d9aea5618937e54"
   },
   "./discovery": {
     "stability": "stable",
@@ -1953,7 +2042,7 @@
       "discoverResources",
       "discoveryPlugin"
     ],
-    "typesHash": "3fd6beac0739f472"
+    "typesHash": "bf8e82e2b77202e8"
   },
   "./integrations": {
     "stability": "stable",
@@ -1989,7 +2078,7 @@
       "WorkflowLike",
       "WorkflowRunLike"
     ],
-    "typesHash": "0075cf45be986130"
+    "typesHash": "312e053458b9fb0b"
   },
   "./integrations/streamline": {
     "stability": "stable",
@@ -2015,7 +2104,7 @@
       "isStreamTerminal",
       "streamlinePlugin"
     ],
-    "typesHash": "ead17e2d45bfafc9"
+    "typesHash": "293fb0e6280b4443"
   },
   "./integrations/websocket": {
     "stability": "stable",
@@ -2048,7 +2137,7 @@
       "WebSocketPluginOptions",
       "websocketPlugin"
     ],
-    "typesHash": "0cc53aeea370f2a9"
+    "typesHash": "48f6ef75464b31ff"
   },
   "./integrations/websocket-redis": {
     "stability": "stable",
@@ -2060,7 +2149,7 @@
       "RedisWebSocketAdapter",
       "RedisWebSocketAdapterOptions"
     ],
-    "typesHash": "f7d7db0025b2d1f1"
+    "typesHash": "972d37769f08f963"
   },
   "./integrations/websocket-pushref-redis": {
     "stability": "stable",
@@ -2072,7 +2161,7 @@
       "RedisPushRefStore",
       "RedisPushRefStoreOptions"
     ],
-    "typesHash": "98f1e28331f53122"
+    "typesHash": "90d6d57eb81bc44b"
   },
   "./integrations/jobs": {
     "stability": "stable",
@@ -2096,7 +2185,7 @@
       "executeTimedHandler",
       "jobsPlugin"
     ],
-    "typesHash": "34617b23fe06764e"
+    "typesHash": "da90cc9b867ba454"
   },
   "./integrations/event-gateway": {
     "stability": "experimental",
@@ -2107,7 +2196,7 @@
       "EventGatewayOptions",
       "eventGatewayPlugin"
     ],
-    "typesHash": "5bbb4c11ad367354"
+    "typesHash": "7f412bde4ee1762e"
   },
   "./integrations/webhooks": {
     "stability": "stable",
@@ -2148,7 +2237,7 @@
       "webhookDeliveryFailurePolicy",
       "webhookPlugin"
     ],
-    "typesHash": "4b5f180b70bfbce7"
+    "typesHash": "8e991687992a12de"
   },
   "./auth/redis": {
     "stability": "stable",
@@ -2160,7 +2249,7 @@
       "RedisSessionStore",
       "RedisSessionStoreOptions"
     ],
-    "typesHash": "3b9fadeda9ddc9b7"
+    "typesHash": "08420da77f58c9ff"
   },
   "./plugins/response-cache": {
     "stability": "stable",
@@ -2173,7 +2262,7 @@
       "ResponseCacheStats",
       "responseCachePlugin"
     ],
-    "typesHash": "227200243c9f33b0"
+    "typesHash": "40229b2aeffaf5f0"
   },
   "./http-cache": {
     "stability": "experimental",
@@ -2241,7 +2330,7 @@
       "resourceTags",
       "tagsForCrudEvent"
     ],
-    "typesHash": "562a589441bd2724"
+    "typesHash": "8ef0a752745f010c"
   },
   "./http-cache/cloudflare": {
     "stability": "experimental",
@@ -2252,7 +2341,7 @@
       "CloudflarePurgerOptions",
       "createCloudflarePurger"
     ],
-    "typesHash": "c7716dcb33381ef6"
+    "typesHash": "afafb67c4c86154b"
   },
   "./http-cache/fastly": {
     "stability": "experimental",
@@ -2263,7 +2352,7 @@
       "FastlyPurgerOptions",
       "createFastlyPurger"
     ],
-    "typesHash": "8660cf42da3f7ac5"
+    "typesHash": "fd9d170b8c80320a"
   },
   "./http-cache/testing": {
     "stability": "experimental",
@@ -2288,13 +2377,16 @@
       "expectPrivate",
       "expectPurged"
     ],
-    "typesHash": "cd0b3a467fc05deb"
+    "typesHash": "fb861a1c727dfef3"
   },
   "./scope": {
     "stability": "stable",
     "runtime": [
       "AUTHENTICATED_SCOPE",
+      "CLOUDFLARE_IPV4_RANGES",
+      "CLOUDFLARE_IPV6_RANGES",
       "PUBLIC_SCOPE",
+      "clientAddress",
       "createTenantKeyGenerator",
       "elevationPlugin",
       "getAncestorOrgIds",
@@ -2318,6 +2410,7 @@
       "isMember",
       "isOrgInScope",
       "isService",
+      "parseTrustedProxies",
       "requireClientId",
       "requireOrgId",
       "requireTeamId",
@@ -2327,6 +2420,9 @@
     ],
     "types": [
       "AUTHENTICATED_SCOPE",
+      "CLOUDFLARE_IPV4_RANGES",
+      "CLOUDFLARE_IPV6_RANGES",
+      "ClientAddressSource",
       "ElevationEvent",
       "ElevationOptions",
       "Mandate",
@@ -2338,6 +2434,8 @@
       "ScopeFirstCtxOptions",
       "ScopeFirstCtxRequest",
       "TenantKeyGeneratorOptions",
+      "TrustedProxiesConfig",
+      "clientAddress",
       "createTenantKeyGenerator",
       "elevationPlugin",
       "getAncestorOrgIds",
@@ -2361,6 +2459,7 @@
       "isMember",
       "isOrgInScope",
       "isService",
+      "parseTrustedProxies",
       "requireClientId",
       "requireOrgId",
       "requireTeamId",
@@ -2368,7 +2467,7 @@
       "resolveOrgFromHeader",
       "scopeFirstCtx"
     ],
-    "typesHash": "07f5fd2314063023"
+    "typesHash": "291e0a1fe240534d"
   },
   "./mcp": {
     "stability": "stable",
@@ -2387,6 +2486,7 @@
       "dispatchRealtimeToolCall",
       "fieldRulesToZod",
       "filterResourcesForMcp",
+      "fromSdkAuthInfo",
       "getOrgId",
       "getUserId",
       "guard",
@@ -2407,6 +2507,7 @@
       "toCallToolError",
       "toCallToolResult",
       "toCallToolSuccess",
+      "toSdkAuthInfo",
       "toolInputShape"
     ],
     "types": [
@@ -2429,10 +2530,13 @@
       "McpAuthResolver",
       "McpAuthResult",
       "McpBridge",
+      "McpCallable",
       "McpContextExtras",
       "McpGuard",
       "McpOperation",
       "McpPluginOptions",
+      "McpRefusal",
+      "McpRefusalCode",
       "McpResourceConfig",
       "McpServerInstance",
       "McpToolLogger",
@@ -2459,6 +2563,7 @@
       "dispatchRealtimeToolCall",
       "fieldRulesToZod",
       "filterResourcesForMcp",
+      "fromSdkAuthInfo",
       "getOrgId",
       "getUserId",
       "guard",
@@ -2479,9 +2584,10 @@
       "toCallToolError",
       "toCallToolResult",
       "toCallToolSuccess",
+      "toSdkAuthInfo",
       "toolInputShape"
     ],
-    "typesHash": "d33eae8ff512eef3"
+    "typesHash": "1e17903b2c8eacd7"
   },
   "./mcp/testing": {
     "stability": "stable",
@@ -2497,7 +2603,7 @@
       "connectMcpTestClient",
       "createTestMcpClient"
     ],
-    "typesHash": "e614f6969e80bdb9"
+    "typesHash": "2bd3c58b6bf3dfe2"
   },
   "./scim": {
     "stability": "stable",
@@ -2539,7 +2645,7 @@
       "scimToResource",
       "scimUpdateToFlatPatch"
     ],
-    "typesHash": "4b0522e21829aba0"
+    "typesHash": "1e32d7c9b2d50026"
   },
   "./auth/audit": {
     "stability": "stable",
@@ -2555,7 +2661,7 @@
       "WireBetterAuthAuditOptions",
       "wireBetterAuthAudit"
     ],
-    "typesHash": "3531a54ab6da87fe"
+    "typesHash": "1859b86717ccd6b9"
   },
   "./auth/social": {
     "stability": "stable",
@@ -2572,7 +2678,7 @@
       "defineSocialProviders",
       "socialAuth"
     ],
-    "typesHash": "735a674e152e9f8a"
+    "typesHash": "552a9ea118e4f966"
   },
   "./usage": {
     "stability": "experimental",
@@ -2598,7 +2704,7 @@
       "usagePeriod",
       "usagePlugin"
     ],
-    "typesHash": "58ebaf45787bda7a"
+    "typesHash": "a0f27b8f9b6536c3"
   },
   "./cleanup": {
     "stability": "stable",
@@ -2682,7 +2788,7 @@
       "createDataCleanupModule",
       "recipeFromSteps"
     ],
-    "typesHash": "a3f3285368952c64"
+    "typesHash": "1b66cf4eba60ef4f"
   },
   "./outbox-admin": {
     "stability": "experimental",
@@ -2693,9 +2799,10 @@
       "OutboxAdminModuleDeps",
       "OutboxAdminPermissions",
       "OutboxAdminStore",
+      "OutboxDrainRouteOptions",
       "createOutboxAdminModule"
     ],
-    "typesHash": "324bcf8f09d84eb7"
+    "typesHash": "850734e358bccc08"
   },
   "./testing/outbox": {
     "stability": "stable",
@@ -2707,7 +2814,7 @@
       "OutboxStoreContractSetupResult",
       "runOutboxStoreContract"
     ],
-    "typesHash": "b16ef5e97b57d27a"
+    "typesHash": "13de94c489ab099f"
   },
   "./testing/ports": {
     "stability": "stable",
@@ -2719,6 +2826,6 @@
       "RequiredPortsResult",
       "assertRequiresPorts"
     ],
-    "typesHash": "1f94b2319fabbf27"
+    "typesHash": "c0ae17f2bcae60c7"
   }
 }

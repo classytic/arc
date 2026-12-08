@@ -378,6 +378,7 @@ describe("searchPreset — end-to-end via createApp", () => {
     });
 
     app = await createApp({
+      underPressure: false,
       logger: false,
       resources: [productResource],
       auth: "none",
@@ -610,6 +611,7 @@ describe("searchPreset — end-to-end via createApp", () => {
     });
 
     app = await createApp({
+      underPressure: false,
       logger: false,
       resources: [resource],
       auth: "none",

@@ -34,6 +34,7 @@ const shippingMapper = defineErrorMapper<ShippingError>({
 describe("defineModule — errorMappers", () => {
   it("a module-shipped mapper maps domain errors without host wiring", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -70,6 +71,7 @@ describe("defineModule — errorMappers", () => {
     });
 
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       errorHandler: { errorMappers: [hostMapper] },

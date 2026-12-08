@@ -15,14 +15,25 @@ import { buildActionBodySchema } from "../../src/core/createActionRouter.js";
 import { defineResource } from "../../src/core/defineResource.js";
 import { createApp } from "../../src/factory/createApp.js";
 import { allowPublic } from "../../src/permissions/index.js";
-import { createMockModel, createMockRepository, setupTestDatabase, teardownTestDatabase } from "../setup.js";
+import {
+  createMockModel,
+  createMockRepository,
+  setupTestDatabase,
+  teardownTestDatabase,
+} from "../setup.js";
 
 const returnSchema = z
-  .object({ lines: z.array(z.object({ itemId: z.string(), quantity: z.number().int() }).strict()).min(1) })
+  .object({
+    lines: z.array(z.object({ itemId: z.string(), quantity: z.number().int() }).strict()).min(1),
+  })
   .strict();
 const writeOffSchema = z
   .object({
-    lines: z.array(z.object({ itemId: z.string(), quantity: z.number().int(), reason: z.string() }).strict()).min(1),
+    lines: z
+      .array(
+        z.object({ itemId: z.string(), quantity: z.number().int(), reason: z.string() }).strict(),
+      )
+      .min(1),
   })
   .strict();
 
@@ -47,7 +58,11 @@ describe("actions sharing a field name with different shapes — HTTP", () => {
         delete: allowPublic(),
       },
       actions: {
-        return: { handler: async (_id, data) => ({ ok: "return", data }), permissions: allowPublic(), schema: returnSchema },
+        return: {
+          handler: async (_id, data) => ({ ok: "return", data }),
+          permissions: allowPublic(),
+          schema: returnSchema,
+        },
         "write-off": {
           handler: async (_id, data) => ({ ok: "write-off", data }),
           permissions: allowPublic(),
@@ -80,13 +95,21 @@ describe("actions sharing a field name with different shapes — HTTP", () => {
   it("each action is validated against ITS OWN declaration of the shared field", async () => {
     const ret = await post({ action: "return", lines: [{ itemId: "a", quantity: 1 }] });
     expect(ret.statusCode, ret.body).toBe(200);
-    const off = await post({ action: "write-off", lines: [{ itemId: "a", quantity: 1, reason: "lost" }] });
+    const off = await post({
+      action: "write-off",
+      lines: [{ itemId: "a", quantity: 1, reason: "lost" }],
+    });
     expect(off.statusCode, off.body).toBe(200);
   });
 
   it("each action still refuses what its own declaration refuses", async () => {
-    expect((await post({ action: "write-off", lines: [{ itemId: "a", quantity: 1 }] })).statusCode).toBe(400);
-    expect((await post({ action: "return", lines: [{ itemId: "a", quantity: 1, reason: "x" }] })).statusCode).toBe(400);
+    expect(
+      (await post({ action: "write-off", lines: [{ itemId: "a", quantity: 1 }] })).statusCode,
+    ).toBe(400);
+    expect(
+      (await post({ action: "return", lines: [{ itemId: "a", quantity: 1, reason: "x" }] }))
+        .statusCode,
+    ).toBe(400);
   });
 });
 

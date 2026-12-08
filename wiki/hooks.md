@@ -39,7 +39,7 @@ fastify.arc.hooks.around('product', 'read', (ctx, next) => enrich(next())); // t
 
 ## Global hooks
 
-`fastify.arc.hooks.before('*', 'update', fn)` registers a cross-cutting hook over every resource. Its `HookContext` carries the SAME `scope` projection as the per-resource form (2.29) — one helper feeds `HookContext.scope`, `ResourceHookContext.scope`, and `IRequestContext.scope`, so the three cannot drift.
+`fastify.arc.hooks.before('*', 'update', fn)` registers a cross-cutting hook over every resource. Its `HookContext` carries the SAME `scope` projection as the per-resource form — one helper feeds `HookContext.scope`, `ResourceHookContext.scope`, and `IRequestContext.scope`, so the three cannot drift.
 
 ```ts
 fastify.arc.hooks.before("*", "update", async (ctx) => {
@@ -53,7 +53,7 @@ fastify.arc.hooks.before("*", "update", async (ctx) => {
 
 `HookSystem.introspect()` returns the registered hook chain — used by `registry/` introspection plugin for debugging.
 
-## `onRegister` removed (v2.9)
+## `onRegister` removed
 
 `ResourceConfig.onRegister` was removed. Use `actions` or resource-level `hooks`. See [[removed]].
 

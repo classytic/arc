@@ -1052,7 +1052,8 @@ describe("2.31: removed `raw` flag is fatal, not ignored", () => {
     } catch (err) {
       message = (err as Error).message;
     }
-    expect(message).toContain("routes[0].raw");
+    expect(message).toContain("[config-removed-key]");
+    expect(message).toContain("routes[0] (GET /legacy)");
     expect(message).toContain("rawHandler");
   });
 });

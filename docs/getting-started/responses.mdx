@@ -40,6 +40,18 @@ document.
 | `offset` / `aggregate` | `data, page, limit, total, pages, hasNext, hasPrev` |
 | `keyset` | `data, limit, hasMore, next` — pass `next` back as the cursor |
 
+An offset page counts its total with a ceiling by default (`countStrategy: 'capped'`; 10,000 on
+mongokit and pgkit). Below the ceiling `total` is exact; at the ceiling it is a floor and the page
+carries `totalIsEstimate: true`, so a table shows "10,000+". A resource picks another strategy:
+
+```typescript
+defineResource({ name: 'invoice', adapter, countStrategy: 'exact' }); // count every row
+defineResource({ name: 'event', adapter, countStrategy: 'none' });    // no count; total and pages are 0
+defineResource({ name: 'order', adapter, countStrategy: false });     // send none; the kit's default decides
+```
+
+A kit without a capped count counts exactly. Keyset pages never count.
+
 ## Get, create, update
 
 The document itself. A resource with optimistic concurrency (`concurrency: { versionField }`)

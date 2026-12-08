@@ -229,16 +229,16 @@ describe("Runtime: defineResource → MCP tool schemas", () => {
   it("generates all 5 CRUD tools", () => {
     expect(tools).toHaveLength(5);
     expect(tools.map((t) => t.name)).toEqual([
-      "list_products",
-      "get_product",
-      "create_product",
-      "update_product",
-      "delete_product",
+      "product_list",
+      "product_get",
+      "product_create",
+      "product_update",
+      "product_delete",
     ]);
   });
 
   it("list tool has filterable fields from QueryParser in schema", () => {
-    const listTool = tools.find((t) => t.name === "list_products")!;
+    const listTool = tools.find((t) => t.name === "product_list")!;
     expect(toolInputShape(listTool.inputSchema)).toHaveProperty("category");
     expect(toolInputShape(listTool.inputSchema)).toHaveProperty("isActive");
     // price is NOT filterable
@@ -250,27 +250,27 @@ describe("Runtime: defineResource → MCP tool schemas", () => {
   });
 
   it("list tool description includes filterable fields", () => {
-    const listTool = tools.find((t) => t.name === "list_products")!;
+    const listTool = tools.find((t) => t.name === "product_list")!;
     expect(listTool.description).toContain("category");
     expect(listTool.description).toContain("isActive");
     expect(listTool.description).toContain("Filterable fields");
   });
 
   it("list tool description includes allowed operators", () => {
-    const listTool = tools.find((t) => t.name === "list_products")!;
+    const listTool = tools.find((t) => t.name === "product_list")!;
     expect(listTool.description).toContain("eq");
     expect(listTool.description).toContain("Filter operators");
   });
 
   it("list tool description includes sortable fields", () => {
-    const listTool = tools.find((t) => t.name === "list_products")!;
+    const listTool = tools.find((t) => t.name === "product_list")!;
     expect(listTool.description).toContain("name");
     expect(listTool.description).toContain("price");
     expect(listTool.description).toContain("Sortable fields");
   });
 
   it("create tool has required fields in schema", () => {
-    const createTool = tools.find((t) => t.name === "create_product")!;
+    const createTool = tools.find((t) => t.name === "product_create")!;
     expect(createTool.inputSchema).toHaveProperty("name");
     expect(createTool.inputSchema).toHaveProperty("price");
     expect(createTool.inputSchema).toHaveProperty("category");
@@ -280,7 +280,7 @@ describe("Runtime: defineResource → MCP tool schemas", () => {
   });
 
   it("category field has enum constraint in create schema", () => {
-    const createTool = tools.find((t) => t.name === "create_product")!;
+    const createTool = tools.find((t) => t.name === "product_create")!;
     const categoryProp = (createTool.inputSchema as any).category;
     // enum may be array or key-value map depending on fieldRulesToZod output
     const enumValues = Array.isArray(categoryProp.enum)
@@ -290,8 +290,8 @@ describe("Runtime: defineResource → MCP tool schemas", () => {
   });
 
   it("tools have correct annotations", () => {
-    const listTool = tools.find((t) => t.name === "list_products")!;
-    const deleteTool = tools.find((t) => t.name === "delete_product")!;
+    const listTool = tools.find((t) => t.name === "product_list")!;
+    const deleteTool = tools.find((t) => t.name === "product_delete")!;
     expect(listTool.annotations?.readOnlyHint).toBe(true);
     expect(deleteTool.annotations?.destructiveHint).toBe(true);
   });
@@ -329,22 +329,22 @@ describe("Runtime: MCP end-to-end via createTestMcpClient", () => {
   it("lists all tools via MCP protocol", async () => {
     const tools = await client.listTools();
     const names = tools.map((t) => t.name);
-    expect(names).toContain("list_products");
-    expect(names).toContain("get_product");
-    expect(names).toContain("create_product");
-    expect(names).toContain("update_product");
-    expect(names).toContain("delete_product");
+    expect(names).toContain("product_list");
+    expect(names).toContain("product_get");
+    expect(names).toContain("product_create");
+    expect(names).toContain("product_update");
+    expect(names).toContain("product_delete");
   });
 
   it("list_products returns all items via MCP", async () => {
-    const result = await client.callTool("list_products", {});
+    const result = await client.callTool("product_list", {});
     expect(result.isError).toBeFalsy();
     const data = JSON.parse(result.content[0]?.text);
     expect(data.data).toHaveLength(3);
   });
 
   it("list_products filters by category via MCP", async () => {
-    const result = await client.callTool("list_products", { category: "books" });
+    const result = await client.callTool("product_list", { category: "books" });
     expect(result.isError).toBeFalsy();
     const data = JSON.parse(result.content[0]?.text);
     expect(data.data).toHaveLength(1);
@@ -352,7 +352,7 @@ describe("Runtime: MCP end-to-end via createTestMcpClient", () => {
   });
 
   it("list_products filters by isActive via MCP", async () => {
-    const result = await client.callTool("list_products", { isActive: false });
+    const result = await client.callTool("product_list", { isActive: false });
     expect(result.isError).toBeFalsy();
     const data = JSON.parse(result.content[0]?.text);
     expect(data.data).toHaveLength(1);
@@ -360,7 +360,7 @@ describe("Runtime: MCP end-to-end via createTestMcpClient", () => {
   });
 
   it("create_product creates via MCP", async () => {
-    const result = await client.callTool("create_product", {
+    const result = await client.callTool("product_create", {
       name: "Headphones",
       price: 199,
       category: "electronics",
@@ -371,29 +371,29 @@ describe("Runtime: MCP end-to-end via createTestMcpClient", () => {
   });
 
   it("get_product retrieves by ID via MCP", async () => {
-    const listResult = await client.callTool("list_products", { category: "electronics" });
+    const listResult = await client.callTool("product_list", { category: "electronics" });
     const list = JSON.parse(listResult.content[0]?.text);
     const id = (list.data ?? list)[0]._id;
 
-    const result = await client.callTool("get_product", { id });
+    const result = await client.callTool("product_get", { id });
     expect(result.isError).toBeFalsy();
     const data = JSON.parse(result.content[0]?.text);
     expect(data.data?._id || data._id).toBe(id);
   });
 
   it("update_product updates via MCP", async () => {
-    const listResult = await client.callTool("list_products", { category: "books" });
+    const listResult = await client.callTool("product_list", { category: "books" });
     const id = JSON.parse(listResult.content[0]?.text).data[0]._id;
 
-    const result = await client.callTool("update_product", { id, price: 19.99 });
+    const result = await client.callTool("product_update", { id, price: 19.99 });
     expect(result.isError).toBeFalsy();
   });
 
   it("delete_product deletes via MCP", async () => {
-    const listResult = await client.callTool("list_products", { category: "clothing" });
+    const listResult = await client.callTool("product_list", { category: "clothing" });
     const id = JSON.parse(listResult.content[0]?.text).data[0]._id;
 
-    const result = await client.callTool("delete_product", { id });
+    const result = await client.callTool("product_delete", { id });
     expect(result.isError).toBeFalsy();
   });
 });
@@ -432,7 +432,7 @@ describe("Runtime: QueryParser auto-derive (no explicit filterableFields)", () =
     });
 
     const tools = resourceToTools(resource);
-    const listTool = tools.find((t) => t.name === "list_tasks")!;
+    const listTool = tools.find((t) => t.name === "task_list")!;
 
     // Auto-derived from QueryParser.allowedFilterFields
     expect(toolInputShape(listTool.inputSchema)).toHaveProperty("status");

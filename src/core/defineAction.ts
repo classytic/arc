@@ -17,20 +17,20 @@
  * ```
  */
 
-import type { z } from "zod";
+import type * as z4 from "zod/v4/core";
 import type { PermissionCheck } from "../permissions/types.js";
 import type { RequestWithExtras } from "../types/fastify.js";
 import type { ActionDefinition, RouteMcpConfig } from "../types/resource/index.js";
 
 /**
- * Config for `defineAction()`. `TSchema` is the literal Zod schema type
- * captured from the call site; `TData` is its `z.infer` projection.
+ * Config for `defineAction()`. `TSchema` is the literal Zod schema type (Classic or Mini)
+ * captured from the call site; `TData` is its output type.
  * Plain JSON-Schema entries skip the inference path entirely (they go
  * through the untyped `ActionDefinition` form).
  */
 export interface DefineActionConfig<
-  TSchema extends z.ZodTypeAny | undefined = undefined,
-  TData = TSchema extends z.ZodTypeAny ? z.infer<TSchema> : Record<string, unknown>,
+  TSchema extends z4.$ZodType | undefined = undefined,
+  TData = TSchema extends z4.$ZodType ? z4.output<TSchema> : Record<string, unknown>,
 > {
   /** Per-action body schema (Zod v4). Drives both AJV validation and the typed `data` param. */
   schema?: TSchema;
@@ -69,15 +69,18 @@ export interface DefineActionConfig<
  *
  * Behaviorally identical to a bare `ActionDefinition` object — same
  * validation path (AJV), same permission resolution, same MCP wiring.
- * The runtime shape is unchanged; only the type-level inference is new.
+ * The result keeps `schema` and `id` typed, so `InferResource` reads them.
  */
-export function defineAction<TSchema extends z.ZodTypeAny | undefined = undefined>(
-  config: DefineActionConfig<TSchema>,
-): ActionDefinition {
+export function defineAction<
+  TSchema extends z4.$ZodType | undefined = undefined,
+  TId extends boolean = true,
+>(
+  config: DefineActionConfig<TSchema> & { id?: TId },
+): ActionDefinition & { readonly schema: TSchema | undefined; readonly id?: NoInfer<TId> } {
   return {
     handler: config.handler as ActionDefinition["handler"],
     permissions: config.permissions,
-    schema: config.schema as ActionDefinition["schema"],
+    schema: config.schema,
     description: config.description,
     id: config.id,
     mcp: config.mcp,

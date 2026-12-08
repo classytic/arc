@@ -15,7 +15,7 @@ Four primary entry points, picked by what you're testing:
 | Framework behavior | `createHttpTestHarness` | Auto-generates CRUD + permission + validation tests against a live app. |
 | Custom scenarios | `createTestApp` | Turnkey Fastify + in-memory Mongo + auth + fixtures; drive `app.inject()` yourself. |
 | Adapter contracts | `runStorageContract` | DB-agnostic conformance suite for custom `Storage` implementations. |
-| Module composability | `bootModuleApp` (2.22) | Real arc app around modules + in-memory Mongo — see section below. |
+| Module composability | `bootModuleApp` | Real arc app around modules + in-memory Mongo — see section below. |
 
 Shared primitives used across all of them:
 
@@ -26,7 +26,7 @@ Shared primitives used across all of them:
 
 See the [docs/testing/ site](../docs/testing/index.mdx) for the decision tree and usage examples.
 
-## `bootModuleApp` — module composability harness (2.22)
+## `bootModuleApp` — module composability harness
 
 Boots a REAL arc app around one or more [[modules]] and returns `{ app, uri, connection, exports, close }`. Upstreamed from the spine testkit; this is the ecosystem contract: **boots green in bootModuleApp ⇒ composes in any host.**
 

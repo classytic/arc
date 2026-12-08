@@ -35,13 +35,13 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { describeResource } from "../../src/cli/commands/describe.js";
 import { defineAggregation } from "../../src/core/aggregation/index.js";
 import type { ResourceDefinition } from "../../src/core/defineResource.js";
 import { defineResource } from "../../src/core/defineResource.js";
 import { buildOpenApiSpec } from "../../src/docs/openapi.js";
 import { resourceToTools } from "../../src/integrations/mcp/resourceToTools.js";
 import { allowPublic, requireRoles } from "../../src/permissions/index.js";
+import { describeResource } from "../../src/registry/describe.js";
 import { ResourceRegistry } from "../../src/registry/ResourceRegistry.js";
 import type { RegistryEntry } from "../../src/types/index.js";
 
@@ -227,7 +227,7 @@ describe("Cross-surface contract — registry / OpenAPI / CLI describe / CLI int
 
     // MCP exposes it
     const tools = resourceToTools(fixture as never);
-    expect(tools.find((t) => t.name === "aggregation_dailyRevenue_metrics")).toBeDefined();
+    expect(tools.find((t) => t.name === "metrics_aggregation_dailyRevenue")).toBeDefined();
 
     // CLI describe surfaces it
     const described = describeResource(fixture as never);
@@ -258,11 +258,11 @@ describe("Cross-surface contract — registry / OpenAPI / CLI describe / CLI int
     const described = describeResource(fixture as never);
     expect(described.actions.map((a) => a.name).sort()).toEqual([...declared].sort());
 
-    // MCP — one tool per action, named `${action}_${resource}`
+    // MCP — one tool per action, named `${resource}_${action}`
     const tools = resourceToTools(fixture as never);
     const toolNames = new Set(tools.map((t) => t.name));
     for (const action of declared) {
-      expect(toolNames).toContain(`${action}_order`);
+      expect(toolNames).toContain(`order_${action}`);
     }
   });
 
@@ -290,11 +290,11 @@ describe("Cross-surface contract — registry / OpenAPI / CLI describe / CLI int
     const described = describeResource(fixture as never);
     expect(described.aggregations.map((a) => a.name).sort()).toEqual([...declared].sort());
 
-    // MCP — one tool per aggregation, named `aggregation_${name}_${resource}`
+    // MCP — one tool per aggregation, named `${resource}_aggregation_${name}`
     const tools = resourceToTools(fixture as never);
     const toolNames = new Set(tools.map((t) => t.name));
     for (const name of declared) {
-      expect(toolNames).toContain(`aggregation_${name}_order`);
+      expect(toolNames).toContain(`order_aggregation_${name}`);
     }
   });
 
@@ -324,8 +324,8 @@ describe("Cross-surface contract — registry / OpenAPI / CLI describe / CLI int
     // the tool exists for both public and authed ops; runtime enforcement
     // is unit-tested in tests/integrations/mcp/mcp-permissions.test.ts.
     const tools = resourceToTools(fixture as never);
-    expect(tools.find((t) => t.name === "list_orders")).toBeDefined();
-    expect(tools.find((t) => t.name === "create_order")).toBeDefined();
+    expect(tools.find((t) => t.name === "order_list")).toBeDefined();
+    expect(tools.find((t) => t.name === "order_create")).toBeDefined();
   });
 
   // --------------------------------------------------------------------------

@@ -29,6 +29,7 @@ afterEach(() => {
 
 async function fiveHundred(extra: Partial<CreateAppOptions> = {}) {
   const app = await createApp({
+    underPressure: false,
     auth: false,
     logger: false,
     ...extra,
@@ -72,6 +73,39 @@ describe("error disclosure defaults", () => {
     const body = await fiveHundred({});
     expect(body).not.toContain(SECRET);
     expect(body).not.toContain("stack");
+  });
+
+  it.each([["staging"], ["prd"], ["live"], ["production-eu"], [""]])(
+    "NO preset + NODE_ENV=%j — an environment outside the closed set discloses nothing",
+    async (value) => {
+      process.env.NODE_ENV = value;
+      const body = await fiveHundred({});
+      expect(body).not.toContain(SECRET);
+      expect(body).not.toContain("stack");
+    },
+  );
+
+  it("NO preset + NODE_ENV unset — silence discloses nothing", async () => {
+    delete process.env.NODE_ENV;
+    const body = await fiveHundred({});
+    expect(body).not.toContain(SECRET);
+    expect(body).not.toContain("stack");
+  });
+
+  it.each([["edge"], ["worker"]] as const)(
+    "preset: %s — only development and testing presets disclose",
+    async (preset) => {
+      const body = await fiveHundred({ preset, runtime: "memory" } as Partial<CreateAppOptions>);
+      expect(body).not.toContain(SECRET);
+      expect(body).not.toContain("stack");
+    },
+  );
+
+  it("NO preset + NODE_ENV=dev — the short development spelling discloses", async () => {
+    process.env.NODE_ENV = "dev";
+    const body = await fiveHundred({});
+    expect(body).toContain(SECRET);
+    expect(body).toContain("stack");
   });
 
   it("preset: development — still shows both, because that is the point", async () => {

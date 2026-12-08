@@ -12,6 +12,8 @@
  *                a build); every `name()` token on a line that names an arc subpath is an arc
  *                export or listed in scripts/skill-check-external.json; names in llms.txt appear in the arc skill
  *
+ *   5. wiki    : wiki/*.md (not log.md, removed.md: history by design) carries no version history (HISTORY)
+ *
  * Exported for tests/skills/skills.test.ts. Zero deps.
  */
 
@@ -44,6 +46,12 @@ const BANNED = [
   [/—/, "em-dash"],
   [/[\u{1F300}-\u{1FAFF}✅❌⚠✨⭐✔✖]/u, "emoji"],
 ];
+
+/** The version-history subset of BANNED, applied to wiki/ concept pages, which state the current API. */
+export const HISTORY = BANNED.filter(([, label]) =>
+  ["no longer", "used to", "removed in", "pre-X.Y", "since X.Y", "(X.Y) version tag", "added/changed in X.Y", "formerly"].includes(label),
+);
+const WIKI_HISTORY_PAGES = new Set(["log.md", "removed.md"]);
 
 const walk = (dir) =>
   readdirSync(dir).flatMap((name) => {
@@ -176,6 +184,36 @@ export function checkSkills(root = resolve(fileURLToPath(new URL("..", import.me
     const arcSkill = [...texts].filter(([f]) => f.includes(`${sep}skills${sep}arc${sep}`)).map(([, t]) => t).join("\n");
     for (const m of texts.get(llms).matchAll(/\b([A-Za-z_$][\w$]*)\(\)/g)) {
       if (allExports.has(m[1]) && !arcSkill.includes(m[1])) fail(llms, `${m[1]} is not in skills/arc`);
+    }
+  }
+  // 5. wiki concept pages carry no version history.
+  const wikiDir = join(root, "wiki");
+  const wikiPages = existsSync(wikiDir)
+    ? readdirSync(wikiDir).filter((n) => n.endsWith(".md") && !WIKI_HISTORY_PAGES.has(n))
+    : [];
+  if (existsSync(wikiDir) && wikiPages.length < 10) fail(wikiDir, `only ${wikiPages.length} wiki pages scanned; the wiki gate is blind`);
+  for (const name of wikiPages) {
+    const file = join(wikiDir, name);
+    readFileSync(file, "utf8")
+      .split(/\r?\n/)
+      .forEach((line, i) => {
+        for (const [re, label] of HISTORY) {
+          if (re.test(line)) fail(file, `line ${i + 1}: banned "${label}": ${line.trim().slice(0, 80)}`);
+        }
+      });
+  }
+  // 6. gotchas are numbered 1..N once each, and every `[[gotchas]] #N` names one that exists.
+  const gotchasFile = join(wikiDir, "gotchas.md");
+  if (existsSync(gotchasFile)) {
+    const numbers = [...readFileSync(gotchasFile, "utf8").matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]));
+    if (numbers.length < 10) fail(gotchasFile, `only ${numbers.length} numbered gotchas found; the numbering gate is blind`);
+    numbers.forEach((n, i) => {
+      if (n !== i + 1) fail(gotchasFile, `gotcha ${i + 1} is numbered ${n}`);
+    });
+    for (const name of readdirSync(wikiDir).filter((n) => n.endsWith(".md"))) {
+      for (const m of readFileSync(join(wikiDir, name), "utf8").matchAll(/\[\[gotchas\]\] ?#(\d+)/g)) {
+        if (Number(m[1]) > numbers.length) fail(join(wikiDir, name), `[[gotchas]] #${m[1]} does not exist`);
+      }
     }
   }
   return failures;

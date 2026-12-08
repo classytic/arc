@@ -13,7 +13,11 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { errorHandlerPlugin } from "../../src/plugins/errorHandler.js";
-import { CircuitBreaker, CircuitBreakerError, CircuitState } from "../../src/utils/circuitBreaker.js";
+import {
+  CircuitBreaker,
+  CircuitBreakerError,
+  CircuitState,
+} from "../../src/utils/circuitBreaker.js";
 import { ArcError, RateLimitError } from "../../src/utils/errors.js";
 
 let app: FastifyInstance;

@@ -15,9 +15,9 @@ const client = await createTestMcpClient({
 });
 
 const tools = await client.listTools();
-expect(tools.map((t) => t.name)).toContain('list_products');
+expect(tools.map((t) => t.name)).toContain('product_list');
 
-const res = await client.callTool('list_products', { limit: 5 });
+const res = await client.callTool('product_list', { limit: 5 });
 expect(res.isError).toBeFalsy();
 await client.close();
 ```

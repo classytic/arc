@@ -53,7 +53,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "parallel",
-          exclude: [...configDefaults.exclude, "tests/perf/**", ...TIMING_SENSITIVE],
+          exclude: [...configDefaults.exclude, "tests/perf/**", "evals/**", ...TIMING_SENSITIVE],
         },
       },
       {

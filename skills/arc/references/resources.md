@@ -47,7 +47,7 @@ Actions share one `POST /:id/action` mount (`id: false` mounts `POST /action`); 
 
 ```typescript
 defineResource({ name: 'currency', adapter, referenceData: true });        // read-only, limit 1000, cached
-defineResource({ name: 'health', customRoutesOnly: true, routes: [...] });  // no adapter, no CRUD, no registry
+defineResource({ name: 'health', customRoutesOnly: true, routes: [...] });  // no adapter, no CRUD; still in the registry
 defineResource({ name: 'pipeline', adapter, defaultLimit: 200, maxLimit: 500 });
 defineResource({ name: 'webhook', prefix: '/hooks', skipGlobalPrefix: true });
 defineResource({ name: 'internal', adapter, mcp: false });                  // no MCP tools

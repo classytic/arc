@@ -4,11 +4,7 @@
  * Singleton that tracks all registered resources for introspection.
  */
 
-import { DEFAULT_UPDATE_METHOD } from "../constants.js";
-import type { AggMeasureInput } from "../core/aggregation/types.js";
 import type { ResourceDefinition } from "../core/defineResource.js";
-import type { FieldPermissionMap } from "../permissions/fields.js";
-import type { PipelineConfig, PipelineStep } from "../pipeline/types.js";
 import type {
   IntrospectionData,
   OpenApiSchemas,
@@ -17,6 +13,7 @@ import type {
   ResourcePermissions,
 } from "../types/index.js";
 import type { QueryParserInterface } from "../types/query.js";
+import { describeResource, stringifyMeasureMap } from "./describe.js";
 
 export interface RegisterOptions {
   module?: string;
@@ -24,10 +21,7 @@ export interface RegisterOptions {
   openApiSchemas?: OpenApiSchemas;
 }
 
-/**
- * One enumerated wire route. Matches `ResourceMetadata.routes[]`'s shape so
- * it slots straight into `IntrospectionData` without re-mapping.
- */
+/** One enumerated wire route: the method, path and operation of a `describe` route. */
 export interface RouteRow {
   method: string;
   path: string;
@@ -61,7 +55,7 @@ export class ResourceRegistry {
   /**
    * The live `ResourceDefinition`s that mounted, in registration order — what a host hands to
    * `mcpPlugin({ resources })` or a docs generator instead of re-collecting them. A resource
-   * declaring `skipRegistry` (incl. `customRoutesOnly`) opted out and is absent. Fresh array per call.
+   * declaring `skipRegistry` opted out and is absent. Fresh array per call.
    * One composed module's share: `getModuleResources(fastify, name)` from `@classytic/arc/factory`.
    */
   getDefinitions(): ResourceDefinition<unknown>[] {
@@ -120,7 +114,7 @@ export class ResourceRegistry {
         : null,
       permissions: resource.permissions as ResourcePermissions | undefined,
       presets: resource._appliedPresets ?? [],
-      routes: [], // Populated later by getIntrospection()
+      described: describeResource(resource, options.module),
       customRoutes: (resource.routes ?? []).map((r) => ({
         method: r.method,
         path: r.path,
@@ -172,11 +166,9 @@ export class ResourceRegistry {
       updateMethod: resource.updateMethod,
       disabledRoutes: resource.disabledRoutes ? [...resource.disabledRoutes] : undefined,
       openApiSchemas: options.openApiSchemas,
-      fieldPermissions: extractFieldPermissions(resource.fields),
-      // Live map for request-time masking (realtime feed); metadata twin above.
+      // Live map for request-time masking (realtime feed); `described.fields` is its metadata.
       fields:
         resource.fields && Object.keys(resource.fields).length > 0 ? resource.fields : undefined,
-      pipelineSteps: extractPipelineSteps(resource.pipe),
       rateLimit: resource.rateLimit,
       idempotency: resource.idempotency,
       queryContract: readQueryContract(resource.queryParser),
@@ -203,6 +195,7 @@ export class ResourceRegistry {
             };
           })
         : undefined,
+      facets: resource.facets ? true : undefined,
       // v2.13 — aggregation metadata for OpenAPI + MCP. Measures are
       // serialized to their op-tag form (`'count'` / `'sum:price'`)
       // so the doc layer doesn't have to re-implement IR walking.
@@ -299,103 +292,27 @@ export class ResourceRegistry {
     };
   }
 
-  /**
-   * Get full introspection data
-   *
-   * Routes come from `enumerateRoutes()` so consumers see the complete
-   * surface — CRUD + custom + actions + aggregations — and match what
-   * `getStats()` counts.
-   */
+  /** What `GET /_resources` serves: each resource's `describe` projection, captured at `register()`. */
   getIntrospection(): IntrospectionData {
     return {
-      resources: this.getAll().map((r) => ({
-        name: r.name,
-        displayName: r.displayName,
-        prefix: r.prefix,
-        module: r.module,
-        presets: r.presets,
-        permissions: r.permissions,
-        routes: this.enumerateRoutes(r),
-        events: r.events,
-      })),
+      resources: this.getAll().map((r) => r.described),
       stats: this.getStats(),
       generatedAt: new Date().toISOString(),
     };
   }
 
   /**
-   * Single source of truth for "what routes does this resource expose?".
-   *
-   * Enumerates every wire route the resource will mount on Fastify:
-   *   - default CRUD (respecting `disabledRoutes` + `updateMethod`)
-   *   - host-declared `customRoutes` (alias: `routes`)
-   *   - the unified `POST /:id/action` endpoint when `actions` is set
-   *   - one `GET /:resource/aggregations/:name` per declared aggregation
-   *
-   * Both `getStats()` and `getIntrospection()` consume this list, so a
-   * new route source (e.g. future webhook routes) only has to be added
-   * here — the count and the introspection contract update together.
-   * Mirrors the same set of paths emitted by `docs/openapi.ts`.
+   * Every wire route the resource mounts (CRUD as `updateMethod` and facets mount it, custom
+   * routes, action mounts, aggregations): the routes of its `describe` projection.
    */
   enumerateRoutes(r: RegistryEntry): RouteRow[] {
-    const routes: RouteRow[] = [];
-
-    if (!r.disableDefaultRoutes) {
-      const disabled = new Set(r.disabledRoutes ?? []);
-      const updateMethod = r.updateMethod ?? DEFAULT_UPDATE_METHOD;
-      if (!disabled.has("list")) routes.push({ method: "GET", path: r.prefix, operation: "list" });
-      if (!disabled.has("get"))
-        routes.push({ method: "GET", path: `${r.prefix}/:id`, operation: "get" });
-      if (!disabled.has("create"))
-        routes.push({ method: "POST", path: r.prefix, operation: "create" });
-      if (!disabled.has("update")) {
-        if (updateMethod === "both") {
-          routes.push({ method: "PUT", path: `${r.prefix}/:id`, operation: "update" });
-          routes.push({ method: "PATCH", path: `${r.prefix}/:id`, operation: "update" });
-        } else {
-          routes.push({ method: updateMethod, path: `${r.prefix}/:id`, operation: "update" });
-        }
-      }
-      if (!disabled.has("delete"))
-        routes.push({ method: "DELETE", path: `${r.prefix}/:id`, operation: "delete" });
-    }
-
-    for (const ar of r.customRoutes ?? []) {
-      routes.push({
-        method: ar.method,
-        path: `${r.prefix}${ar.path}`,
-        operation: ar.operation ?? (typeof ar.handler === "string" ? ar.handler : "custom"),
-        handler: typeof ar.handler === "string" ? ar.handler : undefined,
-        summary: ar.summary,
-      });
-    }
-
-    // 2.15.5 — actions can mount under `POST /:id/action` (id-bound,
-    // default) AND/OR `POST /action` (resource-root, `id: false`). Emit
-    // the corresponding row only if at least one action prefers that
-    // mount, so introspection / OpenAPI counts reflect the actual wire
-    // surface. `id` undefined is treated as `true` (legacy default).
-    if (r.actions && r.actions.length > 0) {
-      const hasIdBound = r.actions.some((a) => a.id !== false);
-      const hasIdLess = r.actions.some((a) => a.id === false);
-      if (hasIdBound) {
-        routes.push({ method: "POST", path: `${r.prefix}/:id/action`, operation: "action" });
-      }
-      if (hasIdLess) {
-        routes.push({ method: "POST", path: `${r.prefix}/action`, operation: "action" });
-      }
-    }
-
-    for (const agg of r.aggregations ?? []) {
-      routes.push({
-        method: "GET",
-        path: `${r.prefix}/aggregations/${agg.name}`,
-        operation: `aggregation:${agg.name}`,
-        summary: agg.summary,
-      });
-    }
-
-    return routes;
+    return r.described.routes.map(({ method, path, operation, handler, summary }) => ({
+      method,
+      path,
+      operation,
+      ...(handler !== undefined ? { handler } : {}),
+      ...(summary !== undefined ? { summary } : {}),
+    }));
   }
 
   /**
@@ -449,88 +366,6 @@ export class ResourceRegistry {
     }
     return result;
   }
-}
-
-// ---------------------------------------------------------------------------
-// Helpers for extracting v2.0 metadata
-// ---------------------------------------------------------------------------
-
-function extractFieldPermissions(fields?: FieldPermissionMap): RegistryEntry["fieldPermissions"] {
-  if (!fields || Object.keys(fields).length === 0) return undefined;
-
-  const result: NonNullable<RegistryEntry["fieldPermissions"]> = {};
-  for (const [field, perm] of Object.entries(fields)) {
-    const entry: { type: string; roles?: readonly string[]; redactValue?: unknown } = {
-      type: perm._type,
-    };
-    if (perm.roles?.length) entry.roles = perm.roles;
-    if (perm.redactValue !== undefined) entry.redactValue = perm.redactValue;
-    result[field] = entry;
-  }
-  return result;
-}
-
-function extractPipelineSteps(pipe?: PipelineConfig): RegistryEntry["pipelineSteps"] {
-  if (!pipe) return undefined;
-
-  const steps: PipelineStep[] = [];
-  if (Array.isArray(pipe)) {
-    steps.push(...pipe);
-  } else {
-    const seen = new Set<string>();
-    for (const opSteps of Object.values(pipe)) {
-      if (Array.isArray(opSteps)) {
-        for (const step of opSteps) {
-          const key = `${step._type}:${step.name}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            steps.push(step);
-          }
-        }
-      }
-    }
-  }
-
-  if (steps.length === 0) return undefined;
-
-  return steps.map((s) => ({
-    type: s._type,
-    name: s.name,
-    operations: s.operations ? [...s.operations] : undefined,
-  }));
-}
-
-/**
- * Stringify a measure map for the registry. Object IR (`{ op: 'sum',
- * field: 'price' }`) collapses to its op-tag form (`'sum:price'`) so
- * the OpenAPI / MCP / describe layers can render docs without
- * re-implementing IR walking. Bare `count` (no field) stays `'count'`.
- *
- * Exported so the CLI describe command renders the same string form —
- * single source of truth for "how a measure looks to tooling".
- */
-export function stringifyMeasureMap(
-  measures: Record<string, AggMeasureInput>,
-): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [alias, m] of Object.entries(measures)) {
-    if (typeof m === "string") {
-      out[alias] = m;
-      continue;
-    }
-    if (m.op === "count" && !("field" in m && m.field)) {
-      out[alias] = "count";
-      continue;
-    }
-    if ("field" in m && m.field) {
-      out[alias] = `${m.op}:${m.field}`;
-      continue;
-    }
-    // Defensive — shouldn't reach here for valid measures, but keep
-    // the doc layer non-crashy.
-    out[alias] = m.op;
-  }
-  return out;
 }
 
 /** The allow-lists a query parser declares, or undefined when it declares none. */

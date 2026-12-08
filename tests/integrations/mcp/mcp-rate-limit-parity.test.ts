@@ -245,8 +245,8 @@ describe("resource rate-limit transport parity", () => {
     try {
       const limiter = resolveResourceRateLimiter(app);
       const tools = resourceToTools(resource, { wiring: { rateLimiter: limiter } });
-      const list = tools.find((tool) => tool.name === "list_quota");
-      const get = tools.find((tool) => tool.name === "get_quota");
+      const list = tools.find((tool) => tool.name === "quota_list");
+      const get = tools.find((tool) => tool.name === "quota_get");
       const session = { userId: "mcp-user", organizationId: "org-a", orgRoles: [] };
       const ctx = { session, log: async () => {}, extra: {} };
       const first = await app.inject({ url: "/quotas", headers: { "x-org": "org-a" } });

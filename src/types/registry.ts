@@ -4,6 +4,7 @@
  */
 
 import type { PermissionCheck } from "../permissions/types.js";
+import type { DescribedResource } from "../registry/describe.js";
 import "./base.js";
 import type {
   OpenApiSchemas,
@@ -39,17 +40,15 @@ export interface ResourceMetadata {
     /** The route's `config.idempotency` — `required: true` means a key is mandatory. */
     idempotency?: { required?: boolean; dedup?: "handler"; owner?: string };
   }>;
-  routes: Array<{
-    method: string;
-    path: string;
-    handler?: string;
-    operation?: string;
-    summary?: string;
-  }>;
   events?: string[];
 }
 
 export interface RegistryEntry extends ResourceMetadata {
+  /**
+   * The resource's `describe` projection, captured at `register()`. `/_resources`, the
+   * route enumeration and the resource manifest are views of it.
+   */
+  described: DescribedResource;
   plugin: unknown;
   adapter?: { type: string; name: string } | null;
   events?: string[];
@@ -75,21 +74,11 @@ export interface RegistryEntry extends ResourceMetadata {
   resolvedTenantPurge?: ResolvedTenantPurge;
   openApiSchemas?: OpenApiSchemas;
   registeredAt?: string;
-  /** Field-level permissions metadata (for OpenAPI data) */
-  fieldPermissions?: Record<
-    string,
-    { type: string; roles?: readonly string[]; redactValue?: unknown }
-  >;
   /**
-   * The LIVE field-permission map (2.22) — the same object `defineResource`
-   * consumes, surfaced so request-time consumers (the realtime change feed)
-   * can apply `applyFieldReadPermissions` masking to event payloads without
-   * re-reading the resource definition. `fieldPermissions` above stays the
-   * introspection-safe metadata twin.
+   * The LIVE field-permission map, for request-time masking (the realtime change feed);
+   * `described.fields` is its serializable metadata.
    */
   fields?: import("../permissions/fields.js").FieldPermissionMap;
-  /** Pipeline step names (for OpenAPI data) */
-  pipelineSteps?: Array<{ type: string; name: string; operations?: string[] }>;
   /** Update HTTP method(s) used for this resource */
   updateMethod?: "PUT" | "PATCH" | "both";
   /** Routes disabled for this resource */
@@ -160,6 +149,8 @@ export interface RegistryEntry extends ResourceMetadata {
    * measure aliases) is derived at OpenAPI emission time from
    * `groupBy` + `measures` + `lookups`.
    */
+  /** `true` when the resource mounts `GET /:resource/facets` (under the list route). */
+  facets?: boolean;
   aggregations?: Array<{
     readonly name: string;
     readonly summary?: string;
@@ -212,7 +203,8 @@ export interface RegistryStats {
 }
 
 export interface IntrospectionData {
-  resources: ResourceMetadata[];
+  /** Each registered resource's `describe` projection. */
+  resources: DescribedResource[];
   stats: RegistryStats;
   generatedAt?: string;
 }

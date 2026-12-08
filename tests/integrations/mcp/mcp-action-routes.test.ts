@@ -16,6 +16,7 @@ import { resourceToTools } from "../../../src/integrations/mcp/resourceToTools.j
 import type { ToolDefinition } from "../../../src/integrations/mcp/types.js";
 import { allowPublic } from "../../../src/permissions/index.js";
 import type { PermissionCheck } from "../../../src/types/index.js";
+import { describedStub } from "../../_helpers/described-stub.js";
 
 function denied(): PermissionCheck {
   const fn = (() => ({ effect: "deny", reason: "nope" })) as PermissionCheck;
@@ -67,16 +68,16 @@ describe("MCP: actions → tool generation", () => {
     const tools = resourceToTools(resource);
 
     const names = tools.map((t) => t.name);
-    expect(names).toContain("approve_order");
-    expect(names).toContain("dispatch_order");
+    expect(names).toContain("order_approve");
+    expect(names).toContain("order_dispatch");
     // mcp: false → skipped
-    expect(names).not.toContain("hidden_order");
+    expect(names).not.toContain("order_hidden");
   });
 
   it("action tool has id in input schema", () => {
     const resource = makeResourceWithActions();
     const tools = resourceToTools(resource);
-    const approveTool = tools.find((t) => t.name === "approve_order");
+    const approveTool = tools.find((t) => t.name === "order_approve");
 
     expect(approveTool).toBeDefined();
     expect(approveTool?.inputSchema?.id).toBeDefined();
@@ -85,7 +86,7 @@ describe("MCP: actions → tool generation", () => {
   it("action tool with schema has action-specific fields in input", () => {
     const resource = makeResourceWithActions();
     const tools = resourceToTools(resource);
-    const dispatchTool = tools.find((t) => t.name === "dispatch_order");
+    const dispatchTool = tools.find((t) => t.name === "order_dispatch");
 
     expect(dispatchTool).toBeDefined();
     expect(dispatchTool?.inputSchema?.id).toBeDefined();
@@ -95,7 +96,7 @@ describe("MCP: actions → tool generation", () => {
   it("action tool uses description from ActionDefinition", () => {
     const resource = makeResourceWithActions();
     const tools = resourceToTools(resource);
-    const dispatchTool = tools.find((t) => t.name === "dispatch_order");
+    const dispatchTool = tools.find((t) => t.name === "order_dispatch");
 
     expect(dispatchTool?.description).toBe("Dispatch the order");
   });
@@ -103,7 +104,7 @@ describe("MCP: actions → tool generation", () => {
   it("action tool has destructiveHint by default", () => {
     const resource = makeResourceWithActions();
     const tools = resourceToTools(resource);
-    const approveTool = tools.find((t) => t.name === "approve_order");
+    const approveTool = tools.find((t) => t.name === "order_approve");
 
     expect(approveTool?.annotations?.destructiveHint).toBe(true);
   });
@@ -113,8 +114,8 @@ describe("MCP: actions → tool generation", () => {
     const tools = resourceToTools(resource, { toolNamePrefix: "myapp" });
 
     const names = tools.map((t) => t.name);
-    expect(names).toContain("myapp_approve_order");
-    expect(names).toContain("myapp_dispatch_order");
+    expect(names).toContain("myapp_order_approve");
+    expect(names).toContain("myapp_order_dispatch");
   });
 });
 
@@ -139,7 +140,7 @@ describe("MCP: action tool handler execution", () => {
     });
 
     const tools = resourceToTools(resource);
-    const tool = tools.find((t) => t.name === "process_order") as ToolDefinition;
+    const tool = tools.find((t) => t.name === "order_process") as ToolDefinition;
     expect(tool).toBeDefined();
 
     const result = await tool.handler(
@@ -170,7 +171,7 @@ describe("MCP: action tool handler execution", () => {
     });
 
     const tools = resourceToTools(resource);
-    const tool = tools.find((t) => t.name === "secret_order") as ToolDefinition;
+    const tool = tools.find((t) => t.name === "order_secret") as ToolDefinition;
 
     const result = await tool.handler(
       { id: "123" },
@@ -201,7 +202,7 @@ describe("MCP: action tool handler execution", () => {
     });
 
     const tools = resourceToTools(resource);
-    const tool = tools.find((t) => t.name === "boom_order") as ToolDefinition;
+    const tool = tools.find((t) => t.name === "order_boom") as ToolDefinition;
 
     const result = await tool.handler(
       { id: "123" },
@@ -245,7 +246,7 @@ describe("MCP: route-level mcp metadata", () => {
     const tools = resourceToTools(resource);
     const names = tools.map((t) => t.name);
 
-    expect(names).not.toContain("get_stats_order");
+    expect(names).not.toContain("order_get_stats");
     expect(names.some((n) => n.includes("export"))).toBe(true);
   });
 
@@ -296,7 +297,7 @@ describe("MCP: action tool uses buildRequestContext (shared with CRUD tools)", (
     });
 
     const tools = resourceToTools(resource);
-    const tool = tools.find((t) => t.name === "check_order") as ToolDefinition;
+    const tool = tools.find((t) => t.name === "order_check") as ToolDefinition;
 
     await tool.handler(
       { id: "123" },
@@ -332,7 +333,7 @@ describe("MCP: action tool uses buildRequestContext (shared with CRUD tools)", (
     });
 
     const tools = resourceToTools(resource);
-    const tool = tools.find((t) => t.name === "check_order") as ToolDefinition;
+    const tool = tools.find((t) => t.name === "order_check") as ToolDefinition;
 
     await tool.handler({ id: "123" }, { session: null, log: async () => {}, extra: {} });
 
@@ -356,7 +357,7 @@ describe("MCP: action tool uses buildRequestContext (shared with CRUD tools)", (
     });
 
     const tools = resourceToTools(resource);
-    const tool = tools.find((t) => t.name === "inspect_order") as ToolDefinition;
+    const tool = tools.find((t) => t.name === "order_inspect") as ToolDefinition;
 
     await tool.handler(
       { id: "ord-99", extra: "value" },
@@ -400,7 +401,7 @@ describe("MCP: action tool evaluatePermission honors scope + filters", () => {
     });
 
     const tools = resourceToTools(resource);
-    const tool = tools.find((t) => t.name === "enrich_order") as ToolDefinition;
+    const tool = tools.find((t) => t.name === "order_enrich") as ToolDefinition;
 
     // Null session → public scope → scopeOverride applies
     await tool.handler({ id: "123" }, { session: null, log: async () => {}, extra: {} });
@@ -432,7 +433,7 @@ describe("MCP: action tool evaluatePermission honors scope + filters", () => {
     });
 
     const tools = resourceToTools(resource);
-    const tool = tools.find((t) => t.name === "filtered_order") as ToolDefinition;
+    const tool = tools.find((t) => t.name === "order_filtered") as ToolDefinition;
 
     await tool.handler(
       { id: "123" },
@@ -456,7 +457,7 @@ describe("MCP: OpenAPI action auth respects actionPermissions fallback", () => {
       prefix: "/invoices",
       presets: [],
       permissions: {},
-      routes: [],
+      described: describedStub("invoice", "/invoices"),
       actions: [{ name: "finalize" }],
       actionPermissions: requireAuth,
       plugin: () => {},
@@ -479,7 +480,7 @@ describe("MCP: OpenAPI action auth respects actionPermissions fallback", () => {
       prefix: "/widgets",
       presets: [],
       permissions: {},
-      routes: [],
+      described: describedStub("widget", "/widgets"),
       actions: [{ name: "toggle", permissions: allowPublic() }],
       actionPermissions: allowPublic(),
       plugin: () => {},

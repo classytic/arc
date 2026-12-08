@@ -14,6 +14,10 @@ export type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /** MCP tool configuration for a route or action. */
 export interface RouteMcpConfig {
+  /** The whole tool name (default `<resource>_<operation>`); no prefix is added. */
+  readonly name?: string;
+  /** Display name clients show (`title` in `tools/list`). */
+  readonly title?: string;
   /** Override auto-generated tool description */
   readonly description?: string;
   /** MCP tool annotations */

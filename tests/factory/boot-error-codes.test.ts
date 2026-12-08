@@ -9,7 +9,12 @@ import type { CreateAppOptions } from "../../src/factory/types/index.js";
 import { declareRuntimeCapability } from "../../src/utils/runtimeCapabilities.js";
 
 async function refusal(options: CreateAppOptions): Promise<ArcBootError> {
-  const err = await createApp({ logger: false, auth: false, ...options }).then(
+  const err = await createApp({
+    underPressure: false,
+    logger: false,
+    auth: false,
+    ...options,
+  }).then(
     async (app) => {
       await app.close();
       return undefined;

@@ -281,16 +281,16 @@ describe("MCP tool schemas from ArcQueryParser", () => {
   it("generates all 5 CRUD tools", () => {
     expect(tools).toHaveLength(5);
     expect(tools.map((t) => t.name)).toEqual([
-      "list_tasks",
-      "get_task",
-      "create_task",
-      "update_task",
-      "delete_task",
+      "task_list",
+      "task_get",
+      "task_create",
+      "task_update",
+      "task_delete",
     ]);
   });
 
   it("list tool has filterable fields from ArcQueryParser in schema", () => {
-    const listTool = tools.find((t) => t.name === "list_tasks")!;
+    const listTool = tools.find((t) => t.name === "task_list")!;
     expect(toolInputShape(listTool.inputSchema)).toHaveProperty("status");
     expect(toolInputShape(listTool.inputSchema)).toHaveProperty("priority");
     expect(toolInputShape(listTool.inputSchema)).toHaveProperty("assignee");
@@ -299,27 +299,27 @@ describe("MCP tool schemas from ArcQueryParser", () => {
   });
 
   it("list tool description includes filterable fields", () => {
-    const listTool = tools.find((t) => t.name === "list_tasks")!;
+    const listTool = tools.find((t) => t.name === "task_list")!;
     expect(listTool.description).toContain("status");
     expect(listTool.description).toContain("priority");
     expect(listTool.description).toContain("Filterable fields");
   });
 
   it("list tool description includes operators", () => {
-    const listTool = tools.find((t) => t.name === "list_tasks")!;
+    const listTool = tools.find((t) => t.name === "task_list")!;
     expect(listTool.description).toContain("eq, ne, in");
     expect(listTool.description).toContain("Filter operators");
   });
 
   it("list tool description includes sortable fields", () => {
-    const listTool = tools.find((t) => t.name === "list_tasks")!;
+    const listTool = tools.find((t) => t.name === "task_list")!;
     expect(listTool.description).toContain("title");
     expect(listTool.description).toContain("createdAt");
     expect(listTool.description).toContain("Sortable fields");
   });
 
   it("create tool excludes systemManaged fields", () => {
-    const createTool = tools.find((t) => t.name === "create_task")!;
+    const createTool = tools.find((t) => t.name === "task_create")!;
     expect(createTool.inputSchema).toHaveProperty("title");
     expect(createTool.inputSchema).toHaveProperty("status");
     expect(createTool.inputSchema).not.toHaveProperty("createdAt");
@@ -375,17 +375,17 @@ describe("MCP end-to-end with ArcQueryParser + in-memory store", () => {
     const tools = await client.listTools();
     expect(tools.map((t) => t.name)).toEqual(
       expect.arrayContaining([
-        "list_tasks",
-        "get_task",
-        "create_task",
-        "update_task",
-        "delete_task",
+        "task_list",
+        "task_get",
+        "task_create",
+        "task_update",
+        "task_delete",
       ]),
     );
   });
 
   it("list_tasks returns all items", async () => {
-    const result = await client.callTool("list_tasks", {});
+    const result = await client.callTool("task_list", {});
     expect(result.isError).toBeFalsy();
     const data = JSON.parse(result.content[0]?.text);
     expect(data.data).toHaveLength(3);
@@ -393,7 +393,7 @@ describe("MCP end-to-end with ArcQueryParser + in-memory store", () => {
   });
 
   it("list_tasks filters by status", async () => {
-    const result = await client.callTool("list_tasks", { status: "open" });
+    const result = await client.callTool("task_list", { status: "open" });
     expect(result.isError).toBeFalsy();
     const data = JSON.parse(result.content[0]?.text);
     expect(data.data).toHaveLength(1);
@@ -401,14 +401,14 @@ describe("MCP end-to-end with ArcQueryParser + in-memory store", () => {
   });
 
   it("list_tasks filters by assignee", async () => {
-    const result = await client.callTool("list_tasks", { assignee: "alice" });
+    const result = await client.callTool("task_list", { assignee: "alice" });
     expect(result.isError).toBeFalsy();
     const data = JSON.parse(result.content[0]?.text);
     expect(data.data).toHaveLength(2);
   });
 
   it("list_tasks filters by priority", async () => {
-    const result = await client.callTool("list_tasks", { priority: "high" });
+    const result = await client.callTool("task_list", { priority: "high" });
     expect(result.isError).toBeFalsy();
     const data = JSON.parse(result.content[0]?.text);
     expect(data.data).toHaveLength(1);
@@ -416,7 +416,7 @@ describe("MCP end-to-end with ArcQueryParser + in-memory store", () => {
   });
 
   it("create_task creates via MCP", async () => {
-    const result = await client.callTool("create_task", {
+    const result = await client.callTool("task_create", {
       title: "Review PR",
       status: "open",
       priority: "medium",
@@ -428,21 +428,21 @@ describe("MCP end-to-end with ArcQueryParser + in-memory store", () => {
   });
 
   it("get_task retrieves by ID", async () => {
-    const result = await client.callTool("get_task", { id: "1" });
+    const result = await client.callTool("task_get", { id: "1" });
     expect(result.isError).toBeFalsy();
     const data = JSON.parse(result.content[0]?.text);
     expect(data.data?.title || data.title).toBe("Write tests");
   });
 
   it("update_task updates via MCP", async () => {
-    const result = await client.callTool("update_task", { id: "1", status: "done" });
+    const result = await client.callTool("task_update", { id: "1", status: "done" });
     expect(result.isError).toBeFalsy();
     expect(store.find((t) => t._id === "1")?.status).toBe("done");
   });
 
   it("delete_task deletes via MCP", async () => {
     const countBefore = store.length;
-    const result = await client.callTool("delete_task", { id: "1" });
+    const result = await client.callTool("task_delete", { id: "1" });
     expect(result.isError).toBeFalsy();
     expect(store).toHaveLength(countBefore - 1);
     expect(store.find((t) => t._id === "1")).toBeUndefined();

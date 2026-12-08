@@ -209,10 +209,10 @@ describe("ResourceRegistry", () => {
     expect(intro.resources).toHaveLength(1);
     expect(intro.resources[0].routes).toEqual([
       {
+        kind: "aggregation",
         method: "GET",
         path: "/metrics/aggregations/dailyRevenue",
         operation: "aggregation:dailyRevenue",
-        summary: undefined,
       },
     ]);
   });

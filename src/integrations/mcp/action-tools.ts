@@ -4,7 +4,7 @@
  * Arc resources can declare `actions: { approve: fn, … }` — declarative
  * operations that REST routes dispatch through `executeAction(id, name, data)`.
  * This file translates those entries into MCP tools: one tool per action,
- * named `{action}_{resource}`, with input schema built from the action's
+ * named `{resource}_{action}`, with input schema built from the action's
  * own schema (if provided) plus a mandatory `id` param.
  *
  * Permission evaluation + request-context hydration share the exact same
@@ -25,7 +25,11 @@ import type {
   ResourcePermissions,
 } from "../../types/index.js";
 import { NotFoundError } from "../../utils/errors.js";
-import { buildRequestContext, type McpContextExtras } from "./buildRequestContext.js";
+import {
+  actionHandlerRequest,
+  buildRequestContext,
+  type McpContextExtras,
+} from "./buildRequestContext.js";
 import {
   auditToolAction,
   idempotencyKeyRequiredResult,
@@ -41,6 +45,7 @@ import {
   toCallToolError,
   toCallToolSuccess,
 } from "./tool-helpers.js";
+import { mcpToolName } from "./toolNames.js";
 import type { CallToolResult, McpExecutionWiring, ToolDefinition } from "./types.js";
 
 /** What the action's HTTP route enforces, resolved once at tool generation. */
@@ -67,9 +72,7 @@ export interface ActionToolParity {
  * `additionalProperties: false` schema registers as `z.strictObject` (see
  * `resourceToTools`), so the SDK refuses unknown keys before the handler runs.
  */
-export function convertActionSchemaToZod(
-  raw: Record<string, unknown>,
-): Record<string, z.ZodTypeAny> {
+export function convertActionSchemaToZod(raw: Record<string, unknown>): Record<string, z.ZodType> {
   const ir = actionSchemaIR(raw);
   return schemaIRToZodShape(ir);
 }
@@ -125,7 +128,8 @@ export function createActionToolHandler(
 ): ToolDefinition["handler"] {
   const wiring = extras?.wiring;
   const parity = extras?.parity;
-  const toolName = parity?.toolName ?? `${actionName}_${resourceName}`;
+  const toolName =
+    parity?.toolName ?? mcpToolName({ resource: resourceName, operation: actionName });
   const contextExtras: McpContextExtras | undefined = wiring
     ? {
         tenantMiddlewares: extras?.tenantMiddlewares,
@@ -227,7 +231,11 @@ export function createActionToolHandler(
       }
       if (
         parity?.allow &&
-        !(await parity.allow(session, (reqCtx.metadata as ArcInternalMetadata)._scope))
+        !(await parity.allow(
+          session,
+          (reqCtx.metadata as ArcInternalMetadata)._scope,
+          ctx.clientAddress,
+        ))
       )
         return rateLimitedResult(toolName);
       const run = async (): Promise<CallToolResult> => {
@@ -240,9 +248,9 @@ export function createActionToolHandler(
                 ...reqCtx,
                 arc: { ...(reqCtx as { arc?: Record<string, unknown> }).arc, actionTarget: target },
               };
-        const req = idempotencyKey === undefined ? withTarget : { ...withTarget, idempotencyKey };
-        // Pass the full IRequestContext as `req` so action handlers see user,
-        // scope, metadata, and filters in the same shape as the HTTP path.
+        const req = actionHandlerRequest(
+          idempotencyKey === undefined ? withTarget : { ...withTarget, idempotencyKey },
+        );
         const result = await handler(id, data, req);
         if (parity?.audit) {
           await auditToolAction(wiring?.audit, {

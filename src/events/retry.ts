@@ -29,6 +29,7 @@
  * ```
  */
 
+import { withFreshIdentityMap } from "../context/identityMap.js";
 import type {
   DeadLetteredEvent,
   DomainEvent,
@@ -164,7 +165,8 @@ export function withRetry<T = unknown>(
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        await handler(event);
+        // A retried attempt reads afresh: rows the failed attempt read may be what made it fail.
+        await (attempt === 0 ? handler(event) : withFreshIdentityMap(() => handler(event)));
         return; // Success
       } catch (err) {
         const error = err instanceof Error ? err : new Error(String(err));

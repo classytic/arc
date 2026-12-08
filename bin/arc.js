@@ -11,7 +11,8 @@
  *   arc introspect                    Show all registered resources
  *   arc describe <entry-file>        Output JSON metadata for AI agents
  *   arc docs [output-path]            Export OpenAPI specification
- *   arc doctor                        Check environment and dependencies
+ *   arc doctor [entry] [--json]       Check environment, dependencies and arc pitfalls
+ *   arc agents-md [--check]           Keep the arc block in AGENTS.md current
  *
  * Examples:
  *   arc init my-api
@@ -60,10 +61,11 @@ const COMMAND_ALIASES = { new: 'init', g: 'generate', i: 'introspect', desc: 'de
 const COMMAND_HELP = {
   init: 'Usage: arc init [name] [--jwt|--better-auth] [--mongokit|--custom] [--api-key|--no-api-key] [--session cookie|bearer|both]\n            [--multi|--single] [--js] [--edge] [--docker|--no-docker] [--skip-install] [--force]\n  Scaffold a new arc project (prompts when run in a TTY without a name).',
   generate: 'Usage: arc generate <resource|controller|model|repository|schemas|mcp> <name> [--mcp]\n  Aliases: g; types r/c/m/repo/s. Name must be kebab-case (letters, digits, hyphens).',
-  introspect: 'Usage: arc introspect <entry-file>\n  Print a human-readable summary of the resources an entry file exports.',
-  describe: 'Usage: arc describe <entry-file> [--json] [--pretty] [--entry <file>]\n  Describe resources; --json emits machine output for AI agents.',
+  introspect: 'Usage: arc introspect <entry-file>\n  Alias of `arc describe <entry-file> --text`: a human-readable summary of the resources an entry file exports.',
+  describe: 'Usage: arc describe <entry-file> [resource] [--json] [--pretty] [--text]\n  The arc-describe/v2 projection; --json for AI agents, --text for people.',
   docs: 'Usage: arc docs <entry-file> [output.json] [--entry <file>]\n  Export the generated OpenAPI document.',
-  doctor: 'Usage: arc doctor\n  Diagnose common arc setup issues (exit 1 on hard failures).',
+  doctor: 'Usage: arc doctor [entry-file] [--json] [--fix]\n  Diagnose arc setup and, given an entry, arc pitfalls in its resources (exit 1 on a failure).',
+  'agents-md': 'Usage: arc agents-md [file] [--check]\n  Write (or with --check, verify) the arc block in AGENTS.md for the installed arc.',
 };
 
 /**
@@ -125,6 +127,10 @@ async function main() {
 
       case 'doctor':
         await handleDoctor(subcommand ? [subcommand, ...rest] : rest);
+        break;
+
+      case 'agents-md':
+        await handleAgentsMd(subcommand ? [subcommand, ...rest] : rest);
         break;
 
       default:
@@ -206,8 +212,9 @@ async function handleIntrospect(rawArgs) {
   const args = normalizeArgs(rawArgs);
   const { entryPath, filteredArgs } = extractEntryArg(args);
 
-  const { introspect } = await import('../dist/cli/commands/introspect.mjs');
-  await introspect(entryPath ? [entryPath, ...filteredArgs] : filteredArgs);
+  // `introspect` is `describe --text`.
+  const { describe } = await import('../dist/cli/commands/describe.mjs');
+  await describe([...(entryPath ? [entryPath] : []), ...filteredArgs, '--text']);
 }
 
 async function handleDescribe(rawArgs) {
@@ -226,6 +233,11 @@ async function handleDocs(rawArgs) {
 async function handleDoctor(rawArgs) {
   const { doctor } = await import('../dist/cli/commands/doctor.mjs');
   await doctor(rawArgs);
+}
+
+async function handleAgentsMd(rawArgs) {
+  const { agentsMd } = await import('../dist/cli/commands/agentsMd.mjs');
+  await agentsMd(rawArgs);
 }
 
 
@@ -408,7 +420,8 @@ COMMANDS
   introspect, i   Show all registered resources
   describe, desc  Output JSON metadata for AI agents
   docs, d         Export OpenAPI specification
-  doctor          Check environment and dependencies
+  doctor          Check environment, dependencies and arc pitfalls
+  agents-md       Keep the arc block in AGENTS.md current
 
 GLOBAL OPTIONS
   --entry, -e <path>       Entry file to load before running command

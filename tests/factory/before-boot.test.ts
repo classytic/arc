@@ -17,6 +17,7 @@ describe("createApp — beforeBoot lifecycle slot", () => {
     const order: string[] = [];
 
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       beforeBoot: async () => {
@@ -56,6 +57,7 @@ describe("createApp — beforeBoot lifecycle slot", () => {
   it("a throwing beforeBoot aborts boot before any Fastify instance work", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         beforeBoot: () => {
@@ -68,6 +70,7 @@ describe("createApp — beforeBoot lifecycle slot", () => {
   it("a returned disposer runs once on close, AFTER every plugin's onClose", async () => {
     const order: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       beforeBoot: () => () => void order.push("dispose"),
@@ -84,6 +87,7 @@ describe("createApp — beforeBoot lifecycle slot", () => {
     let disposed = 0;
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         beforeBoot: () => () => void disposed++,
@@ -97,6 +101,7 @@ describe("createApp — beforeBoot lifecycle slot", () => {
     let disposed = 0;
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         beforeBoot: () => () => void disposed++,
@@ -109,7 +114,7 @@ describe("createApp — beforeBoot lifecycle slot", () => {
   });
 
   it("boots normally when beforeBoot is omitted", async () => {
-    const app = await createApp({ auth: false, logger: false });
+    const app = await createApp({ underPressure: false, auth: false, logger: false });
     expect(app).toBeDefined();
     await app.close();
   });

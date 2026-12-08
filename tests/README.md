@@ -7,15 +7,15 @@ lane). Type assertions compile in their own `tsc` lane — see below.
 
 ## Lanes
 
-| Script | Scope | When |
-|---|---|---|
-| `test:fast` | core, hooks, utils, plugins, cache, events | inner loop |
-| `test:contract` | `contract/` (incl. `.env`-gated live Redis), `adapters/` (real kits: mongokit, sqlitekit, pgkit, Better Auth), `types/` | adapter/API contracts |
-| `test:integration` | `integrations/`, `factory/`, `auth/` | wiring against mocks (BullMQ, transports) |
-| `test:e2e` | `e2e/`, `scenarios/`, `smoke/` | full apps over `inject()` |
-| `test:reliability` | cache, events, migrations, schedules, health, breaker, compensation, jobs-timeout | the failure-safety surface |
-| `test:changed` | `vitest run --changed` | pre-commit |
-| `test:main` / `test:ci` | everything / everything + perf | release gate only — never during dev |
+| Script                  | Scope                                                                                                                   | When                                      |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `test:fast`             | core, hooks, utils, plugins, cache, events                                                                              | inner loop                                |
+| `test:contract`         | `contract/` (incl. `.env`-gated live Redis), `adapters/` (real kits: mongokit, sqlitekit, pgkit, Better Auth), `types/` | adapter/API contracts                     |
+| `test:integration`      | `integrations/`, `factory/`, `auth/`                                                                                    | wiring against mocks (BullMQ, transports) |
+| `test:e2e`              | `e2e/`, `scenarios/`, `smoke/`                                                                                          | full apps over `inject()`                 |
+| `test:reliability`      | cache, events, migrations, schedules, health, breaker, compensation, jobs-timeout                                       | the failure-safety surface                |
+| `test:changed`          | `vitest run --changed`                                                                                                  | pre-commit                                |
+| `test:main` / `test:ci` | everything / everything + perf                                                                                          | release gate only — never during dev      |
 
 Targeted runs beat lanes during dev: `npx vitest run tests/<area>/file.test.ts`.
 The change→suite mapping table lives in [CLAUDE.md](../CLAUDE.md).

@@ -242,6 +242,19 @@ describe("BaseController", () => {
       expect(response.data?.total).toBeGreaterThanOrEqual(3);
     });
 
+    it("reports a limit the resource clamped: `limit` is the cap and `warning` names the ask", async () => {
+      await Model.create([{ name: "A" }, { name: "B" }, { name: "C" }]);
+      const capped = new BaseController(repository, {
+        resourceName: "product",
+        maxLimit: 2,
+      });
+      const response = await capped.list(createReq(hooks, { query: { limit: "5" } }));
+      expect(response.data?.limit).toBe(2);
+      expect((response.data as { warning?: string }).warning).toMatch(
+        /Requested limit 5 exceeds this resource's cap; returning 2/,
+      );
+    });
+
     it("should support filtering", async () => {
       await Model.create([
         { name: "Expensive Product", price: 1000 },

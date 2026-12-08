@@ -27,11 +27,11 @@
   },
   "peerDependencies": {
     "@classytic/arc": ">=2.46.0",
-    "@classytic/primitives": ">=0.31.0",
-    "zod": ">=4.1.0"
+    "@classytic/primitives": ">=0.41.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "zod": "^4.4.0"
+    "zod": "^4.6.7"
   },
   "license": "MIT",
   "author": "Classytic",
@@ -46,7 +46,8 @@ Solo package (no workspace gate): `"prepublishOnly": "npm run typecheck && npm r
 | Field | Holds | Range |
 |---|---|---|
 | `dependencies` | nothing, or a private helper the host must never control | `^` |
-| `peerDependencies` | `@classytic/arc`, `@classytic/primitives`, `@classytic/repo-core`, kits, `fastify`, `zod` | `>=` floor, no upper bound |
+| `peerDependencies` | `@classytic/arc`, `@classytic/primitives`, `@classytic/repo-core`, kits | `>=` floor, no upper bound |
+| `peerDependencies` | third-party peers: `fastify`, `zod`, `@fastify/*` | `^` on the major the suite runs; a new major is admitted only after it is tested |
 | `peerDependenciesMeta` | `{ "<name>": { "optional": true } }` for peers only some hosts use | none |
 | `devDependencies` | the versions the test suite runs against | `^`, floor at or above the peer floor |
 

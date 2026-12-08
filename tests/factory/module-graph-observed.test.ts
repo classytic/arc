@@ -4,13 +4,14 @@
  */
 import { createEvent } from "@classytic/primitives/events";
 import { describe, expect, it } from "vitest";
-import { EventOutbox, MemoryOutboxStore } from "../../src/events/outbox.js";
 import type { DomainEvent, EventTransport } from "../../src/events/EventTransport.js";
+import { EventOutbox, MemoryOutboxStore } from "../../src/events/outbox.js";
 import { createApp, defineModule } from "../../src/factory/index.js";
 
 describe("undeclared events — observed at the transport", () => {
   it("records a published name no module owns; ignores declared, external and arc's own", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       moduleGraph: { events: "warn", externalEvents: ["webhook:*"] },

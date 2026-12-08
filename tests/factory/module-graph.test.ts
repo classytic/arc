@@ -98,6 +98,7 @@ describe("LazyBridge — decided before it is imported", () => {
   it("boots through createApp without importing the dropped bridge", async () => {
     let loaded = false;
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -182,6 +183,7 @@ describe("createApp — the module graph at boot", () => {
   it("an inactive bridge never subscribes — switching a domain off needs no gate code", async () => {
     const seen: string[] = [];
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       modules: [
@@ -212,6 +214,7 @@ describe("createApp — the module graph at boot", () => {
   it("strict mode REFUSES to boot a consumer with no publisher", async () => {
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         moduleGraph: { events: "strict" },
@@ -229,6 +232,7 @@ describe("createApp — the module graph at boot", () => {
     const graphLines = async (preset: "production" | undefined) => {
       const lines: string[] = [];
       const app = await createApp({
+        underPressure: false,
         ...(preset ? { preset, runtime: "memory" as const } : {}),
         auth: { type: "jwt", jwt: { secret: "a-test-secret-that-is-at-least-32-characters" } },
         logger: { level: "warn", stream: { write: (s: string) => void lines.push(s) } } as never,
@@ -249,6 +253,7 @@ describe("createApp — the module graph at boot", () => {
 
   it("publishes the resolved graph and renders it as a map", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       moduleGraph: { events: "strict" },

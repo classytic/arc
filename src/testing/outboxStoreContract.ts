@@ -549,6 +549,33 @@ export function runOutboxStoreContract(name: string, setup: OutboxStoreContractS
       });
     });
 
+    describe("discard", () => {
+      it("closes a dead-lettered event by decision: off the worklist, never published", async ({
+        skip,
+      }) => {
+        if (!store.fail || !store.discard) return skip();
+        const [e] = await seed(1);
+        const id = idOf(e as DomainEvent);
+        await store.fail(id, { message: "fatal" }, { deadLetter: true });
+
+        const discarded = await store.discard(id, { reason: "posted by hand", actorId: "u-1" });
+        expect(discarded?.meta.id).toBe(id);
+        expect(discarded?.type).toBe((e as DomainEvent).type);
+
+        expect((await store.getPending(10)).length).toBe(0);
+        if (store.countByStatus) expect(await store.countByStatus("dead_letter")).toBe(0);
+        if (store.getDeadLettered) expect(await store.getDeadLettered(10)).toEqual([]);
+      });
+
+      it("REFUSES a pending event, and is null for an unknown id", async ({ skip }) => {
+        if (!store.discard) return skip();
+        const [e] = await seed(1);
+        expect(await store.discard(idOf(e as DomainEvent), { reason: "no" })).toBeNull();
+        expect(await store.discard("no-such-event", { reason: "no" })).toBeNull();
+        expect((await store.getPending(10)).length).toBe(1);
+      });
+    });
+
     describe("countByStatus", () => {
       it("counts pending, and moves the count as events are delivered", async ({ skip }) => {
         if (!store.countByStatus) return skip();

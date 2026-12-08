@@ -9,11 +9,12 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runScopedDir } from "../_support/fixture-dir.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 // Inside the repo so the emitted declarations resolve zod / fastify from node_modules.
-const WORK = path.join(ROOT, "node_modules", ".cache", "arc-crud-input-exact");
+const WORK = runScopedDir(path.join(ROOT, "node_modules", ".cache"), "arc-crud-input-exact-");
 const TSC = path.join(ROOT, "node_modules", "typescript", "bin", "tsc");
 
 const CONSUMER = `
@@ -67,6 +68,7 @@ describe("crudInput under exactOptionalPropertyTypes (G-M1-1)", () => {
     expect(emitted).toBe("");
     writeFileSync(path.join(WORK, "consumer.ts"), CONSUMER);
   }, 120_000);
+  afterAll(() => rmSync(WORK, { recursive: true, force: true }));
 
   it("the declared return spreads into defineResource in a host with the flag on", () => {
     const out = tsc([

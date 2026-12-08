@@ -184,10 +184,8 @@ export async function createProjectStructure(
     files["wrangler.toml"] = wranglerTemplate(config);
   }
 
-  // Agent guidance — ALWAYS emitted (2.22). AI coding agents decide from
-  // training priors + what's in context; this file is the in-context signal
-  // that stops them hand-rolling what arc provides. See templates/agents.ts.
-  files["CLAUDE.md"] = agentsGuideTemplate(config);
+  // Agent guidance: AGENTS.md (arc's managed block + app notes) and CLAUDE.md importing it.
+  Object.assign(files, agentsGuideTemplate(config));
 
   // Save project config for CLI tools (generate, etc.)
   files[".arcrc"] = `${JSON.stringify(

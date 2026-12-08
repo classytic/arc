@@ -2,8 +2,9 @@
  * Strict canonicalizer + digests — Date handling and rejection of ambiguous
  * values a plain JSON-shaped stringify would silently mishash.
  */
-import { describe, expect, it } from "vitest";
+
 import { canonicalJson } from "@classytic/primitives/canonical";
+import { describe, expect, it } from "vitest";
 import { computeManifestDigest } from "../../src/cleanup/index.js";
 
 describe("canonicalJson", () => {

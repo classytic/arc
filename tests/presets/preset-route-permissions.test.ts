@@ -165,7 +165,8 @@ describe.each(CASES)("preset route permission â€” $preset", (c) => {
     } catch (error) {
       thrown = error;
     }
-    expect((thrown as { code?: string }).code).toBe("preset-route-public-by-omission");
+    const codes = (thrown as { problems: { code: string }[] }).problems.map((p) => p.code);
+    expect(codes).toContain("preset-route-public-by-omission");
     const message = (thrown as Error).message;
     expect(message).toMatch(/Resource 'prp\d+'/);
     expect(message).toContain(`preset '${c.preset}' route ${c.method} ${c.path}`);

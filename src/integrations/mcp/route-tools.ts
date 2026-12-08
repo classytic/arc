@@ -274,7 +274,11 @@ export function createCustomRouteHandler(
 
       if (
         options.allow &&
-        !(await options.allow(session, (reqCtx.metadata as ArcInternalMetadata)._scope))
+        !(await options.allow(
+          session,
+          (reqCtx.metadata as ArcInternalMetadata)._scope,
+          _ctx.clientAddress,
+        ))
       )
         return rateLimitedResult(operationName);
 
@@ -333,19 +337,19 @@ export function createCustomRouteHandler(
 
         // String-handler case — look up on the controller.
         if (!ctrl) {
-          return {
-            content: [
-              { type: "text", text: `Handler "${handlerName}" has no controller available` },
-            ],
-            isError: true,
-          };
+          return toCallToolError({
+            code: "arc.internal_error",
+            message: `Handler "${handlerName}" has no controller available`,
+            status: 500,
+          });
         }
         const method = ctrl[handlerName];
         if (typeof method !== "function") {
-          return {
-            content: [{ type: "text", text: `Handler "${handlerName}" not found on controller` }],
-            isError: true,
-          };
+          return toCallToolError({
+            code: "arc.internal_error",
+            message: `Handler "${handlerName}" not found on controller`,
+            status: 500,
+          });
         }
         return emit(await method(callCtx));
       };

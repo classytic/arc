@@ -8,6 +8,7 @@
  */
 
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { clientAddress } from "../../scope/clientAddress.js";
 import {
   createTenantKeyGenerator,
   ipBucket,
@@ -89,7 +90,7 @@ export function buildRateLimitOpts(input: Record<string, unknown>): Record<strin
     // matching them; compare it against the client IP as well as the key.
     if (Array.isArray(allowList)) {
       const list = allowList;
-      allowList = (req, key) => list.includes(key) || list.includes(req.ip);
+      allowList = (req, key) => list.includes(key) || list.includes(clientAddress(req));
     }
   }
 
@@ -203,10 +204,12 @@ export function installIpCeiling(
     | ((options: Record<string, unknown>) => CeilingLimiter)
     | undefined;
   if (typeof create !== "function") return;
+  // A coarse flood guard needs no burst shaping: it counts fixed windows whatever the app uses.
   const limiter = create.call(fastify, {
     max: ceiling.max,
     timeWindow: ceiling.timeWindow,
-    keyGenerator: (req: FastifyRequest) => `arc-ip-ceiling:${ipBucket(req.ip)}`,
+    algorithm: "fixed",
+    keyGenerator: (req: FastifyRequest) => `arc-ip-ceiling:${ipBucket(clientAddress(req))}`,
   });
   const onExceeded =
     typeof opts.onExceeded === "function"

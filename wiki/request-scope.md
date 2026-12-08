@@ -41,7 +41,7 @@ Never reach into `scope.userId` or `scope.organizationId` directly — shape cha
 
 ## Elevation
 
-`x-arc-scope: platform` upgrades `member` → `elevated` if permission granted. Every successful elevation emits `arc.scope.elevated` on `fastify.events` (v2.9). Subscribe for audit; `onElevation` callback still works. See [[gotchas]] #12.
+`x-arc-scope: platform` upgrades `member` → `elevated` if permission granted. Every successful elevation emits `arc.scope.elevated` on `fastify.events`. Subscribe for audit; `onElevation` callback still works. See [[gotchas]] #12.
 
 ## Related
 - [[auth]] — populates scope

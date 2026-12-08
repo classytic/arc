@@ -23,7 +23,7 @@
  * ```
  */
 
-import type { z } from "zod";
+import type * as z4 from "zod/v4/core";
 import type {
   CallToolResult,
   McpAuthResult,
@@ -41,18 +41,18 @@ import type {
  * pre-2.15.5 handlers needed when reading session fields.
  */
 export interface DefineToolConfig<
-  TInput extends Record<string, z.ZodTypeAny>,
+  TInput extends Record<string, z4.$ZodType>,
   TSession = McpAuthResult,
 > {
   description: string;
   title?: string;
-  /** Flat Zod shape: `{ name: z.string(), age: z.number() }` */
+  /** Flat Zod (Classic or Mini) shape: `{ name: z.string(), age: z.number() }` */
   input?: TInput;
   /** Flat Zod shape for structured output */
-  output?: Record<string, z.ZodTypeAny>;
+  output?: Record<string, z4.$ZodType>;
   annotations?: ToolAnnotations;
   handler: (
-    input: { [K in keyof TInput]: z.infer<TInput[K]> },
+    input: { [K in keyof TInput]: z4.output<TInput[K]> },
     ctx: ToolContext<TSession>,
   ) => Promise<CallToolResult>;
 }
@@ -63,7 +63,7 @@ export interface DefineToolConfig<
  * @param name - Tool name (snake_case recommended)
  * @param config - Tool description, input schema, annotations, handler
  */
-export function defineTool<TInput extends Record<string, z.ZodTypeAny>, TSession = McpAuthResult>(
+export function defineTool<TInput extends Record<string, z4.$ZodType>, TSession = McpAuthResult>(
   name: string,
   config: DefineToolConfig<TInput, TSession>,
 ): ToolDefinition<TSession> {

@@ -82,6 +82,15 @@ export interface RedisStreamLike {
    * `close()` falls back to `quit()` and may wait up to `blockTimeMs`.
    */
   disconnect?(): void;
+  /**
+   * A new connection with the same options (ioredis). The blocking read runs on it, so a
+   * `publish()` never queues behind `XREADGROUP BLOCK`. Without it the read shares this
+   * client and a publish waits up to `blockTimeMs` (warned once).
+   */
+  duplicate?(): RedisStreamLike;
+  /** Opens a connection created with `lazyConnect` (ioredis); called on the reader while its `status` is `'wait'`. */
+  connect?(): Promise<unknown>;
+  status?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -211,6 +220,9 @@ export class RedisStreamTransport implements EventTransport {
   readonly name = "redis-stream";
 
   private redis: RedisStreamLike;
+  /** The connection `XREADGROUP BLOCK` runs on: a duplicate the transport owns, or `redis` itself. */
+  private reader: RedisStreamLike;
+  private readonly ownsReader: boolean;
   private stream: string;
   private group: string;
   private consumer: string;
@@ -269,6 +281,8 @@ export class RedisStreamTransport implements EventTransport {
 
   constructor(redis: RedisStreamLike, options: RedisStreamTransportOptions = {}) {
     this.redis = redis;
+    this.ownsReader = typeof redis.duplicate === "function";
+    this.reader = this.ownsReader ? (redis.duplicate as () => RedisStreamLike).call(redis) : redis;
     this.stream = options.stream ?? "arc:events";
     this.group = options.group ?? "default";
     this.consumer = options.consumer ?? `consumer-${crypto.randomUUID().slice(0, 8)}`;
@@ -291,6 +305,11 @@ export class RedisStreamTransport implements EventTransport {
     if (!this.tracksProgress) {
       this.logger.warn(
         "[RedisStreamTransport] redis client lacks hset/hgetall/del/pexpire — a retried message re-runs handlers that already succeeded. Use ioredis or add them to the wrapper.",
+      );
+    }
+    if (!this.ownsReader) {
+      this.logger.warn(
+        "[RedisStreamTransport] redis client lacks duplicate() — the blocking read shares it, so a publish can wait up to blockTimeMs. Use ioredis or add duplicate() to the wrapper.",
       );
     }
   }
@@ -385,6 +404,13 @@ export class RedisStreamTransport implements EventTransport {
   private async startPolling(): Promise<void> {
     if (this.running) return;
     await this.ensureGroup();
+    if (this.ownsReader) {
+      // A reader dropped by `close()` is replaced; a lazily created one is opened.
+      if (this.reader.status === "end")
+        this.reader = (this.redis.duplicate as () => RedisStreamLike).call(this.redis);
+      if (this.reader.status === "wait" && typeof this.reader.connect === "function")
+        await this.reader.connect();
+    }
     this.running = true;
     const myGen = ++this.generation;
     this.pollPromise = this.pollLoop(myGen).catch((err) => {
@@ -419,6 +445,13 @@ export class RedisStreamTransport implements EventTransport {
     this.handlerKeys.clear();
     this.handlerKeyOwners.clear();
     this.handlerPatterns.clear();
+
+    if (this.ownsReader) {
+      // The reader is ours: dropping it breaks the BLOCK at once, whoever owns `redis`.
+      this.reader.disconnect?.();
+      if (this.pollPromise !== null) await this.pollPromise.catch(() => undefined);
+      this.pollPromise = null;
+    }
 
     if (this.pollPromise !== null) {
       const drained = await Promise.race([
@@ -497,7 +530,7 @@ export class RedisStreamTransport implements EventTransport {
   }
 
   private async readNewMessages(): Promise<void> {
-    const result = await this.redis.xreadgroup(
+    const result = await this.reader.xreadgroup(
       "GROUP",
       this.group,
       this.consumer,

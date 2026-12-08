@@ -56,9 +56,12 @@ afterAll(async () => {
 // ============================================================================
 
 describe("env.ts template", () => {
-  it("should import dotenv", async () => {
+  it("loads with Node's process.loadEnvFile, no dotenv dependency", async () => {
     const content = await readText(path.join(projectPath, "src/config/env.ts"));
-    expect(content).toContain("import dotenv from 'dotenv'");
+    expect(content).toContain("process.loadEnvFile(file)");
+    expect(content).not.toContain("dotenv");
+    const pkg = JSON.parse(await readText(path.join(projectPath, "package.json")));
+    expect({ ...pkg.dependencies, ...pkg.devDependencies }).not.toHaveProperty("dotenv");
   });
 
   it("should support .env.local as highest priority", async () => {
@@ -88,9 +91,11 @@ describe("env.ts template", () => {
     expect(content).toContain("'dev'");
   });
 
-  it("should use override: false (first loaded wins)", async () => {
+  it("first loaded wins: a set variable is never overwritten", async () => {
+    // process.loadEnvFile keeps an already-set variable, so candidate order is priority order.
     const content = await readText(path.join(projectPath, "src/config/env.ts"));
-    expect(content).toContain("override: false");
+    expect(content).toContain("first loaded wins");
+    expect(content).not.toContain("override: true");
   });
 
   it("should only log in dev mode", async () => {

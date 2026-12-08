@@ -31,6 +31,7 @@ import {
   type ResourceRateLimiter,
   resolveResourceRateLimiter,
 } from "../../permissions/resourceRateLimit.js";
+import { clientAddress } from "../../scope/clientAddress.js";
 import { declareRuntimeCapability } from "../../utils/runtimeCapabilities.js";
 import {
   fromSdkAuthInfo,
@@ -43,10 +44,13 @@ import {
 } from "./authBridge.js";
 import { type AuthRef, createMcpServer, type McpServerInstance } from "./createMcpServer.js";
 import { resourceToTools } from "./resourceToTools.js";
-import { registerSchemaResources } from "./schemaResources.js";
-import type { CrudOperation, McpExecutionWiring, McpPluginOptions } from "./types.js";
+import { registerSchemaResources, toolsListedFor } from "./schemaResources.js";
+import type { McpExecutionWiring, McpPluginOptions, McpResourceConfig } from "./types.js";
 
 type NodeModule = typeof import("@modelcontextprotocol/node");
+
+/** Carries arc's client address from the Fastify request to the per-request server factory. */
+const MCP_CLIENT_ADDRESS_HEADER = "x-arc-mcp-client-address";
 
 /** The MCP revision arc prefers; the 2025 revisions are served beside it. */
 export const MCP_PROTOCOL_VERSION = "2026-07-28";
@@ -119,24 +123,22 @@ const mcpPluginImpl: FastifyPluginAsync<McpPluginOptions> = async (fastify, opti
     });
   }
 
+  // ── 4. Per-resource tool config: the tools and the arc://schemas view read the same one ──
   const overrides = options.overrides ?? {};
-  const allTools = enabledResources.flatMap((r) => {
+  const toolConfigs: Record<string, McpResourceConfig> = {};
+  for (const r of enabledResources) {
     const resOverrides = overrides[r.name] ?? {};
-    return resourceToTools(r, {
-      wiring,
+    toolConfigs[r.name] = {
       ...resOverrides,
       toolNamePrefix: resOverrides.toolNamePrefix ?? options.toolNamePrefix,
-    });
-  });
+    };
+  }
+  const allTools = enabledResources.flatMap((r) =>
+    resourceToTools(r, { wiring, ...toolConfigs[r.name] }),
+  );
   if (options.extraTools) allTools.push(...options.extraTools);
 
   fastify.log.info(`mcpPlugin: ${allTools.length} tools from ${enabledResources.length} resources`);
-
-  // ── 4. Override map for schema resources ──
-  const overrideOpsMap: Record<string, { operations?: CrudOperation[] }> = {};
-  for (const [name, cfg] of Object.entries(overrides)) {
-    overrideOpsMap[name] = { operations: cfg.operations };
-  }
 
   // ── 5. Server factory ──
   async function createServerInstance(authRef: AuthRef): Promise<McpServerInstance> {
@@ -145,13 +147,13 @@ const mcpPluginImpl: FastifyPluginAsync<McpPluginOptions> = async (fastify, opti
         name: options.serverName ?? "arc-mcp",
         version: options.serverVersion ?? "1.0.0",
         instructions: options.instructions,
-        tools: allTools,
+        tools: toolsListedFor(allTools, enabledResources, authRef.current),
         prompts: options.extraPrompts,
         logger: fastify.log,
       },
       authRef,
     );
-    registerSchemaResources(server, enabledResources, overrideOpsMap);
+    registerSchemaResources(server, enabledResources, toolConfigs, authRef);
     return server;
   }
 
@@ -344,7 +346,13 @@ async function registerRoutes(
   // The factory runs once per request; arc's identity reaches it through the
   // SDK's `authInfo` pass-through rather than a shared mutable ref.
   const handler = createMcpHandler(
-    ({ authInfo }) => createServer({ current: fromSdkAuthInfo(authInfo) }),
+    ({ authInfo, requestInfo }) => {
+      const clientAddress = requestInfo?.headers.get(MCP_CLIENT_ADDRESS_HEADER) ?? undefined;
+      return createServer({
+        current: fromSdkAuthInfo(authInfo),
+        ...(clientAddress ? { clientAddress } : {}),
+      });
+    },
     { legacy: "stateless", onerror },
   );
   const serve = toNodeHandler(handler, { onerror });
@@ -355,6 +363,8 @@ async function registerRoutes(
     const authResult = await resolveMcpAuth(headers, options.auth ?? false, authCache);
     if (!authResult && options.auth) return sendUnauthorized(fastify, options, request, reply);
 
+    // Server-set from arc's client identity, replacing any client-sent value.
+    request.raw.headers[MCP_CLIENT_ADDRESS_HEADER] = clientAddress(request);
     // `toNodeHandler` forwards `req.auth` as `authInfo` — the documented channel.
     const raw = authResult
       ? Object.assign(request.raw, { auth: toSdkAuthInfo(authResult, headers) })

@@ -122,6 +122,8 @@ export class BaseCrudController<
   protected queryParser: QueryParserInterface;
   protected maxLimit: number;
   protected defaultLimit: number;
+  /** The `defaultLimit` the host declared, if any: only a declared one outranks the parser's default. */
+  protected declaredDefaultLimit: number | undefined;
   protected resourceName?: string;
   protected tenantField: string | false;
   protected idField: string = DEFAULT_ID_FIELD;
@@ -145,6 +147,7 @@ export class BaseCrudController<
    * to sub-component defaults (`-createdAt` sort breaks kits without that column).
    */
   protected _defaultSort?: string | false;
+  protected _countStrategy?: "capped" | "exact" | "none" | false;
   protected _onFieldWriteDenied?: FieldWriteDenialPolicy;
   protected _onImmutableWrite?: FieldWriteDenialPolicy;
   /**
@@ -165,6 +168,7 @@ export class BaseCrudController<
     // parser silently truncates resources that declared a larger page (lists return 200, short).
     this.maxLimit = options.maxLimit ?? this.queryParser?.maxLimit ?? 100;
     this.defaultLimit = options.defaultLimit ?? DEFAULT_LIMIT;
+    this.declaredDefaultLimit = options.defaultLimit;
     this.resourceName = options.resourceName;
     this.tenantField =
       options.tenantField !== undefined ? options.tenantField : DEFAULT_TENANT_FIELD;
@@ -176,6 +180,7 @@ export class BaseCrudController<
     if (options.cache) this._cacheConfig = options.cache;
     if (options.presetFields) this._presetFields = options.presetFields;
     this._defaultSort = options.defaultSort;
+    this._countStrategy = options.countStrategy;
     this._onFieldWriteDenied = options.onFieldWriteDenied;
     this._onImmutableWrite = options.onImmutableWrite;
     this._writes = options.writes;
@@ -199,8 +204,9 @@ export class BaseCrudController<
     this.queryResolver = new QueryResolver({
       queryParser: this.queryParser,
       maxLimit: this.maxLimit,
-      defaultLimit: this.defaultLimit,
+      defaultLimit: this.declaredDefaultLimit,
       defaultSort: this._defaultSort,
+      countStrategy: this._countStrategy,
       schemaOptions: this.schemaOptions,
       tenantField: this.tenantField,
     });
@@ -292,10 +298,15 @@ export class BaseCrudController<
     }
     if (options.defaultLimit !== undefined) {
       this.defaultLimit = options.defaultLimit;
+      this.declaredDefaultLimit = options.defaultLimit;
       rebuildQueryResolver = true;
     }
     if (options.defaultSort !== undefined) {
       this._defaultSort = options.defaultSort;
+      rebuildQueryResolver = true;
+    }
+    if (options.countStrategy !== undefined) {
+      this._countStrategy = options.countStrategy;
       rebuildQueryResolver = true;
     }
     if (options.cache !== undefined) {
@@ -340,8 +351,9 @@ export class BaseCrudController<
       this.queryResolver = new QueryResolver({
         queryParser: this.queryParser,
         maxLimit: this.maxLimit,
-        defaultLimit: this.defaultLimit,
+        defaultLimit: this.declaredDefaultLimit,
         defaultSort: this._defaultSort,
+        countStrategy: this._countStrategy,
         schemaOptions: this.schemaOptions,
         tenantField: this.tenantField,
       });
@@ -820,13 +832,13 @@ export class BaseCrudController<
 
     const options = this.queryResolver.resolve(req, this.meta(req));
     const cached = await this.withListCache(req, options);
-    if (cached) return cached;
+    if (cached) return { ...cached, data: withClampWarning(cached.data, options) };
 
     const result = await this.executeListQuery(options, req);
     // Fired here, outside the cached query path (cache hits return above without it).
     await this.runAfterHook(req, "list", result as unknown as AnyRecord);
 
-    return { data: result, status: 200 };
+    return { data: withClampWarning(result, options), status: 200 };
   }
 
   /**
@@ -1300,3 +1312,21 @@ export class BaseCrudController<
  * A duck-typed `configure()` is not proof that `writes` is dispatched.
  */
 markWriteVerbCapable(BaseCrudController.prototype);
+
+/**
+ * A page the resource's cap clamped says so: the repository never saw the larger ask, so its own
+ * clamp warning cannot fire. A warning the repository already set is kept.
+ */
+function withClampWarning<T>(result: T, options: { requestedLimit?: number; limit?: number }): T {
+  if (options.requestedLimit === undefined || result === null || typeof result !== "object") {
+    return result;
+  }
+  if (Array.isArray(result) || (result as { warning?: unknown }).warning !== undefined)
+    return result;
+  return {
+    ...result,
+    warning:
+      `Requested limit ${options.requestedLimit} exceeds this resource's cap; returning ${options.limit}. ` +
+      "Page with `page` or `after`, or filter server-side.",
+  };
+}

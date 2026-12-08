@@ -154,9 +154,9 @@ export const categoryResource = {
 // ============================================================================
 
 describe("arc describe — output schema", () => {
-  it("should produce valid arc-describe/v1 schema", async () => {
+  it("should produce the arc-describe/v2 schema", async () => {
     const output = await runDescribe(MINIMAL_RESOURCE);
-    expect(output.$schema).toBe("arc-describe/v1");
+    expect(output.$schema).toBe("arc-describe/v2");
     expect(output.generatedAt).toBeDefined();
     expect(output.resources).toBeInstanceOf(Array);
     expect(output.stats).toBeDefined();

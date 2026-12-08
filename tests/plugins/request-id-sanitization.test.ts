@@ -237,7 +237,7 @@ describe("Request ID Sanitization", () => {
 
     it("should use custom generator when provided", async () => {
       let counter = 0;
-      await createApp({ generator: () => `custom-${++counter}` });
+      await createApp({ underPressure: false, generator: () => `custom-${++counter}` });
 
       const res = await app.inject({ method: "GET", url: "/test" });
       const body = JSON.parse(res.body);

@@ -89,7 +89,12 @@ describe("the documented repository-store schema", () => {
     await app.ready();
 
     const pay = (amount: number) =>
-      app.inject({ method: "POST", url: "/pay", headers: { "idempotency-key": "k1" }, payload: { amount } });
+      app.inject({
+        method: "POST",
+        url: "/pay",
+        headers: { "idempotency-key": "k1" },
+        payload: { amount },
+      });
     expect((await pay(100)).statusCode).toBe(200);
     expect((await pay(100)).json()).toEqual({ run: 1 }); // replay
     expect((await pay(900)).statusCode).toBe(422); // same key, different body

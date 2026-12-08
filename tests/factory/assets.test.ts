@@ -18,8 +18,9 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { resolveAssetPolicy } from "../../src/factory/assets.js";
 import { createApp } from "../../src/factory/index.js";
+import { runScopedDir } from "../_support/fixture-dir.js";
 
-const FIXTURE = path.join(tmpdir(), "arc-assets-test");
+const FIXTURE = runScopedDir(tmpdir(), "arc-assets-test-");
 
 beforeAll(() => {
   rmSync(FIXTURE, { recursive: true, force: true });
@@ -63,6 +64,7 @@ describe("resolveAssetPolicy", () => {
 describe("asset roots — served", () => {
   it("overrides CORP for the prefix WITHOUT relaxing the API surface", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       assets: [{ prefix: "/uploads", root: FIXTURE, crossOrigin: "cross-origin" }],
@@ -86,6 +88,7 @@ describe("asset roots — served", () => {
 
   it("applies arc's header policy per file", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       assets: [{ prefix: "/uploads", root: FIXTURE }],
@@ -106,6 +109,7 @@ describe("asset roots — served", () => {
 
   it("keeps @fastify/static's mechanics on: ETag/304, byte ranges, dotfile refusal", async () => {
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       assets: [{ prefix: "/uploads", root: FIXTURE }],
@@ -147,6 +151,7 @@ describe("asset roots — served", () => {
     // symptom is a 404 for files that exist on disk.
     await expect(
       createApp({
+        underPressure: false,
         auth: false,
         logger: false,
         assets: [
@@ -161,6 +166,7 @@ describe("asset roots — served", () => {
     // `@fastify/static`'s signature is sync-boolean, so an async permission
     // check cannot run here — this is the seam for a signed-URL HMAC check.
     const app = await createApp({
+      underPressure: false,
       auth: false,
       logger: false,
       assets: [

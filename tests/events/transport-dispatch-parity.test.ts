@@ -15,14 +15,21 @@ describe("dispatch parity across transports", () => {
     const h = async () => void calls.push("h");
     await t.subscribe("order:*", h);
     await t.subscribe("order:created", h);
-    await t.publish({ type: "order:created", payload: {}, meta: { id: "1", timestamp: new Date() } } as never);
+    await t.publish({
+      type: "order:created",
+      payload: {},
+      meta: { id: "1", timestamp: new Date() },
+    } as never);
     expect(calls).toEqual(["h"]);
   });
 
   it("redis stream: the same subscriptions resolve to the same handlers — once each", () => {
-    const t = new RedisStreamTransport({ xadd: vi.fn(), xreadgroup: vi.fn(), xgroup: vi.fn() } as never, {
-      logger: silent,
-    });
+    const t = new RedisStreamTransport(
+      { xadd: vi.fn(), xreadgroup: vi.fn(), xgroup: vi.fn() } as never,
+      {
+        logger: silent,
+      },
+    );
     const internals = t as unknown as {
       router: { add(p: string, h: unknown): void };
       getMatchingHandlers(type: string): readonly unknown[];

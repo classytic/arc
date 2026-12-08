@@ -6,7 +6,7 @@
  * move into the matching *-tools.ts file instead.
  */
 
-import { isProductionEnv } from "@classytic/primitives/environment";
+import { isDevelopmentOrTestEnv } from "@classytic/primitives/environment";
 import type { ErrorContract } from "@classytic/repo-core/errors";
 import { isHttpError, toErrorContract } from "@classytic/repo-core/errors";
 import { BaseController } from "../../core/BaseController.js";
@@ -175,13 +175,13 @@ export function toCallToolError(
       contract = toErrorContract(input);
     } else {
       // Same masking as the HTTP errorHandler: an unexpected error's text
-      // (driver messages, internals) stays server-side in production.
+      // (driver messages, internals) reaches the client only in development or test.
       contract = {
         code: "arc.internal_error",
         message:
-          isProductionEnv(process.env.NODE_ENV) || !input.message
-            ? "Internal Server Error"
-            : input.message,
+          isDevelopmentOrTestEnv(process.env.NODE_ENV) && input.message
+            ? input.message
+            : "Internal Server Error",
         status: 500,
       };
     }

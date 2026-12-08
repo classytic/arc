@@ -49,6 +49,8 @@ export interface ArcInternalMetadata extends RequestContext {
 export interface ControllerQueryOptions {
   page?: number;
   limit?: number;
+  /** The `limit` the caller asked for, set only when the resource's cap clamped it (reported as the list's `warning`). */
+  requestedLimit?: number;
   sort?: string | Record<string, 1 | -1>;
   /** Simple populate (comma-separated string or array) */
   populate?: string | string[] | Record<string, unknown>;

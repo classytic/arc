@@ -27,16 +27,16 @@
  * ```
  */
 
-import type { z } from "zod";
+import type * as z4 from "zod/v4/core";
 import type { PromptDefinition, PromptResult } from "./types.js";
 
 /** definePrompt() config */
-export interface DefinePromptConfig<TArgs extends Record<string, z.ZodTypeAny>> {
+export interface DefinePromptConfig<TArgs extends Record<string, z4.$ZodType>> {
   description: string;
   title?: string;
-  /** Flat Zod shape for prompt arguments */
+  /** Flat Zod (Classic or Mini) shape for prompt arguments */
   args?: TArgs;
-  handler: (args: { [K in keyof TArgs]: z.infer<TArgs[K]> }) => PromptResult;
+  handler: (args: { [K in keyof TArgs]: z4.output<TArgs[K]> }) => PromptResult;
 }
 
 /**
@@ -45,7 +45,7 @@ export interface DefinePromptConfig<TArgs extends Record<string, z.ZodTypeAny>> 
  * @param name - Prompt name (snake_case recommended)
  * @param config - Description, args schema, handler
  */
-export function definePrompt<TArgs extends Record<string, z.ZodTypeAny>>(
+export function definePrompt<TArgs extends Record<string, z4.$ZodType>>(
   name: string,
   config: DefinePromptConfig<TArgs>,
 ): PromptDefinition {

@@ -164,9 +164,11 @@ describe("arc describe — 2.16 fields", () => {
     const out = await runDescribe(FULL_2_16_RESOURCE);
     const aggRoute = out.resources[0].routes.find((r) => r.operation.startsWith("aggregation:"));
     expect(aggRoute).toEqual({
+      kind: "aggregation",
       method: "GET",
       path: "/invoices/aggregations/revenueByMonth",
       operation: "aggregation:revenueByMonth",
+      summary: "Monthly revenue",
     });
   });
 });

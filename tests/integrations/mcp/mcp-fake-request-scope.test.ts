@@ -109,7 +109,7 @@ describe("MCP evaluatePermission — request.scope is populated for scope-readin
     );
 
     const tools = resourceToTools(resource);
-    const result = await findTool(tools, "list_jobs").handler({}, toolCtx(memberSession));
+    const result = await findTool(tools, "job_list").handler({}, toolCtx(memberSession));
 
     // Before fix: `result.isError` was true with "Organization membership required".
     expect(result.isError).toBeFalsy();
@@ -130,7 +130,7 @@ describe("MCP evaluatePermission — request.scope is populated for scope-readin
     );
 
     const tools = resourceToTools(resource);
-    const result = await findTool(tools, "list_jobs").handler({}, toolCtx(null));
+    const result = await findTool(tools, "job_list").handler({}, toolCtx(null));
 
     // Public session → still rejected (the fix doesn't flip the gate open).
     expect(result.isError).toBe(true);
@@ -151,7 +151,7 @@ describe("MCP evaluatePermission — request.scope is populated for scope-readin
     );
 
     const tools = resourceToTools(resource);
-    const result = await findTool(tools, "list_jobs").handler({}, toolCtx(memberSession));
+    const result = await findTool(tools, "job_list").handler({}, toolCtx(memberSession));
 
     expect(result.isError).toBeFalsy();
     expect(calls).toHaveLength(1);
@@ -178,7 +178,7 @@ describe("MCP evaluatePermission — request.scope is populated for scope-readin
     };
 
     const tools = resourceToTools(resource);
-    const result = await findTool(tools, "list_jobs").handler({}, toolCtx(viewerSession));
+    const result = await findTool(tools, "job_list").handler({}, toolCtx(viewerSession));
 
     expect(result.isError).toBe(true);
     expect(calls).toHaveLength(0);

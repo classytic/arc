@@ -61,6 +61,7 @@ describe("Public API Contract", () => {
       "./http-cache/fastly",
       "./http-cache/testing",
       "./mcp/testing",
+      "./meta",
       "./middleware",
       "./migrations",
       "./outbox-admin",

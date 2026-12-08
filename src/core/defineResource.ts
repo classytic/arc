@@ -34,15 +34,18 @@
 
 import { readEnv } from "@classytic/primitives/environment";
 import type { DataAdapter } from "@classytic/repo-core/adapter";
+import { catalogFix } from "../meta/errorCatalog.js";
 import { createPresetControllerHandle } from "../presets/controllerHandle.js";
-import type { ActionsMap, AnyRecord, ResourceConfig } from "../types/index.js";
+import type { ActionsMap, AnyRecord, CrudSchemas, ResourceConfig } from "../types/index.js";
+import { ArcBootError, type BootProblem, formatBootProblems } from "../utils/bootError.js";
 import type { InternalResourceConfig } from "./defineResource/config.js";
+import { assertKnownConfigKeys } from "./defineResource/configKeys.js";
 import {
   assertConcurrencyCapability,
   assertTransactionCapability,
   resolveOrAutoCreateController,
 } from "./defineResource/controller.js";
-import { warnDeprecatedConfig } from "./defineResource/deprecations.js";
+import { declaredConfigFacts, warnDeprecatedConfig } from "./defineResource/deprecations.js";
 import type { ResourceDiagnostic } from "./defineResource/diagnostics.js";
 import { wireHooks } from "./defineResource/hooks.js";
 import { resolveIdField } from "./defineResource/idField.js";
@@ -63,6 +66,7 @@ import {
   validateDefineResourceConfig,
   validateSecurityInvariants,
 } from "./defineResource/validate.js";
+import type { DeclarationOf, ResourcePath, ResourceWithActions } from "./inferResource.js";
 
 /**
  * `TDoc` is **unconstrained** at this layer. The previous `TDoc
@@ -81,26 +85,53 @@ import {
  * One internal boundary cast replaces N host-side casts.
  */
 /**
- * Narrow overload: when the host passes an `actions: { ... }` literal, the
- * returned `ResourceDefinition.actions` is typed as the exact captured map
- * (not the wide `ActionsMap | undefined`). Without this overload, hosts that
- * wrote `defineResource({ actions: { send: ..., receive: ... } })` saw
- * `resource.actions` typed `ActionsMap | undefined` and got
- * "'resource.actions' is possibly 'undefined'" on every `resource.actions.send`
- * call. TS infers `TActions` from the object literal at the call site —
- * no explicit generic needed.
+ * With an `actions` literal, `resource.actions` is the exact captured map, not `ActionsMap | undefined`.
+ * Both overloads record name, path, CRUD body schemas and actions for `InferResource`.
  */
+export function defineResource<
+  TDoc,
+  TActions extends ActionsMap,
+  TName extends string = string,
+  TPrefix extends string = never,
+  TSchemas extends Partial<CrudSchemas> = Partial<CrudSchemas>,
+>(
+  config: ResourceConfig<TDoc> & {
+    name: TName;
+    prefix?: TPrefix;
+    customSchemas?: TSchemas;
+    actions: TActions;
+  },
+): ResourceWithActions<
+  TDoc,
+  NoInfer<DeclarationOf<TDoc, TName, ResourcePath<TName, TPrefix>, TSchemas, TActions>>,
+  TActions
+>;
+/** Without `actions`: `resource.actions` stays `ActionsMap | undefined`. */
+export function defineResource<
+  TDoc = AnyRecord,
+  TName extends string = string,
+  TPrefix extends string = never,
+  TSchemas extends Partial<CrudSchemas> = Partial<CrudSchemas>,
+>(
+  config: ResourceConfig<TDoc> & { name: TName; prefix?: TPrefix; customSchemas?: TSchemas },
+): ResourceDefinition<
+  TDoc,
+  NoInfer<DeclarationOf<TDoc, TName, ResourcePath<TName, TPrefix>, TSchemas, Record<never, never>>>
+>;
+/** Explicit type arguments (`defineResource<Doc>(...)`): name and path stay `string`. */
 export function defineResource<TDoc, TActions extends ActionsMap>(
   config: ResourceConfig<TDoc> & { actions: TActions },
-): ResourceDefinition<TDoc> & { readonly actions: TActions };
-/**
- * Wide overload: no `actions` declared. `ResourceDefinition<TDoc>.actions`
- * stays `ActionsMap | undefined` exactly as in pre-2.17.1 — no
- * back-compat breakage for hosts that never touched actions.
- */
+): ResourceWithActions<
+  TDoc,
+  NoInfer<DeclarationOf<TDoc, string, string, Partial<CrudSchemas>, TActions>>,
+  TActions
+>;
 export function defineResource<TDoc = AnyRecord>(
   config: ResourceConfig<TDoc>,
-): ResourceDefinition<TDoc>;
+): ResourceDefinition<
+  TDoc,
+  NoInfer<DeclarationOf<TDoc, string, string, Partial<CrudSchemas>, Record<never, never>>>
+>;
 export function defineResource<TDoc = AnyRecord>(
   config: ResourceConfig<TDoc>,
 ): ResourceDefinition<TDoc> {
@@ -111,6 +142,7 @@ export function defineResource<TDoc = AnyRecord>(
   // `./defineResource/normalizeConfig.ts`. Explicit narrow settings
   // always win over shorthands. Pure transformation — `config` itself
   // stays untouched; the rest of the pipeline reads the normalised copy.
+  assertKnownConfigKeys(config);
   warnDeprecatedConfig(config);
   const normalisedConfig = normalizeResourceConfig(config);
 
@@ -160,7 +192,7 @@ export function defineResource<TDoc = AnyRecord>(
   diagnostics = diagnostics.concat(
     collectSchemaSlotDiagnostics(
       resolvedConfig,
-      resolvedConfig.strictSchemas ?? readEnv(process.env).bool("ARC_STRICT_SCHEMAS", false),
+      resolvedConfig.strictSchemas ?? readEnv(process.env).bool("ARC_STRICT_SCHEMAS", true),
     ),
   );
 
@@ -169,11 +201,15 @@ export function defineResource<TDoc = AnyRecord>(
   // the host sees every offending resource slot at once.
   const fatal = diagnostics.filter((d) => d.severity === "error");
   if (fatal.length > 0) {
-    // `code` is the first fatal diagnostic's stable code, so a host or test can
-    // match the failure without parsing prose.
-    throw Object.assign(new Error(fatal.map((d) => d.message).join("\n\n")), {
-      code: fatal[0]?.code,
-    });
+    const problems: BootProblem[] = fatal.map((d) => ({
+      code: d.code,
+      message: d.message,
+      fix: catalogFix(d.code, "see the message"),
+    }));
+    throw new ArcBootError(
+      formatBootProblems(`defineResource('${resolvedConfig.name}') refused`, problems),
+      problems,
+    );
   }
 
   // Phase 4 — reuse user controller or auto-create BaseController.
@@ -234,6 +270,7 @@ export function defineResource<TDoc = AnyRecord>(
   // through `fastify.log.warn` on first mount so the host's configured
   // logger handles framework output.
   if (diagnostics.length > 0) resource._diagnostics = diagnostics;
+  resource._declared = declaredConfigFacts(config);
 
   return resource;
 }

@@ -24,6 +24,7 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import fp from "fastify-plugin";
 import { MUTATION_OPERATIONS } from "../constants.js";
+import { closeIdentityMap } from "../context/identityMap.js";
 import type { RequestStore } from "../context/requestContext.js";
 import { requestContext } from "../context/requestContext.js";
 import type { ExternalOpenApiPaths } from "../docs/externalPaths.js";
@@ -31,6 +32,7 @@ import { HookSystem } from "../hooks/HookSystem.js";
 import { ResourceRegistry } from "../registry/ResourceRegistry.js";
 import type { RequestScope } from "../scope/types.js";
 import { getOrgId } from "../scope/types.js";
+import { ensureAfterResponse } from "../utils/afterResponse.js";
 import { hasEvents } from "../utils/typeGuards.js";
 
 export interface ArcCorePluginOptions {
@@ -121,6 +123,11 @@ export interface ArcCore {
    * schedules plugin and exposed here for introspection. Empty until collection.
    */
   scheduledJobs?: readonly Readonly<import("../plugins/schedules.js").ScheduleDefinition>[];
+  /**
+   * The process role `createApp({ role })` declared, set before plugins register. A plugin that
+   * owns a timer (the http-cache durable relay) runs it only where relays run; absent = `all`.
+   */
+  role?: "api" | "worker" | "relay" | "scheduler" | "all";
 }
 
 // `declare module "fastify" { FastifyInstance.arc?: ArcCore }` lives in
@@ -128,6 +135,9 @@ export interface ArcCore {
 // common arc subpath (root, /factory, /core, /plugins, /registry) see
 // `app.arc` without having to specifically reach for /plugins. See that
 // file for the full rationale + why `arc?` is optional.
+
+/** The unit-of-work store each request entered, so the response can end it. */
+const requestStores = new WeakMap<object, RequestStore>();
 
 const arcCorePlugin: FastifyPluginAsync<ArcCorePluginOptions> = async (
   fastify: FastifyInstance,
@@ -176,14 +186,24 @@ const arcCorePlugin: FastifyPluginAsync<ArcCorePluginOptions> = async (
   // Request context via AsyncLocalStorage — zero-cost per request.
   // storage.run(store, done) wraps the ENTIRE remaining request lifecycle
   // so any code in the call stack can access user/org/requestId.
-  fastify.addHook("onRequest", (request, _reply, done) => {
+  // Post-response work (request.waitUntil) rides this scope; createApp installed the platform's.
+  const afterResponse = ensureAfterResponse(fastify);
+  fastify.addHook("onRequest", (request, reply, done) => {
     const store: RequestStore = {
       kind: "request",
       requestId: request.id,
       startTime: performance.now(),
+      afterResponse: afterResponse.beginRequest(request, reply),
     };
 
+    requestStores.set(request, store);
     requestContext.storage.run(store, done);
+  });
+
+  // The request is the unit of work: its identity map ends with the response.
+  fastify.addHook("onResponse", (request, _reply, done) => {
+    closeIdentityMap(requestStores.get(request));
+    done();
   });
 
   // Populate user/org/traceContext after auth middleware + all onRequest hooks run.

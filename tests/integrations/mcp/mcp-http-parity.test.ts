@@ -134,22 +134,22 @@ describe("MCP action tools — HTTP action parity", () => {
   it("an id the caller cannot read is 404, and the handler never runs", async () => {
     const { mine, theirs } = await seed();
     const tools = resourceToTools(invoiceResource(), { wiring: wiring() });
-    expect(errorCode(await call(tools, "approve_invoice", { id: theirs }))).toBe("arc.not_found");
+    expect(errorCode(await call(tools, "invoice_approve", { id: theirs }))).toBe("arc.not_found");
     expect(actionRuns).toEqual([]);
-    expect((await call(tools, "approve_invoice", { id: mine })).isError).not.toBe(true);
+    expect((await call(tools, "invoice_approve", { id: mine })).isError).not.toBe(true);
     expect(actionRuns).toEqual([`approve:${mine}`]);
   });
 
   it("an action declaring idempotency.required refuses a keyless call and replays a keyed one", async () => {
     const { mine } = await seed();
     const tools = resourceToTools(invoiceResource(), { wiring: wiring() });
-    expect(tool(tools, "pay_invoice").inputSchema?._idempotencyKey).toBeDefined();
-    expect(errorCode(await call(tools, "pay_invoice", { id: mine }))).toBe(
+    expect(tool(tools, "invoice_pay").inputSchema?._idempotencyKey).toBeDefined();
+    expect(errorCode(await call(tools, "invoice_pay", { id: mine }))).toBe(
       "arc.idempotency_key_required",
     );
     const key = "pay-inv-1-attempt-0001";
-    const first = await call(tools, "pay_invoice", { id: mine, _idempotencyKey: key });
-    const second = await call(tools, "pay_invoice", { id: mine, _idempotencyKey: key });
+    const first = await call(tools, "invoice_pay", { id: mine, _idempotencyKey: key });
+    const second = await call(tools, "invoice_pay", { id: mine, _idempotencyKey: key });
     expect(first.isError).not.toBe(true);
     expect(second).toEqual(first);
     expect(actionRuns).toEqual([`pay:${mine}`]);
@@ -165,7 +165,7 @@ describe("MCP action tools — HTTP action parity", () => {
     const tools = resourceToTools(invoiceResource({ audit: true }), {
       wiring: wiring({ audit: { custom } }),
     });
-    await call(tools, "approve_invoice", { id: mine });
+    await call(tools, "invoice_approve", { id: mine });
     expect(custom).toHaveBeenCalledTimes(1);
     expect(custom.mock.calls[0]?.slice(0, 3)).toEqual(["invoice", mine, "approve"]);
     expect(custom.mock.calls[0]?.[4]).toMatchObject({ actorId: "u1", organizationId: "org-a" });
@@ -177,9 +177,9 @@ describe("MCP action tools — HTTP action parity", () => {
       invoiceResource({ rateLimit: { max: 2, timeWindow: "1 minute" } }),
       { wiring: wiring() },
     );
-    await call(tools, "approve_invoice", { id: mine });
-    await call(tools, "approve_invoice", { id: mine });
-    expect(errorCode(await call(tools, "approve_invoice", { id: mine }))).toBe("arc.rate_limited");
+    await call(tools, "invoice_approve", { id: mine });
+    await call(tools, "invoice_approve", { id: mine });
+    expect(errorCode(await call(tools, "invoice_approve", { id: mine }))).toBe("arc.rate_limited");
     expect(actionRuns).toHaveLength(2);
   });
 });
@@ -189,10 +189,10 @@ describe("MCP CRUD tools — HTTP CRUD parity", () => {
     const tools = resourceToTools(invoiceResource({ idempotency: { required: ["create"] } }), {
       wiring: wiring(),
     });
-    expect(errorCode(await call(tools, "create_invoice", { number: "INV-9" }))).toBe(
+    expect(errorCode(await call(tools, "invoice_create", { number: "INV-9" }))).toBe(
       "arc.idempotency_key_required",
     );
-    const keyed = await call(tools, "create_invoice", {
+    const keyed = await call(tools, "invoice_create", {
       number: "INV-9",
       _idempotencyKey: "create-inv-9-attempt-01",
     });
@@ -202,8 +202,8 @@ describe("MCP CRUD tools — HTTP CRUD parity", () => {
   it("an ungated CRUD slot generates no tool instead of allowing everyone", () => {
     const tools = resourceToTools(invoiceResource(), { wiring: wiring() });
     const names = tools.map((t) => t.name);
-    expect(names).toContain("update_invoice");
-    expect(names).not.toContain("delete_invoice");
+    expect(names).toContain("invoice_update");
+    expect(names).not.toContain("invoice_delete");
   });
 });
 

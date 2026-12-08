@@ -51,7 +51,7 @@ If publishing fails, the HTTP request still succeeds. For guaranteed delivery, u
 
 `warnOnDuplicate` — `undefined` (default) enables it outside production, `true` enables it everywhere (one Map lookup per publish), `false` disables it. **Arc still publishes** on detection: this is a diagnostic, not a guard. Pick one publish path rather than relying on it.
 
-## Outbox (v2.9+)
+## Outbox
 
 Transactional enqueue with at-least-once relay; consumer effects need idempotency or atomic inbox completion.
 
@@ -59,7 +59,7 @@ Transactional enqueue with at-least-once relay; consumer effects need idempotenc
 new EventOutbox({ repository, transport });  // repository is any RepositoryLike — see [[adapters]]
 ```
 
-**Contract vs runtime split (2.24):** the CONTRACT (`OutboxStore`, option types, `OutboxOwnershipError`, `InvalidOutboxEventError`) is owned by `@classytic/primitives/outbox` (>=0.13) — arc does NOT re-export it; import from primitives (same rule as the event types since 2.12). Arc owns the RUNTIME: `EventOutbox`, `RelayResult`, `MemoryOutboxStore`, `repositoryAsOutboxStore`, `exponentialBackoff`. Domain packages implement stores against primitives alone (never peer-dep arc); one class identity makes `instanceof OutboxOwnershipError` work across the boundary.
+**Contract vs runtime split:** the CONTRACT (`OutboxStore`, option types, `OutboxOwnershipError`, `InvalidOutboxEventError`) is owned by `@classytic/primitives/outbox` (>=0.13) — arc does NOT re-export it; import from primitives (same rule as the event types). Arc owns the RUNTIME: `EventOutbox`, `RelayResult`, `MemoryOutboxStore`, `repositoryAsOutboxStore`, `exponentialBackoff`. Domain packages implement stores against primitives alone (never peer-dep arc); one class identity makes `instanceof OutboxOwnershipError` work across the boundary.
 
 - `store()` auto-maps `meta.idempotencyKey` → `OutboxWriteOptions.dedupeKey`.
 - `failurePolicy({ event, error, attempts }) => { retryAt?, deadLetter? }` centralises retry/DLQ.

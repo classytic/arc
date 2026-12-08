@@ -60,14 +60,16 @@ export class ArcError extends Error implements HttpError {
 }
 
 export class NotFoundError extends ArcError {
+  /** `resource` names the thing (`'Store'`); a full sentence (`'Store not found'`) is accepted, never doubled. */
   constructor(resource: string, identifier?: string) {
+    const name = resource.replace(/\s+not found\.?$/i, "");
     const message = identifier
-      ? `${resource} with identifier '${identifier}' not found`
-      : `${resource} not found`;
+      ? `${name} with identifier '${identifier}' not found`
+      : `${name} not found`;
     super(message, {
       code: C.NOT_FOUND,
       statusCode: 404,
-      details: { resource, ...(identifier ? { identifier } : {}) },
+      details: { resource: name, ...(identifier ? { identifier } : {}) },
     });
     this.name = "NotFoundError";
   }

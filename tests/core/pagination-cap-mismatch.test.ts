@@ -1,18 +1,11 @@
 /**
- * The three-layer page cap, and the one layer that can see the conflict.
- *
- * A parser, a repository's pagination engine and arc each cap page size, and
- * none can see the others — so the LOWEST wins silently. A resource declaring
- * 1000 against a repository left at its default 100 serves 100 rows with a 200:
- * an account picker read 100 of 696, filtered that arbitrary slice client-side,
- * and rendered "No accounts found".
- *
- * arc holds both the parser and the adapter, so it is the only layer that can
- * notice. A diagnostic, not a throw — the mismatch is usually an unconfigured
- * default, and the app does work, just less than its author intended.
+ * The three-layer page cap: the parser, the repository's pagination engine and arc each cap page
+ * size and the lowest wins silently, so a parser allowing more than the repository serves a
+ * truncated page with a 200. arc holds both and refuses that resource outside production (it logs
+ * in production, the same stance as the outbox boot check).
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { defineResource } from "../../src/core/defineResource.js";
 import { allowPublic } from "../../src/permissions/index.js";
 
@@ -42,18 +35,35 @@ const build = (parserCap?: number, repoCap?: number) =>
     crud: { list: true, get: true },
   });
 
+const env = process.env.NODE_ENV;
+afterEach(() => {
+  process.env.NODE_ENV = env;
+});
+
 describe("pagination cap mismatch", () => {
-  it("warns when the parser allows more than the repository", () => {
-    const codes = diagnosticsOf(build(1000, 100)).map((d) => d.code);
-    expect(codes).toContain("pagination-cap-mismatch");
+  it("refuses the resource outside production, naming both numbers", () => {
+    expect(() => build(1000, 100)).toThrow(
+      expect.objectContaining({
+        code: "pagination-cap-mismatch",
+        message: expect.stringMatching(/allows 1000 rows per page but the repository caps at 100/),
+      }),
+    );
   });
 
-  it("names BOTH numbers, so the fix needs no further digging", () => {
-    const msg = diagnosticsOf(build(1000, 100)).find(
-      (d) => d.code === "pagination-cap-mismatch",
-    )?.message;
-    expect(msg).toContain("1000");
-    expect(msg).toContain("100");
+  it("an unrecognised NODE_ENV refuses too", () => {
+    process.env.NODE_ENV = "staging";
+    expect(() => build(1000, 100)).toThrow(
+      expect.objectContaining({ code: "pagination-cap-mismatch" }),
+    );
+  });
+
+  it.each(["production", "prod"])("NODE_ENV=%s boots and logs a warning instead", (value) => {
+    process.env.NODE_ENV = value;
+    const d = diagnosticsOf(build(1000, 100)).find((x) => x.code === "pagination-cap-mismatch") as
+      | { severity?: string; message: string }
+      | undefined;
+    expect(d?.severity).toBe("warn");
+    expect(d?.message).toContain("1000");
   });
 
   it("stays quiet when the repository allows at least as much", () => {
@@ -63,8 +73,6 @@ describe("pagination cap mismatch", () => {
   });
 
   it("stays quiet when the parser is the STRICTER of the two", () => {
-    // The parser winning is not truncation-by-accident — it is the narrower
-    // answer being honoured, which is the intended precedence.
     expect(diagnosticsOf(build(50, 100)).map((d) => d.code)).not.toContain(
       "pagination-cap-mismatch",
     );

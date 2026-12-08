@@ -116,7 +116,7 @@ Dead-letter contract: a transport may implement `deadLetter(dlq: DeadLetteredEve
 | `RedisEventTransport(redis, { channel, externalLifecycle, logger, subscribeTimeoutMs, publishTimeoutMs })` | `@classytic/arc/events/redis` | Pub/Sub, fire-and-forget, live fan-out; Redis down: subscribe returns after 2 s (queued), publish rejects after 5 s then at once until ready |
 | `RedisStreamTransport(redis, opts)` | `@classytic/arc/events/redis-stream` | Persistent, consumer groups, replay, DLQ stream |
 
-Streams options: `stream` ('arc:events'), `group` ('default'), `consumer`, `blockTimeMs` (5000), `batchSize` (10), `processingConcurrency` (1, keeps order), `maxRetries` (5), `claimTimeoutMs` (30000), `deadLetterStream` ('arc:events:dlq' or `false`), `maxLen` (0), `groupStart` ('latest' | 'beginning'), `maxPayloadBytes` (1 MB), `externalLifecycle`.
+Streams options: `stream` ('arc:events'), `group` ('default'), `consumer`, `blockTimeMs` (5000), `batchSize` (10), `processingConcurrency` (1, keeps order), `maxRetries` (5), `claimTimeoutMs` (30000), `deadLetterStream` ('arc:events:dlq' or `false`), `maxLen` (0), `groupStart` ('latest' | 'beginning'), `maxPayloadBytes` (1 MB), `externalLifecycle`. The blocking read runs on `redis.duplicate()`, which the transport owns and closes.
 
 - Pub/Sub loses events when no subscriber is connected. Use Streams for billing, payments, audit, replay.
 - Redis backing events, BullMQ jobs, or idempotency needs `maxmemory-policy noeviction`. Pure caches use `allkeys-lru`.

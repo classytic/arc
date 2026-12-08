@@ -14,13 +14,14 @@
  */
 
 import type { RouteHandlerMethod } from "fastify";
-import type { z } from "zod";
+import type * as z4 from "zod/v4/core";
 import type { ActionDefinition, MiddlewareHandler } from "../types/index.js";
 import { ValidationError } from "../utils/errors.js";
+import { compileZodSchema } from "../utils/schemaConverter.js";
 import { normalizeSchemaIR } from "./schemaIR.js";
 
-/** A zod schema (parsed by the preHandler) or plain JSON Schema (AJV only). */
-export type InputSchema = z.ZodType | Record<string, unknown>;
+/** A zod schema, Classic or Mini (parsed by the preHandler), or plain JSON Schema (AJV only). */
+export type InputSchema = z4.$ZodType | Record<string, unknown>;
 
 export interface RouteInputSlots {
   /** `RouteDefinition.schema` is an open record. */
@@ -69,13 +70,25 @@ function isParseable(schema: unknown): schema is Parseable {
   );
 }
 
+const compiledSchemas = new WeakMap<Parseable, Parseable>();
+
+/** The schema's AOT-compiled copy (`z.compile`, see bench/zod-compile.mjs), made on its first parse. */
+function compiledOf(schema: Parseable): Parseable {
+  const cached = compiledSchemas.get(schema);
+  if (cached) return cached;
+  const compiled = compileZodSchema(schema);
+  if (compiled === undefined) return schema;
+  compiledSchemas.set(schema, compiled);
+  return compiled;
+}
+
 /** Parse `value` with `schema`; zod issues become one `ValidationError` (400, `details[]`). */
 function parseOrThrow(
   schema: Parseable,
   value: unknown,
   mapIssues?: RouteInputOptions["mapIssues"],
 ): unknown {
-  const result = schema.safeParse(value);
+  const result = compiledOf(schema).safeParse(value);
   if (result.success) return result.data;
   const issues = result.error?.issues ?? [];
   const mapped = mapIssues?.(issues);
@@ -112,8 +125,8 @@ export function routeInput<const S extends RouteInputSlots>(
 }
 
 /** The request part {@link routeInput} already parsed with `schema`: typed from it, not parsed again. */
-export function parsed<S extends z.ZodType>(_schema: S, value: unknown): z.output<S> {
-  return value as z.output<S>;
+export function parsed<S extends z4.$ZodType>(_schema: S, value: unknown): z4.output<S> {
+  return value as z4.output<S>;
 }
 
 /**
@@ -129,10 +142,14 @@ export const noPayloadSchema: Readonly<Record<string, unknown>> = Object.freeze(
 /**
  * What {@link crudInput} returns. Each slot is present only when its schema was given
  * (never `undefined`), so the spread type-checks under `exactOptionalPropertyTypes`.
+ * `C` / `U` are the create / update schema types, kept so `InferResource` reads them.
  */
-export interface CrudInput {
-  customSchemas: { create?: { body: InputSchema }; update?: { body: InputSchema } };
-  openApiSchemas: { createBody?: InputSchema; updateBody?: InputSchema };
+export interface CrudInput<
+  C extends InputSchema = InputSchema,
+  U extends InputSchema = InputSchema,
+> {
+  customSchemas: { create?: { body: C }; update?: { body: U } };
+  openApiSchemas: { createBody?: C; updateBody?: U };
   /** Filled only with `parse: true`. */
   middlewares: { create?: MiddlewareHandler[]; update?: MiddlewareHandler[] };
 }
@@ -147,13 +164,13 @@ export interface CrudInput {
  * OUTPUT (trim, defaults, refinements). It writes `middlewares.create` / `middlewares.update`, so
  * merge your own: `middlewares: { create: [...mine, ...crud.middlewares.create] }`.
  */
-export function crudInput(input: {
-  create?: InputSchema | undefined;
-  update?: InputSchema | undefined;
+export function crudInput<C extends InputSchema = never, U extends InputSchema = never>(input: {
+  create?: C | undefined;
+  update?: U | undefined;
   parse?: boolean | undefined;
   /** With `parse: true`: see {@link RouteInputOptions.mapIssues}. */
   mapIssues?: RouteInputOptions["mapIssues"];
-}): CrudInput {
+}): CrudInput<C, U> {
   const { create, update } = input;
   const parseBody = (schema: InputSchema): MiddlewareHandler[] =>
     input.parse && isParseable(schema)
@@ -166,8 +183,8 @@ export function crudInput(input: {
   // Assigned, never spread from a conditional: a spread infers `create?: X | undefined`,
   // which `defineResource` refuses under `exactOptionalPropertyTypes`. An absent slot is
   // an absent key.
-  const customSchemas: CrudInput["customSchemas"] = {};
-  const openApiSchemas: CrudInput["openApiSchemas"] = {};
+  const customSchemas: CrudInput<C, U>["customSchemas"] = {};
+  const openApiSchemas: CrudInput<C, U>["openApiSchemas"] = {};
   const middlewares: CrudInput["middlewares"] = {};
   if (create) {
     customSchemas.create = { body: create };

@@ -478,7 +478,24 @@ export async function registerResources(
           ? collectedJobs.filter((j) => j.kind === "relay")
           : [];
     const skipped = collectedJobs.filter((j) => !scheduledJobs.includes(j));
-    if (skipped.length > 0) {
+    if (skipped.length > 0 && config.preset === "edge") {
+      fastify.log.warn(
+        {
+          marker: "ARC_EDGE_ARMS_NOT_MOUNTED",
+          role,
+          skipped: skipped.map((j) => j.name),
+          drain: {
+            outbox:
+              "getModuleExports<OutboxModuleExports>(app, '<outbox module>').drain({ signal })",
+            schedules: "role: 'scheduler' on a long-lived deployment",
+          },
+          guide: "docs/production-ops/factory.mdx#draining-the-outbox-from-vercel-cron",
+        },
+        `[arc] preset 'edge': ${skipped.length} schedule arm(s) not mounted, since no timer fires on a ` +
+          "suspended instance. Drain the outbox from a cron route with drain(), and run jobs from a " +
+          "role: 'scheduler' deployment",
+      );
+    } else if (skipped.length > 0) {
       fastify.log.info(
         { role, skipped: skipped.map((j) => j.name) },
         `[arc] role '${role}': ${skipped.length} schedule arm(s) not mounted here — a ` +

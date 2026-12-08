@@ -46,6 +46,10 @@ export {
   buildMcpToolsFromBridges,
   type McpBridge,
 } from "./aiSdkBridge.js";
+// Arc identity on the MCP SDK's `AuthInfo` — for an MCP handler mounted beside
+// arc's (`serveAsMcp` from @classytic/arc-ai): `toSdkAuthInfo` to hand arc's
+// resolved caller in, `fromSdkAuthInfo` to read it back inside a tool.
+export { fromSdkAuthInfo, toSdkAuthInfo } from "./authBridge.js";
 // Better Auth API-key → MCP resolver
 export {
   type CreateMcpAuthFromBetterAuthApiKeyOptions,
@@ -85,6 +89,8 @@ export {
   isAuthenticated,
   isOrg,
   type McpGuard,
+  type McpRefusal,
+  type McpRefusalCode,
   requireAuth,
   requireOrg,
   requireOrgId,
@@ -113,6 +119,7 @@ export {
 } from "./realtimeBridge.js";
 export { type ResourceToToolsConfig, resourceToTools } from "./resourceToTools.js";
 export { toolInputShape } from "./route-input-schema.js";
+export type { McpCallable } from "./schemaResources.js";
 // Error/success helpers — re-exported so custom tools can produce the
 // canonical CallToolResult shape without depending on an internal subpath.
 export {

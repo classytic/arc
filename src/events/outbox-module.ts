@@ -34,6 +34,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
+import { isProductionEnv } from "@classytic/primitives/environment";
 import type { OutboxFailurePolicy, OutboxStore } from "@classytic/primitives/outbox";
 import type { FastifyInstance } from "fastify";
 import { requestContext } from "../context/requestContext.js";
@@ -46,6 +47,7 @@ import { transactionContext } from "../context/transactionContext.js";
  * `scripts/check-boundaries.mjs` fails the build on both.
  */
 import type { ArcModule } from "../factory/module/types.js";
+import { scheduleAfterResponse } from "../utils/afterResponse.js";
 import { type EventTransport, resolveEventTransport } from "./EventTransport.js";
 import { emitObserved } from "./eventPlugin.js";
 import {
@@ -226,6 +228,18 @@ export interface OutboxModuleOptions {
    */
   runOnStart?: boolean;
   /**
+   * At `ready`, in a process that mounts this relay, drain the backlog and read the store.
+   * Events still undelivered after the drain (dead-lettered, pending, or a drain past 80% of
+   * `pluginTimeout`) never stop boot: a dead letter waits for an operator's decision, made in the
+   * running app. They log `marker: 'OUTBOX_UNDELIVERED_AT_BOOT'` at error with the counts and
+   * `deadLetterTypes` (type → count, from `getDeadLettered`), and the readiness check stays red
+   * until they are gone. Only a relay that cannot run or be measured (the drain or the store read
+   * throws, the store lacks `countByStatus`/`oldestPendingAgeMs`) is `OUTBOX_RELAY_FAILED`:
+   * `'refuse'` fails boot with it, `'log'` logs it and keeps readiness red. `'log'` never holds
+   * `ready`. `false` skips the check. Default: `'log'` in production, `'refuse'` everywhere else.
+   */
+  bootCheck?: "refuse" | "log" | false;
+  /**
    * The relay's readiness check (`/_health/ready`, name `<name>.relay`). NON-critical:
    * a stalled relay is a cluster problem, and pulling this instance from rotation would
    * not drain it. Unhealthy when anything is dead-lettered or the oldest pending event
@@ -309,9 +323,71 @@ export interface OutboxModuleExports {
    * a scheduled tick), whose leased rows no other pass can see; rows leased by
    * ANOTHER process are not awaited.
    */
-  drain: (options?: { maxPasses?: number }) => Promise<OutboxDrainResult>;
+  drain: (options?: { maxPasses?: number; signal?: AbortSignal }) => Promise<OutboxDrainResult>;
   /** The same reading as the readiness check. Throws when the store cannot report. */
   health: () => Promise<OutboxHealth>;
+  /**
+   * {@link drain}, then {@link health}: throws {@link OutboxRelayFailedError} when anything is
+   * dead-lettered or still pending. A script that writes events and exits calls it before exit.
+   */
+  assertDelivered: (options?: { signal?: AbortSignal }) => Promise<OutboxHealth>;
+}
+
+/** `OUTBOX_RELAY_FAILED`: events this outbox holds are not leaving it. */
+export class OutboxRelayFailedError extends Error {
+  readonly code = "OUTBOX_RELAY_FAILED";
+  readonly outbox: string;
+  readonly readings: OutboxHealth;
+  /** Set when the boot drain ran out of time rather than finishing with rows left. */
+  readonly deadlineMs: number | undefined;
+  constructor(outbox: string, readings: OutboxHealth, deadlineMs?: number, cause?: unknown) {
+    const counts = Number.isNaN(readings.pending)
+      ? "the store did not report its backlog"
+      : `${readings.pending} pending, ${readings.deadLetter} dead-lettered`;
+    const what =
+      deadlineMs === undefined
+        ? `is not delivering: ${counts} after a drain`
+        : `did not drain within ${deadlineMs}ms at boot: ${counts}`;
+    super(
+      cause === undefined
+        ? `Outbox "${outbox}" ${what}. Inspect the dead letters and the transport; set \`bootCheck\` to change what boot does.`
+        : `Outbox "${outbox}" cannot relay or measure its store: ${cause instanceof Error ? cause.message : String(cause)}`,
+      cause === undefined ? undefined : { cause },
+    );
+    this.deadlineMs = deadlineMs;
+    this.name = "OutboxRelayFailedError";
+    this.outbox = outbox;
+    this.readings = readings;
+  }
+}
+
+/** Share of `pluginTimeout` a `'refuse'` boot drain may take; the rest reads and reports the backlog. */
+const BOOT_DRAIN_SHARE = 0.8;
+
+/** A reading the store did not give: `NaN` counts are "unknown", never zero. */
+const UNREPORTED: OutboxHealth = {
+  pending: Number.NaN,
+  deadLetter: Number.NaN,
+  relayLagMs: null,
+  healthy: false,
+};
+
+const UNSETTLED: unique symbol = Symbol("unsettled");
+
+function settleWithin<T>(work: Promise<T>, ms: number): Promise<T | typeof UNSETTLED> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<typeof UNSETTLED>((resolve) => {
+    timer = setTimeout(() => resolve(UNSETTLED), ms);
+  });
+  return Promise.race([work, expired]).finally(() => clearTimeout(timer));
+}
+
+/** Dead letters per event type, from the oldest 100; `{}` when the store cannot list them. */
+async function tallyDeadLetterTypes(store: OutboxStore): Promise<Record<string, number>> {
+  const rows = await store.getDeadLettered?.(100).catch(() => undefined);
+  const tally: Record<string, number> = {};
+  for (const row of rows ?? []) tally[row.event.type] = (tally[row.event.type] ?? 0) + 1;
+  return tally;
 }
 
 /**
@@ -369,6 +445,11 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
       `Outbox module "${name}": health.alertEveryMs must be a non-negative number, got ${String(alertEveryMs)}.`,
     );
   }
+  const bootCheck = options.bootCheck ?? (isProductionEnv(process.env.NODE_ENV) ? "log" : "refuse");
+  /** When a logged boot check failed; the readiness check stays red until the rows pending then are gone. */
+  let bootFailedAt: number | undefined;
+  /** A `'log'` boot check that has not settled: readiness is red until it does. */
+  let bootCheckRunning = false;
   let log: FastifyInstance["log"] | undefined;
   /** The unmeasurable-store warning is said once, not every alert tick. */
   let warnedUnmeasurable = false;
@@ -380,6 +461,19 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
    * every probe is load on the thing that is already failing.
    */
   let probeReading: { at: number; healthy: boolean } | undefined;
+  /** After a logged boot failure, unhealthy until no row pending at that moment is still pending. */
+  const readinessOf = (read: () => Promise<OutboxHealth>) => async (): Promise<OutboxHealth> => {
+    // The lag is measured during `read()`; compare it with the time before it, never after.
+    const readAt = Date.now();
+    const h = await read();
+    if (bootCheckRunning) return { ...h, healthy: false };
+    if (bootFailedAt === undefined) return h;
+    if (h.deadLetter === 0 && (h.relayLagMs === null || h.relayLagMs < readAt - bootFailedAt)) {
+      bootFailedAt = undefined;
+      return h;
+    }
+    return { ...h, healthy: false };
+  };
   let probeInFlight: Promise<boolean> | undefined;
   const probeHealthy = (read: () => Promise<OutboxHealth>): Promise<boolean> => {
     if (probeReading && Date.now() - probeReading.at < probeCacheMs) {
@@ -491,7 +585,7 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
       () => {
         retryTimers.delete(timer);
         armed.timer = false;
-        lane.request();
+        void lane.request();
       },
       Math.max(0, backoffUntil - Date.now()),
     );
@@ -557,6 +651,20 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
               fastify.log.debug(
                 { kind: info.kind, eventId: info.event?.meta.id },
                 `outbox relay "${name}" lost a lease`,
+              );
+              return;
+            }
+            if (info.kind === "dead_lettered") {
+              fastify.log.error(
+                {
+                  err: info.error,
+                  marker: "OUTBOX_DEAD_LETTERED",
+                  outbox: name,
+                  eventId: info.event?.meta.id,
+                  eventType: info.event?.type,
+                  attempts: info.attempts,
+                },
+                `outbox "${name}" dead-lettered ${info.event?.type ?? "an event"} — it waits for an operator to retry or discard it`,
               );
               return;
             }
@@ -628,22 +736,27 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
       backlogLane = backlog;
 
       const requestDrain = (options?: OutboxDrainRequest): void => {
+        let pass: Promise<void>;
         const types = Array.isArray(options?.types)
           ? options.types.filter((t): t is string => typeof t === "string" && t.length > 0)
           : [];
         if (types.length > 0) {
           typesQueued ??= new Set();
           for (const t of types) typesQueued.add(t);
-          priority.request();
+          pass = priority.request();
         } else {
-          backlog.request();
+          pass = backlog.request();
         }
+        // A nudge from a request: the after-response seam keeps the pass alive on serverless.
+        scheduleAfterResponse(fastify, pass);
       };
 
       const drain = ({
         maxPasses = 100,
+        signal,
       }: {
         maxPasses?: number;
+        signal?: AbortSignal;
       } = {}): Promise<OutboxDrainResult> =>
         requestContext.storage.exit(async () => {
           const total: OutboxDrainResult = {
@@ -654,7 +767,7 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
             drained: false,
           };
           let deferred = false;
-          while (total.passes < maxPasses) {
+          while (total.passes < maxPasses && !closed && !signal?.aborted) {
             // A nudged or scheduled pass may hold rows under lease — invisible to
             // this pass. Wait for it, or "nothing visible" is not "nothing pending".
             if (inFlightPasses.size > 0) await Promise.allSettled([...inFlightPasses]);
@@ -685,9 +798,127 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
         return readOutboxHealth(store, lagUnhealthyMs);
       };
 
-      exports = { store, relay, requestDrain, drain, health };
+      const assertDelivered = async ({
+        signal,
+      }: {
+        signal?: AbortSignal;
+      } = {}): Promise<OutboxHealth> => {
+        await drain({ ...(signal ? { signal } : {}) });
+        const reading = await health();
+        if (reading.pending > 0 || reading.deadLetter > 0)
+          throw new OutboxRelayFailedError(name, reading);
+        return reading;
+      };
+
+      exports = { store, relay, requestDrain, drain, health, assertDelivered };
       return exports;
     },
+
+    /**
+     * The boot check runs at `ready`, after every module's handlers are subscribed, and only where
+     * this relay's schedule arm is mounted (a `role` that skips it leaves the check to the relay).
+     * `onReady` runs under avvio's `pluginTimeout`, whose FST_ERR_HOOK_TIMEOUT no try/catch here
+     * can intercept: `'log'` never awaits the drain (readiness stays red until it settles), and
+     * `'refuse'` bounds it at {@link BOOT_DRAIN_SHARE} of the timeout.
+     */
+    ...(bootCheck === false
+      ? {}
+      : {
+          afterResources: (fastify: FastifyInstance): undefined => {
+            const markRed = (): void => {
+              bootFailedAt = Date.now();
+              probeReading = undefined;
+            };
+            const logRelayFailed = (err: unknown): void => {
+              markRed();
+              fastify.log.error(
+                { err, marker: "OUTBOX_RELAY_FAILED", outbox: name },
+                `outbox "${name}" relay cannot run or be measured at boot — events are committed but not leaving the outbox`,
+              );
+            };
+            const reportUndelivered = async (
+              reading: OutboxHealth,
+              store: OutboxStore,
+              deadlineMs?: number,
+            ): Promise<void> => {
+              if (!(reading.pending > 0 || reading.deadLetter > 0) && deadlineMs === undefined)
+                return;
+              markRed();
+              const deadLetterTypes =
+                reading.deadLetter > 0 ? await tallyDeadLetterTypes(store) : {};
+              fastify.log.error(
+                {
+                  marker: "OUTBOX_UNDELIVERED_AT_BOOT",
+                  outbox: name,
+                  pending: reading.pending,
+                  deadLetter: reading.deadLetter,
+                  relayLagMs: reading.relayLagMs,
+                  deadLetterTypes,
+                  ...(deadlineMs !== undefined ? { drainDeadlineMs: deadlineMs } : {}),
+                },
+                `outbox "${name}" holds ${reading.deadLetter} dead-lettered and ${reading.pending} pending event(s) at boot — an operator retries or discards each dead letter`,
+              );
+            };
+            /** Drain (bounded by `deadlineMs`), read, report; throws only when the relay cannot run or be read. */
+            const checkAtBoot = async (
+              check: OutboxModuleExports,
+              bounds?: { deadlineMs: number; timeoutMs: number },
+            ): Promise<void> => {
+              const abort = new AbortController();
+              const drained = check.drain({ signal: abort.signal });
+              drained.catch(() => {});
+              const outcome = bounds
+                ? await settleWithin(drained, bounds.deadlineMs)
+                : await drained;
+              if (outcome === UNSETTLED) abort.abort();
+              const read = check.health();
+              read.catch(() => {});
+              const reading = bounds
+                ? await settleWithin(
+                    read,
+                    Math.max(0, Math.floor((bounds.timeoutMs - bounds.deadlineMs) / 2)),
+                  )
+                : await read;
+              if (reading === UNSETTLED)
+                throw new OutboxRelayFailedError(name, UNREPORTED, bounds?.deadlineMs);
+              const deadlineMs = outcome === UNSETTLED ? bounds?.deadlineMs : undefined;
+              await reportUndelivered(reading, check.store, deadlineMs);
+            };
+            fastify.addHook("onReady", async () => {
+              const relayHere =
+                fastify.arc?.scheduledJobs?.some((job) => job.name === `${name}.relay`) ?? false;
+              if (!relayHere || !exports) return;
+              const check = exports;
+              if (bootCheck === "log") {
+                bootCheckRunning = true;
+                probeReading = undefined;
+                void checkAtBoot(check)
+                  .catch((err: unknown) => {
+                    if (!closed) logRelayFailed(err);
+                  })
+                  .finally(() => {
+                    bootCheckRunning = false;
+                    probeReading = undefined;
+                  });
+                return;
+              }
+              const timeout = fastify.initialConfig.pluginTimeout ?? 0;
+              try {
+                await checkAtBoot(
+                  check,
+                  timeout > 0
+                    ? { deadlineMs: Math.floor(timeout * BOOT_DRAIN_SHARE), timeoutMs: timeout }
+                    : undefined,
+                );
+              } catch (err) {
+                throw err instanceof OutboxRelayFailedError
+                  ? err
+                  : new OutboxRelayFailedError(name, UNREPORTED, undefined, err);
+              }
+            });
+            return undefined;
+          },
+        }),
 
     /** Stop back-off retries; a timer firing after close would relay into a closed store. */
     onClose: (): void => {
@@ -706,7 +937,7 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
               // Unmeasurable is not healthy — `health()` throws, the probe reports
               // false. Read through `probeHealthy`: cached + single-flight.
               check: (): Promise<boolean> =>
-                exports ? probeHealthy(exports.health) : Promise.resolve(false),
+                exports ? probeHealthy(readinessOf(exports.health)) : Promise.resolve(false),
             },
           ],
         }),
@@ -784,8 +1015,8 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
 
 /** A single-flight relay lane. See the lanes in `createOutboxModule`'s bootstrap. */
 interface PassLane {
-  /** Coalesced: queue one pass, after the in-flight one if any. Never throws. */
-  request(): void;
+  /** Coalesced: queue one pass, after the in-flight one if any. Never throws; resolves when it ran. */
+  request(): Promise<void>;
   /** Run `fn` holding the lane, after any in-flight pass. */
   exclusive<T>(fn: () => Promise<T>): Promise<T>;
 }
@@ -801,6 +1032,7 @@ function createPassLane(
   let busy: Promise<unknown> | undefined;
   /** Resolves the tracked promise of the queued (not yet started) pass. */
   let queuedDone: (() => void) | undefined;
+  let queued: Promise<void> | undefined;
   let scheduled = false;
   const schedule = (): void => {
     if (scheduled) return;
@@ -816,19 +1048,22 @@ function createPassLane(
     if (busy !== undefined || !queuedDone) return;
     const done = queuedDone;
     queuedDone = undefined;
+    queued = undefined;
     busy = run().finally(() => {
       done();
       release();
     });
   }
   return {
-    request(): void {
-      if (!queuedDone) {
+    request(): Promise<void> {
+      if (!queuedDone || !queued) {
         let resolve: () => void = () => {};
-        track(new Promise<void>((r) => (resolve = r)));
+        queued = new Promise<void>((r) => (resolve = r));
+        track(queued);
         queuedDone = resolve;
       }
       if (busy === undefined) schedule();
+      return queued;
     },
     async exclusive<T>(fn: () => Promise<T>): Promise<T> {
       while (busy !== undefined) await busy.catch(() => {});

@@ -43,6 +43,7 @@ import {
   toCallToolError,
   toCallToolSuccess,
 } from "./tool-helpers.js";
+import { mcpToolName } from "./toolNames.js";
 import type { ToolAnnotations, ToolDefinition } from "./types.js";
 
 /**
@@ -69,6 +70,8 @@ export function buildAggregationTools(args: {
   tenantMiddlewares?: readonly unknown[];
   /** Optional tool name prefix (matches `prefix` in the action-tools path). */
   prefix?: string;
+  /** The resource segment of tool names (`mcp: { name }` on the resource); default `resourceName`. */
+  toolSegment?: string;
   /**
    * Resource field-permission map — masks aggregation rows the same way
    * the REST aggregation route does, so hidden fields don't leak via
@@ -86,6 +89,7 @@ export function buildAggregationTools(args: {
     repo,
     buildOptionsFromSession,
     prefix,
+    toolSegment,
     fields,
   } = args;
 
@@ -118,15 +122,20 @@ export function buildAggregationTools(args: {
           openWorldHint: false,
         };
 
-    const toolName = prefix
-      ? `${prefix}_aggregation_${norm.name}_${resourceName}`
-      : `aggregation_${norm.name}_${resourceName}`;
+    const toolName = mcpToolName({
+      resource: toolSegment ?? resourceName,
+      operation: `aggregation_${norm.name}`,
+      prefix,
+      override: mcpCfg?.name,
+    });
 
     tools.push({
       name: toolName,
+      ...(mcpCfg?.title ? { title: mcpCfg.title } : {}),
       description,
       annotations,
       inputSchema: buildAggregationInputSchema(norm),
+      source: `aggregation:${resourceName}:${norm.name}`,
       handler: createAggregationToolHandler({
         normalized: norm,
         permissions: config.permissions,
@@ -198,7 +207,7 @@ function describeGroupBy(groupBy: AggregationConfig["groupBy"]): string {
  * caller-side narrows; safety guards inside `executeAggregation`
  * enforce required fields.
  */
-function buildAggregationInputSchema(norm: NormalizedAggregation): Record<string, z.ZodTypeAny> {
+function buildAggregationInputSchema(norm: NormalizedAggregation): Record<string, z.ZodType> {
   const config = norm.base;
 
   // We expose `filter` as `z.record(z.unknown())` — the runtime
@@ -215,7 +224,7 @@ function buildAggregationInputSchema(norm: NormalizedAggregation): Record<string
         "(`{ gte, lte, in, ... }`).",
     );
 
-  const shape: Record<string, z.ZodTypeAny> = { filter };
+  const shape: Record<string, z.ZodType> = { filter };
 
   // Surface required filters explicitly so agents see them in the
   // input schema instead of discovering them via runtime 400s.

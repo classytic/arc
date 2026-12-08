@@ -40,7 +40,7 @@ export function generateSchemas(resources: RegistryEntry[]): Record<string, Sche
 
   for (const resource of resources) {
     const storedSchemas = resource.openApiSchemas;
-    const fieldPerms = resource.fieldPermissions;
+    const fieldPerms = resource.described.fields;
 
     // === RESPONSE SCHEMA (for GET responses) ===
     // Priority 1: Explicit response schema provided by user

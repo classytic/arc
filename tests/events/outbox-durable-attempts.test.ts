@@ -19,7 +19,7 @@
  * version is installed.
  */
 
-import type { OutboxClaimOptions, OutboxClaimedEvent } from "@classytic/primitives/outbox";
+import type { OutboxClaimedEvent, OutboxClaimOptions } from "@classytic/primitives/outbox";
 import { describe, expect, it, vi } from "vitest";
 import type { DomainEvent, EventTransport } from "../../src/events/EventTransport.js";
 import { EventOutbox, MemoryOutboxStore } from "../../src/events/outbox.js";
@@ -56,11 +56,17 @@ function durableStore(): MemoryOutboxStore {
   return inner;
 }
 
-const deadLetterAt = (limit: number) => async ({ attempts }: { attempts: number }) =>
-  attempts >= limit ? { deadLetter: true } : {};
+const deadLetterAt =
+  (limit: number) =>
+  async ({ attempts }: { attempts: number }) =>
+    attempts >= limit ? { deadLetter: true } : {};
 
 /** A brand-new relay — what every process restart, or every fleet member, is. */
-const freshRelay = (store: MemoryOutboxStore, consumerId: string, policySpy?: (n: number) => void) =>
+const freshRelay = (
+  store: MemoryOutboxStore,
+  consumerId: string,
+  policySpy?: (n: number) => void,
+) =>
   new EventOutbox({
     store,
     transport: deadTransport,

@@ -41,7 +41,7 @@
  *   });
  */
 
-import type { z } from "zod";
+import { safeParse } from "zod/v4/core";
 import { isZodTypeSchema } from "./route-input-schema.js";
 import type { CallToolResult, ToolContext, ToolDefinition } from "./types.js";
 
@@ -165,7 +165,7 @@ async function dispatchOne<TSession>(
   // duplicate logic.
   if (isZodTypeSchema(def.inputSchema)) {
     // A whole schema validates as one value, exactly as the MCP server does.
-    const result = def.inputSchema.safeParse(parsedArgs);
+    const result = safeParse(def.inputSchema, parsedArgs);
     if (!result.success) {
       return {
         id: call.id,
@@ -182,7 +182,7 @@ async function dispatchOne<TSession>(
     const fieldErrors: string[] = [];
     const validated: Record<string, unknown> = {};
     for (const [key, schema] of Object.entries(def.inputSchema)) {
-      const result = (schema as z.ZodTypeAny).safeParse(parsedArgs[key]);
+      const result = safeParse(schema, parsedArgs[key]);
       if (!result.success) {
         fieldErrors.push(`${key}: ${result.error.message}`);
       } else {

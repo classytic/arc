@@ -496,7 +496,7 @@ Auto-wired `search` and `similar` read under the same row scope as the resource'
 
 Every field (`path`, `method`, `permissions`, `schema` — JSON Schema or Zod v4 — `mcp`, `summary`, `tags`, `operation`) is overridable per section. Zod schemas are auto-converted to JSON Schema (draft-7 for Fastify / AJV, openapi-3.0 for docs) with no `.toJSONSchema()` call required.
 
-**MCP:** each section and each entry in `routes` accepts the same `mcp` field as regular route definitions (`false` to skip, `RouteMcpConfig` object for description/annotations). One resource's tools are namespaced as `{op}_{resource}` so many resources can share the same paths without collision.
+**MCP:** each section and each entry in `routes` accepts the same `mcp` field as regular route definitions (`false` to skip, `RouteMcpConfig` object for description/annotations). One resource's tools are namespaced as `{resource}_{op}` so many resources can share the same paths without collision.
 
 **When to skip the preset:** one-off search endpoints — just use `routes: [{ ... }]` on `defineResource` directly.
 

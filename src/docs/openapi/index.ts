@@ -27,9 +27,12 @@ import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import fp from "fastify-plugin";
 import { getUserRoles } from "../../permissions/types.js";
 import type { FastifyWithDecorators, RegistryEntry } from "../../types/index.js";
+import { ForbiddenError } from "../../utils/errors.js";
 import type { ExternalOpenApiPaths } from "../externalPaths.js";
 import { generateSchemas } from "./components.js";
+import { pipelineStepsOf } from "./operations.js";
 import { generateResourcePaths } from "./paths.js";
+import { shareSchemaComponents } from "./shared-schemas.js";
 import type {
   OpenApiBuildOptions,
   OpenApiOptions,
@@ -78,8 +81,7 @@ const openApiPlugin: FastifyPluginAsync<OpenApiOptions> = async (
       const user = (request as { user?: Record<string, unknown> }).user;
       const roles = getUserRoles(user);
       if (!authRoles.some((r) => roles.includes(r)) && !roles.includes("superadmin")) {
-        reply.code(403).send({ error: "Access denied" });
-        return;
+        throw new ForbiddenError("Access denied");
       }
     }
 
@@ -115,8 +117,9 @@ export function buildOpenApiSpec(
     if (resource.presets && resource.presets.length > 0) {
       tagDescParts.push(`Presets: ${resource.presets.join(", ")}`);
     }
-    if (resource.pipelineSteps && resource.pipelineSteps.length > 0) {
-      const stepNames = resource.pipelineSteps.map((s) => `${s.type}(${s.name})`);
+    const steps = pipelineStepsOf(resource);
+    if (steps.length > 0) {
+      const stepNames = steps.map((s) => `${s.type}(${s.name})`);
       tagDescParts.push(`Pipeline: ${stepNames.join(" → ")}`);
     }
     if (resource.events && resource.events.length > 0) {
@@ -160,7 +163,7 @@ export function buildOpenApiSpec(
     if (ext.schemas) Object.assign(externalSchemas, ext.schemas);
   }
 
-  return {
+  return shareSchemaComponents({
     openapi: "3.0.3",
     info: {
       title,
@@ -193,7 +196,7 @@ export function buildOpenApiSpec(
       } as Record<string, SecurityScheme>,
     },
     tags,
-  };
+  });
 }
 
 export type { OpenApiBuildOptions, OpenApiOptions, OpenApiSpec } from "./types.js";

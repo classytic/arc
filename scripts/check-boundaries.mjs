@@ -45,6 +45,8 @@ const LAYERS = {
   // Pure data-structure helpers (bounded LRU maps) — zero arc imports, so
   // every layer, `context` included, can use them.
   collections: 0,
+  // Arc's vocabulary as data (deprecations, removals, error catalog): imports nothing.
+  meta: 0,
   // 1 — shared vocabulary + identity
   types: 1,
   scope: 1,

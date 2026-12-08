@@ -19,12 +19,12 @@
  *
  * @example
  * await fastify.register(errorHandlerPlugin, {
- *   includeStack: process.env.NODE_ENV !== 'production',
+ *   includeStack: isDevelopmentOrTestEnv(process.env.NODE_ENV),
  *   onError: (err) => Sentry.captureException(err),
  * });
  */
 
-import { isProductionEnv } from "@classytic/primitives/environment";
+import { isDevelopmentOrTestEnv } from "@classytic/primitives/environment";
 import type { ErrorContract, ErrorDetail } from "@classytic/repo-core/errors";
 import { isHttpError, toErrorContract } from "@classytic/repo-core/errors";
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -58,10 +58,9 @@ export interface ErrorHandlerOptions {
   /**
    * Include `meta.stack` on the wire.
    *
-   * Under `createApp`, defaults from the resolved `preset` (falling back to the
-   * environment via `isProductionEnv`, which knows both `production` and `prod`).
-   * Registering this plugin DIRECTLY skips that, and the default is the
-   * environment alone.
+   * Under `createApp`, `true` only for a `development` or `testing` preset (with no
+   * preset, an explicit development/test `NODE_ENV`). Registered DIRECTLY, the
+   * default is the environment alone, read the same closed way.
    */
   includeStack?: boolean;
   /**
@@ -72,10 +71,11 @@ export interface ErrorHandlerOptions {
    * silently resets the other — `registerErrorHandler` MERGES them over the
    * derived pair instead of replacing it.
    *
-   * Only the `arc.internal_error` fallback is affected — an unclassified
-   * throw carries whatever some driver/library put in the message (connection
-   * strings, file paths, SQL fragments), which must not reach clients in
-   * production. Deliberate 5xx contracts are untouched: `ArcError` /
+   * Affects every 5xx whose code no thrower chose: the `arc.internal_error`
+   * fallback and a status-only throw (`createError(500, driverMessage)`, as
+   * mongokit's repository translation produces). Such a message carries whatever
+   * some driver/library wrote (connection strings, file paths, query fragments),
+   * which must not reach clients in production. Deliberate 5xx contracts are untouched: `ArcError` /
    * domain-coded throws (`payment.gateway.timeout`, …) keep their message
    * because the thrower chose it for the client. The raw message is always
    * logged via `request.log.error({ err })` regardless of this flag.
@@ -162,9 +162,16 @@ function extractDuplicateFields(err: unknown): string[] | null {
 function fastifyValidationDetails(error: FastifyError): ErrorDetail[] {
   return (error.validation ?? []).map((v) => {
     const missingProperty = v.params?.missingProperty;
+    // `additionalProperties`: the refused key is in `params`, never in the message; name it.
+    const unknownKey =
+      v.keyword === "additionalProperties" ? v.params?.additionalProperty : undefined;
+    const parentPath = v.instancePath?.replace(/^\//, "");
     const path =
-      v.instancePath?.replace(/^\//, "") ||
-      (typeof missingProperty === "string" ? missingProperty : undefined);
+      typeof unknownKey === "string"
+        ? parentPath
+          ? `${parentPath}/${unknownKey}`
+          : unknownKey
+        : parentPath || (typeof missingProperty === "string" ? missingProperty : undefined);
     // AJV `maximum` / `minimum` / `exclusiveMaximum` / `exclusiveMinimum`
     // errors carry the bound under `params.limit` (a confusingly-named
     // AJV field — it's the threshold, not the value that failed). Lift
@@ -187,10 +194,14 @@ function fastifyValidationDetails(error: FastifyError): ErrorDetail[] {
       const allowed = (v.params as { allowedValues?: unknown[] } | undefined)?.allowedValues;
       if (Array.isArray(allowed)) meta.allowedValues = allowed;
     }
+    if (typeof unknownKey === "string") meta.field = unknownKey;
     return {
       ...(path ? { path } : {}),
       code: v.keyword ?? "invalid",
-      message: v.message || "Invalid value",
+      message:
+        typeof unknownKey === "string"
+          ? `unknown field '${unknownKey}'`
+          : v.message || "Invalid value",
       ...(Object.keys(meta).length > 0 ? { meta } : {}),
     };
   });
@@ -244,20 +255,13 @@ async function errorHandlerPluginFn(
   options: ErrorHandlerOptions = {},
 ): Promise<void> {
   /**
-   * The FALLBACK for a plugin registered directly (`fastify.register(errorHandlerPlugin)`), which
-   * has no access to `createApp`'s resolved `preset`. Composed through `createApp`, both switches
-   * arrive already derived from the preset and this default never applies — see
-   * `factory/registerAuth.ts#registerErrorHandler`.
-   *
-   * Via the shared classifier, NOT `process.env.NODE_ENV === "production"`. That comparison
-   * recognises only the long spelling, so a deployment using `NODE_ENV=prod` got BOTH switches
-   * true: stack traces AND the raw thrown message of a 500 returned to clients, in production,
-   * with nothing to indicate it.
+   * The fallback for a plugin registered directly (no `createApp` preset): disclose only under an
+   * explicit development/test `NODE_ENV`; an unrecognised or unset one masks.
    */
-  const productionEnv = isProductionEnv(process.env.NODE_ENV);
+  const disclose = isDevelopmentOrTestEnv(process.env.NODE_ENV);
   const {
-    includeStack = !productionEnv,
-    exposeInternalMessages = !productionEnv,
+    includeStack = disclose,
+    exposeInternalMessages = disclose,
     onError,
     errorMap = {},
     errorMappers = [],
@@ -301,7 +305,7 @@ async function errorHandlerPluginFn(
       // message — never wire that in production. Deliberate 5xx contracts
       // (domain-coded ArcErrors) keep their message; the raw one is logged
       // below either way. See `ErrorHandlerOptions.exposeInternalMessages`.
-      if (status >= 500 && wire.code === "arc.internal_error" && !exposeInternalMessages) {
+      if (status >= 500 && isStatusDerived(contract) && !exposeInternalMessages) {
         wire.message = "Internal Server Error";
       }
       // A DECLARED 503 (a coded ArcError — an open circuit, a shed request)
@@ -392,6 +396,19 @@ function isDomainErrorCode(code: unknown): code is string {
  *   7. Driver-specific duplicate-key classifier
  *   8. Fallback: `arc.internal_error` 500
  */
+/**
+ * Marks a contract whose `code` no thrower chose (derived from the status, or the fallback): its message is
+ * whatever a driver or library wrote, so a 5xx one is sanitized like `arc.internal_error`. Non-enumerable,
+ * so it never reaches the wire. Pinned by `tests/plugins/error-handler.test.ts` "Internal-message sanitization".
+ */
+const STATUS_DERIVED = Symbol("arc.statusDerivedCode");
+function statusDerived(contract: ErrorContract): ErrorContract {
+  return Object.defineProperty(contract, STATUS_DERIVED, { value: true, enumerable: false });
+}
+function isStatusDerived(contract: ErrorContract): boolean {
+  return (contract as { [STATUS_DERIVED]?: true })[STATUS_DERIVED] === true;
+}
+
 function classify(
   error: Error,
   ctx: {
@@ -404,13 +421,16 @@ function classify(
   for (const mapper of ctx.errorMappers) {
     if (error instanceof mapper.type) {
       const mapped = mapper.toResponse(error);
-      return {
+      const contract: ErrorContract = {
         code: mapped.code ?? statusToArcCode(mapped.status),
         message: mapped.message ?? error.message,
         status: mapped.status,
         ...(mapped.details ? { details: mapped.details } : {}),
         ...(mapped.meta ? { meta: mapped.meta } : {}),
       };
+      return mapped.code === undefined && mapped.message === undefined
+        ? statusDerived(contract)
+        : contract;
     }
   }
 
@@ -418,7 +438,10 @@ function classify(
   // handles `code` cascade, `validationErrors`/`duplicate.fields` →
   // `details`, and `meta` passthrough.
   if (isArcError(error) || isHttpError(error)) {
-    return toErrorContract(error);
+    const contract = toErrorContract(error);
+    return isDomainErrorCode((error as { code?: unknown }).code)
+      ? contract
+      : statusDerived(contract);
   }
 
   // 3. Fastify schema-validation errors
@@ -476,11 +499,12 @@ function classify(
   // they carry no client contract. See `isDomainErrorCode`.
   if (typeof fastifyErr.statusCode === "number") {
     const domainCode = isDomainErrorCode(fastifyErr.code) ? fastifyErr.code : undefined;
-    return {
+    const contract: ErrorContract = {
       code: domainCode ?? statusToArcCode(fastifyErr.statusCode),
       message: error.message || "Error",
       status: fastifyErr.statusCode,
     };
+    return domainCode ? contract : statusDerived(contract);
   }
 
   // 5. Name-keyed map
@@ -531,11 +555,11 @@ function classify(
   }
 
   // 8. Fallback
-  return {
+  return statusDerived({
     code: "arc.internal_error",
     message: error.message || "Internal Server Error",
     status: 500,
-  };
+  });
 }
 
 export const errorHandlerPlugin = fp(errorHandlerPluginFn, {

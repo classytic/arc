@@ -19,5 +19,6 @@ export type {
   OutboxAdminModuleDeps,
   OutboxAdminPermissions,
   OutboxAdminStore,
+  OutboxDrainRouteOptions,
 } from "./module.js";
 export { createOutboxAdminModule } from "./module.js";

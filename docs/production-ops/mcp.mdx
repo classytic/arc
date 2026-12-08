@@ -23,11 +23,17 @@ This auto-generates up to 5 CRUD tools per resource. Tool handlers call `BaseCon
 
 | Tool | Input | Annotations |
 |------|-------|-------------|
-| `list_{plural}` | Pagination + filterable fields | read-only |
-| `get_{name}` | `{ id }` | read-only |
-| `create_{name}` | Required + optional fields from `fieldRules` | not destructive, not idempotent |
-| `update_{name}` | `{ id }` + optional fields | destructive, idempotent |
-| `delete_{name}` | `{ id }` | destructive, idempotent |
+| `{name}_list` | Pagination + filterable fields | read-only |
+| `{name}_get` | `{ id }` | read-only |
+| `{name}_create` | Required + optional fields from `fieldRules` | not destructive, not idempotent |
+| `{name}_update` | `{ id }` + optional fields | destructive, idempotent |
+| `{name}_delete` | `{ id }` | destructive, idempotent |
+
+Actions are `{name}_{action}`, custom routes `{name}_{operation}`, aggregations `{name}_aggregation_{aggregation}`. `defineResource({ mcp: { name } })` renames the `{name}` segment; `mcp: { name, title }` on an action, route or aggregation names that tool and sets its display name.
+
+`tools/list` is per caller: a tool whose permission definitely refuses the caller is left out (the same verdict `arc://schemas/{name}` reports as `callable`); one whose permission reads the record stays listed and is decided at call time.
+
+For what the MCP SDK itself does (`registerTool`, `title`, `annotations`, `outputSchema`, transports, clients), read the SDK's skill, [mcp-typescript-sdk-skills](https://github.com/modelcontextprotocol/typescript-sdk/tree/main/skills/mcp-typescript-sdk-skills), and its [tools guide](https://github.com/modelcontextprotocol/typescript-sdk/blob/main/docs/servers/tools.md). This page covers only what arc adds.
 
 Every CRUD tool also carries `openWorldHint: false` — it reaches only the resource's own repository. Hints are always explicit, because the MCP defaults are the cautious ones (an omitted `destructiveHint` or `openWorldHint` means `true`).
 
@@ -49,7 +55,7 @@ echo "List all products" | claude -p --allowedTools "mcp__my-api__*"
 | `prefix` | `string` | `'/mcp'` | MCP endpoint path |
 | `include` | `string[]` | — | Only these resources get tools |
 | `exclude` | `string[]` | — | Resource names to skip |
-| `toolNamePrefix` | `string` | — | Global prefix: `'crm'` → `crm_list_products` |
+| `toolNamePrefix` | `string` | — | Global prefix: `'crm'` → `crm_product_list` |
 | `overrides` | `Record<string, McpResourceConfig>` | — | Per-resource config |
 | `extraTools` | `ToolDefinition[]` | — | Custom tools alongside auto-generated |
 | `extraPrompts` | `PromptDefinition[]` | — | Custom prompts |
@@ -65,8 +71,8 @@ await app.register(mcpPlugin, {
   overrides: {
     job: {
       operations: ['list', 'get'],
-      toolNamePrefix: 'db',                    // db_list_jobs, db_get_job
-      names: { get: 'get_job_by_id' },         // rename specific tool
+      toolNamePrefix: 'db',                    // db_job_list, db_job_get
+      names: { get: 'job_get_by_id' },         // rename specific tool
       hideFields: ['internalScore'],
       descriptions: { list: 'Browse open positions' },
     },
@@ -88,7 +94,7 @@ const report = defineResource({
 
 await app.register(mcpPlugin, {
   resources: [report],
-  overrides: { report: { operations: ['list', 'get'] } }, // list_reports, get_report only
+  overrides: { report: { operations: ['list', 'get'] } }, // report_list, report_get only
 });
 ```
 
@@ -336,7 +342,7 @@ const client = await createTestMcpClient({
 const tools = await client.listTools();
 expect(tools).toHaveLength(6); // 5 CRUD + 1 custom
 
-const result = await client.callTool('list_products', { limit: 5 });
+const result = await client.callTool('product_list', { limit: 5 });
 expect(result.isError).toBeFalsy();
 
 await client.close();

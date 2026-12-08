@@ -57,7 +57,7 @@ describe("Error Handler Plugin", () => {
 
   describe("ArcError handling", () => {
     it("should handle ArcError with custom status/code/details", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/arc-error", async () => {
           throw new ArcError("Something broke", {
             statusCode: 422,
@@ -79,7 +79,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should handle NotFoundError", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/not-found", async () => {
           throw new NotFoundError("Product", "12345");
         });
@@ -95,7 +95,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should handle Arc ValidationError", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/validation-error", async () => {
           throw new ValidationError("Invalid input", [
             { field: "name", message: "Name is required" },
@@ -121,7 +121,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should handle ForbiddenError", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/forbidden", async () => {
           throw new ForbiddenError("Not allowed");
         });
@@ -135,7 +135,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should include requestId from ArcError", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/with-request-id", async () => {
           throw new ArcError("Oops", { statusCode: 500 }).withRequestId("req-abc-123");
         });
@@ -156,7 +156,7 @@ describe("Error Handler Plugin", () => {
 
   describe("Fastify-style statusCode errors — domain code honoring (path 4)", () => {
     it("surfaces a caller-attached DOMAIN code alongside statusCode", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/domain-code", async () => {
           throw Object.assign(new Error("Purchase not found"), {
             statusCode: 404,
@@ -172,7 +172,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("falls back to arc.<status> when no code is attached", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/no-code", async () => {
           throw Object.assign(new Error("Bad"), { statusCode: 400 });
         });
@@ -183,7 +183,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("never leaks a Node errno (ECONNREFUSED) as the wire code", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/node-errno", async () => {
           throw Object.assign(new Error("upstream down"), {
             statusCode: 502,
@@ -198,7 +198,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("never leaks a Fastify internal code (FST_*) as the wire code", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/fst-code", async () => {
           throw Object.assign(new Error("boom"), { statusCode: 400, code: "FST_ERR_CTP_INVALID" });
         });
@@ -210,7 +210,7 @@ describe("Error Handler Plugin", () => {
 
   describe("Errors with .status property (MongoKit pattern)", () => {
     it('should handle .status = 404 (MongoKit "Document not found")', async () => {
-      await createApp({}, (app) => {
+      await createApp({ underPressure: false }, (app) => {
         app.get("/status-404", async () => {
           const err = new Error("Document not found") as Error & { status: number };
           err.status = 404;
@@ -228,7 +228,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should handle .status = 400", async () => {
-      await createApp({}, (app) => {
+      await createApp({ underPressure: false }, (app) => {
         app.get("/status-400", async () => {
           const err = new Error("Invalid input") as Error & { status: number };
           err.status = 400;
@@ -244,7 +244,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should prefer .statusCode over .status (Fastify takes priority)", async () => {
-      await createApp({}, (app) => {
+      await createApp({ underPressure: false }, (app) => {
         app.get("/both", async () => {
           const err = new Error("Conflict") as Error & { statusCode: number; status: number };
           err.statusCode = 409;
@@ -272,7 +272,7 @@ describe("Error Handler Plugin", () => {
 
   describe("CastError (invalid ObjectId)", () => {
     it("should convert CastError to 400 INVALID_ID", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/cast-error", async () => {
           const err = new Error('Cast to ObjectId failed for value "abc"');
           err.name = "CastError";
@@ -295,7 +295,7 @@ describe("Error Handler Plugin", () => {
 
   describe("Mongoose ValidationError", () => {
     it("should convert Mongoose ValidationError to 400 with field details (dev mode)", async () => {
-      await createApp({ includeStack: true }, (app) => {
+      await createApp({ underPressure: false, includeStack: true }, (app) => {
         app.get("/mongoose-validation", async () => {
           const err = new Error("Validation failed") as any;
           err.name = "ValidationError";
@@ -320,7 +320,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should hide field names in production mode", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/mongoose-validation-prod", async () => {
           const err = new Error("Validation failed") as any;
           err.name = "ValidationError";
@@ -350,7 +350,7 @@ describe("Error Handler Plugin", () => {
 
   describe("MongoDB Duplicate Key Error (11000)", () => {
     it("should convert duplicate key to 409 with fields (dev mode)", async () => {
-      await createApp({ includeStack: true }, (app) => {
+      await createApp({ underPressure: false, includeStack: true }, (app) => {
         app.get("/duplicate", async () => {
           const err = new Error("E11000 duplicate key error") as any;
           err.name = "MongoServerError";
@@ -372,7 +372,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should hide duplicate fields in production mode", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/duplicate-prod", async () => {
           const err = new Error("E11000 duplicate key error") as any;
           err.name = "MongoServerError";
@@ -393,7 +393,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should NOT 409 on other MongoServerError codes (WriteConflict)", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/write-conflict", async () => {
           const err = new Error("WriteConflict") as any;
           err.name = "MongoServerError";
@@ -415,7 +415,7 @@ describe("Error Handler Plugin", () => {
 
   describe("Duplicate Key Error (cross-DB)", () => {
     it("should detect MongoDB codeName 'DuplicateKey' (no numeric code)", async () => {
-      await createApp({ includeStack: true }, (app) => {
+      await createApp({ underPressure: false, includeStack: true }, (app) => {
         app.get("/mongo-codename", async () => {
           const err = new Error("dup") as any;
           err.codeName = "DuplicateKey";
@@ -432,7 +432,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should detect Prisma P2002 and surface meta.target", async () => {
-      await createApp({ includeStack: true }, (app) => {
+      await createApp({ underPressure: false, includeStack: true }, (app) => {
         app.get("/prisma-dup", async () => {
           const err = new Error("Unique constraint failed on the fields: (`email`)") as any;
           err.code = "P2002";
@@ -449,7 +449,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should detect Postgres 23505 and surface constraint name", async () => {
-      await createApp({ includeStack: true }, (app) => {
+      await createApp({ underPressure: false, includeStack: true }, (app) => {
         app.get("/pg-dup", async () => {
           const err = new Error(
             'duplicate key value violates unique constraint "users_email_key"',
@@ -470,6 +470,7 @@ describe("Error Handler Plugin", () => {
     it("should honor a custom isDuplicateKeyError classifier", async () => {
       await createApp(
         {
+          underPressure: false,
           includeStack: true,
           isDuplicateKeyError: (err: unknown) =>
             (err as { name?: string })?.name === "ConditionalCheckFailedException",
@@ -490,10 +491,7 @@ describe("Error Handler Plugin", () => {
 
     it("custom classifier returning false suppresses the default detector", async () => {
       await createApp(
-        {
-          includeStack: false,
-          isDuplicateKeyError: () => false,
-        },
+        { underPressure: false, includeStack: false, isDuplicateKeyError: () => false },
         (app) => {
           app.get("/opt-out", async () => {
             const err = new Error("E11000") as any;
@@ -510,7 +508,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should detect MySQL ER_DUP_ENTRY (mysql2)", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/mysql-dup-code", async () => {
           const err = new Error("Duplicate entry 'a@b.com' for key 'users.email'") as any;
           err.code = "ER_DUP_ENTRY";
@@ -525,7 +523,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should detect MySQL via errno 1062 when code is absent", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/mysql-dup-errno", async () => {
           const err = new Error("Duplicate entry") as any;
           err.errno = 1062;
@@ -538,7 +536,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should detect SQLite SQLITE_CONSTRAINT_UNIQUE", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/sqlite-dup", async () => {
           const err = new Error("UNIQUE constraint failed: users.email") as any;
           err.code = "SQLITE_CONSTRAINT_UNIQUE";
@@ -552,7 +550,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should NOT match generic SQLITE_CONSTRAINT (FK / NOT NULL / CHECK)", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/sqlite-fk", async () => {
           const err = new Error("FOREIGN KEY constraint failed") as any;
           err.code = "SQLITE_CONSTRAINT";
@@ -572,20 +570,23 @@ describe("Error Handler Plugin", () => {
       const classifier = (err: unknown): boolean =>
         defaultIsDuplicateKeyError(err) || isNeo4jDupKey(err);
 
-      await createApp({ includeStack: false, isDuplicateKeyError: classifier }, (app) => {
-        app.get("/neo4j-dup", async () => {
-          const err = new Error("constraint violation") as any;
-          err.code = "Neo.ClientError.Schema.ConstraintValidationFailed";
-          throw err;
-        });
-        // Confirm the default still fires through the composed classifier
-        app.get("/mongo-through-compose", async () => {
-          const err = new Error("E11000") as any;
-          err.name = "MongoServerError";
-          err.code = 11000;
-          throw err;
-        });
-      });
+      await createApp(
+        { underPressure: false, includeStack: false, isDuplicateKeyError: classifier },
+        (app) => {
+          app.get("/neo4j-dup", async () => {
+            const err = new Error("constraint violation") as any;
+            err.code = "Neo.ClientError.Schema.ConstraintValidationFailed";
+            throw err;
+          });
+          // Confirm the default still fires through the composed classifier
+          app.get("/mongo-through-compose", async () => {
+            const err = new Error("E11000") as any;
+            err.name = "MongoServerError";
+            err.code = 11000;
+            throw err;
+          });
+        },
+      );
 
       const neo = await app.inject({ method: "GET", url: "/neo4j-dup" });
       expect(neo.statusCode).toBe(409);
@@ -601,7 +602,7 @@ describe("Error Handler Plugin", () => {
 
   describe("Fastify Schema Validation Errors", () => {
     it("should handle Fastify validation errors with field details", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.post(
           "/validated",
           {
@@ -645,7 +646,7 @@ describe("Error Handler Plugin", () => {
 
   describe("Fastify errors with statusCode", () => {
     it("should map Fastify statusCode errors to appropriate codes", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/fastify-error", async () => {
           const err = new Error("Not Found") as any;
           err.statusCode = 404;
@@ -661,7 +662,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should handle 429 rate limit status", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/rate-limit", async () => {
           const err = new Error("Too many requests") as any;
           err.statusCode = 429;
@@ -685,6 +686,7 @@ describe("Error Handler Plugin", () => {
     it("should use errorMap for custom error types", async () => {
       await createApp(
         {
+          underPressure: false,
           includeStack: false,
           errorMap: {
             PaymentError: {
@@ -718,7 +720,7 @@ describe("Error Handler Plugin", () => {
 
   describe("Stack trace exposure", () => {
     it("should include stack when includeStack is true", async () => {
-      await createApp({ includeStack: true }, (app) => {
+      await createApp({ underPressure: false, includeStack: true }, (app) => {
         app.get("/error", async () => {
           throw new Error("Boom");
         });
@@ -732,7 +734,7 @@ describe("Error Handler Plugin", () => {
     });
 
     it("should NOT include stack when includeStack is false", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/error", async () => {
           throw new Error("Boom");
         });
@@ -752,7 +754,7 @@ describe("Error Handler Plugin", () => {
     it("should call onError callback with error and request", async () => {
       const onError = vi.fn();
 
-      await createApp({ onError, includeStack: false }, (app) => {
+      await createApp({ underPressure: false, onError, includeStack: false }, (app) => {
         app.get("/callback-error", async () => {
           throw new Error("Tracked error");
         });
@@ -772,7 +774,7 @@ describe("Error Handler Plugin", () => {
         throw new Error("Callback crash");
       });
 
-      await createApp({ onError, includeStack: false }, (app) => {
+      await createApp({ underPressure: false, onError, includeStack: false }, (app) => {
         app.get("/safe-callback", async () => {
           throw new Error("Original error");
         });
@@ -791,7 +793,7 @@ describe("Error Handler Plugin", () => {
 
   describe("Generic unhandled errors", () => {
     it("should return 500 INTERNAL_ERROR for unknown errors", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/unknown", async () => {
           throw new Error("Something unexpected");
         });
@@ -837,11 +839,14 @@ describe("Error Handler Plugin", () => {
 
   describe("Internal-message sanitization", () => {
     it("replaces the fallback 500 message when exposeInternalMessages is false", async () => {
-      await createApp({ includeStack: false, exposeInternalMessages: false }, (app) => {
-        app.get("/leak", async () => {
-          throw new Error("connect failed: mongodb://admin:hunter2@db.internal:27017");
-        });
-      });
+      await createApp(
+        { underPressure: false, includeStack: false, exposeInternalMessages: false },
+        (app) => {
+          app.get("/leak", async () => {
+            throw new Error("connect failed: mongodb://admin:hunter2@db.internal:27017");
+          });
+        },
+      );
 
       const res = await app.inject({ method: "GET", url: "/leak" });
       expect(res.statusCode).toBe(500);
@@ -852,26 +857,60 @@ describe("Error Handler Plugin", () => {
       expect(res.body).not.toContain("hunter2");
     });
 
+    it("replaces a status-only 5xx message (a repository's driver translation) when sanitizing", async () => {
+      await createApp(
+        { underPressure: false, includeStack: false, exposeInternalMessages: false },
+        (app) => {
+          // mongokit translates an unknown driver error to `createError(500, driver.message)`: a status, no code.
+          app.get("/http-500", async () => {
+            throw Object.assign(
+              new Error("Failed to optimize pipeline :: caused by :: can't $divide by zero"),
+              { status: 500 },
+            );
+          });
+          app.get("/fastify-503", async () => {
+            throw Object.assign(new Error("connect ECONNREFUSED 10.0.0.7:27017"), {
+              statusCode: 503,
+              code: "ECONNREFUSED",
+            });
+          });
+        },
+      );
+
+      for (const url of ["/http-500", "/fastify-503"]) {
+        const res = await app.inject({ method: "GET", url });
+        expect(res.statusCode).toBeGreaterThanOrEqual(500);
+        expect(JSON.parse(res.body).message, url).toBe("Internal Server Error");
+        expect(res.body).not.toMatch(/divide|ECONNREFUSED|10\.0\.0\.7/);
+      }
+    });
+
     it("keeps the raw message when exposeInternalMessages is true (dev default)", async () => {
-      await createApp({ includeStack: false, exposeInternalMessages: true }, (app) => {
-        app.get("/leak", async () => {
-          throw new Error("debuggable detail");
-        });
-      });
+      await createApp(
+        { underPressure: false, includeStack: false, exposeInternalMessages: true },
+        (app) => {
+          app.get("/leak", async () => {
+            throw new Error("debuggable detail");
+          });
+        },
+      );
 
       const res = await app.inject({ method: "GET", url: "/leak" });
       expect(JSON.parse(res.body).message).toBe("debuggable detail");
     });
 
     it("preserves intentional domain-coded 5xx messages even when sanitizing", async () => {
-      await createApp({ includeStack: false, exposeInternalMessages: false }, (app) => {
-        app.get("/domain-5xx", async () => {
-          throw new ArcError("Payment gateway timed out, retry later", {
-            statusCode: 503,
-            code: "payment.gateway.timeout",
+      await createApp(
+        { underPressure: false, includeStack: false, exposeInternalMessages: false },
+        (app) => {
+          app.get("/domain-5xx", async () => {
+            throw new ArcError("Payment gateway timed out, retry later", {
+              statusCode: 503,
+              code: "payment.gateway.timeout",
+            });
           });
-        });
-      });
+        },
+      );
 
       const res = await app.inject({ method: "GET", url: "/domain-5xx" });
       expect(res.statusCode).toBe(503);
@@ -881,12 +920,33 @@ describe("Error Handler Plugin", () => {
       expect(body.message).toBe("Payment gateway timed out, retry later");
     });
 
-    it("sanitizes 4xx never — client errors keep their messages", async () => {
-      await createApp({ includeStack: false, exposeInternalMessages: false }, (app) => {
-        app.get("/client-err", async () => {
-          throw new NotFoundError("Product", "42");
-        });
+    it("a NotFoundError given a full sentence does not double 'not found'", async () => {
+      await createApp(
+        { underPressure: false, includeStack: false, exposeInternalMessages: false },
+        (app) => {
+          app.get("/store", async () => {
+            throw new NotFoundError("Store not found");
+          });
+        },
+      );
+
+      const res = await app.inject({ method: "GET", url: "/store" });
+      expect(res.statusCode).toBe(404);
+      expect(JSON.parse(res.body)).toMatchObject({
+        message: "Store not found",
+        meta: { resource: "Store" },
       });
+    });
+
+    it("sanitizes 4xx never — client errors keep their messages", async () => {
+      await createApp(
+        { underPressure: false, includeStack: false, exposeInternalMessages: false },
+        (app) => {
+          app.get("/client-err", async () => {
+            throw new NotFoundError("Product", "42");
+          });
+        },
+      );
 
       const res = await app.inject({ method: "GET", url: "/client-err" });
       expect(res.statusCode).toBe(404);
@@ -900,7 +960,7 @@ describe("Error Handler Plugin", () => {
 
   describe("Response envelope consistency", () => {
     it("emits the canonical ErrorContract — { code, message, status, ... } (no envelope)", async () => {
-      await createApp({ includeStack: false }, (app) => {
+      await createApp({ underPressure: false, includeStack: false }, (app) => {
         app.get("/envelope", async () => {
           throw new Error("Test");
         });
