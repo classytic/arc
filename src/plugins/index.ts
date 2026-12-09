@@ -54,6 +54,8 @@ export type { ErrorHandlerOptions, ErrorMapper } from "./errorHandler.js";
 
 // Global error handling
 export {
+  DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS,
+  defaultIsDatabaseUnavailableError,
   defaultIsDuplicateKeyError,
   errorHandlerPlugin,
 } from "./errorHandler.js";

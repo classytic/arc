@@ -8,6 +8,8 @@
  * - A flat schema declaring `additionalProperties: false` registers as `z.strictObject`,
  *   so an unknown key is an input error instead of a silently dropped filter. So
  *   does a route with NO schema: a key it was sent could never reach the handler.
+ * - A body union whose every arm is an object with a literal `action` (an action router)
+ *   splits into one tool per action (`routeActionArms`); `resourceToTools` builds each.
  * - Any other non-object schema (a JSON Schema `anyOf`, or a Zod union beside `:id`
  *   or a second source) throws at tool build: there is no lossless flat form, so
  *   bridge it with `mcpHandler` or opt out with `mcp: false`.
@@ -18,6 +20,7 @@ import type * as z4 from "zod/v4/core";
 import { normalizeSchemaIR } from "../../core/schemaIR.js";
 import { schemaIRToZodShape } from "../../core/schemaIRZod.js";
 import { toJsonSchema } from "../../utils/schemaConverter.js";
+import { definitionsOf, localRefKey } from "../../utils/schemaRefs.js";
 import type { ToolInputSchema } from "./types.js";
 
 /** A Zod v4 schema, Classic or Mini (carries the `_zod` marker and the Standard Schema slot). */
@@ -62,8 +65,10 @@ export function buildRouteInputSchema(
     // A boot-time authoring error (like a missing action gate), never a wire error.
     throw new Error(
       `[Arc/MCP] Route '${route.method} ${route.path}': a non-object input schema (union) is bridged ` +
-        "only as a Zod schema that is the route's sole input with no ':id' — anything else loses validation. " +
-        "Declare `mcpHandler` for this route or set `mcp: false`.",
+        "only as an action router (a body union whose every arm is an object with a literal `action`, " +
+        "one tool per action) or as a Zod schema that is the route's sole input with no ':id' — " +
+        "anything else loses validation. Discriminate the body on a literal `action`, declare " +
+        "`mcpHandler` for this route, or set `mcp: false`.",
     );
   }
 
@@ -80,6 +85,68 @@ export function buildRouteInputSchema(
     }
   }
   return strict ? z.strictObject(shape) : shape;
+}
+
+/** One arm of an action router: the action it names and its body as a flat object schema, `action` removed. */
+export interface RouteActionArm {
+  readonly action: string;
+  readonly description?: string;
+  /** JSON Schema object (the arm's properties without `action`, plus the body's definitions). */
+  readonly body: Record<string, unknown>;
+}
+
+/**
+ * The arms of an action-router body: a union (`oneOf` / `anyOf`) whose every arm is an object with a
+ * literal string `action`, each named once. `undefined` for any other body, which stays one tool.
+ */
+export function routeActionArms(route: {
+  readonly schema?: unknown;
+}): RouteActionArm[] | undefined {
+  const body = isRecord(route.schema) ? route.schema.body : undefined;
+  if (!isRecord(body)) return undefined;
+  const json = requestJsonSchema(body);
+  const union = json?.oneOf ?? json?.anyOf;
+  if (!json || !Array.isArray(union) || union.length === 0) return undefined;
+  const definitions = definitionsOf(json);
+  const resolve = (node: unknown): Record<string, unknown> | undefined => {
+    if (!isRecord(node)) return undefined;
+    const key = localRefKey(node.$ref);
+    const target = key === undefined ? node : definitions?.[key];
+    return isRecord(target) ? target : undefined;
+  };
+
+  const arms: RouteActionArm[] = [];
+  for (const declared of union) {
+    const arm = resolve(declared);
+    const properties = isRecord(arm?.properties) ? arm.properties : undefined;
+    const action = literalString(resolve(properties?.action));
+    if (!arm || !properties || action === undefined) return undefined;
+    if (arms.some((a) => a.action === action)) return undefined;
+    const { action: _action, ...rest } = properties;
+    const required = Array.isArray(arm.required) ? arm.required.filter((r) => r !== "action") : [];
+    arms.push({
+      action,
+      ...(typeof arm.description === "string" ? { description: arm.description } : {}),
+      body: {
+        ...arm,
+        type: "object",
+        properties: rest,
+        required,
+        ...(definitions ? { definitions } : {}),
+      },
+    });
+  }
+  return arms;
+}
+
+/** `{ const: "x" }` or `{ enum: ["x"] }` → `"x"`; anything else is not one literal string. */
+function literalString(node: Record<string, unknown> | undefined): string | undefined {
+  if (!node) return undefined;
+  if (typeof node.const === "string") return node.const;
+  const values = node.enum;
+  return Array.isArray(values) && values.length === 1 && typeof values[0] === "string"
+    ? values[0]
+    : undefined;
 }
 
 /**

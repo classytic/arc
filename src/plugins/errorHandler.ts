@@ -26,7 +26,7 @@
 
 import { isDevelopmentOrTestEnv } from "@classytic/primitives/environment";
 import type { ErrorContract, ErrorDetail } from "@classytic/repo-core/errors";
-import { isHttpError, toErrorContract } from "@classytic/repo-core/errors";
+import { ARC_ERROR_CODES, isHttpError, toErrorContract } from "@classytic/repo-core/errors";
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
 import { isArcError, statusToArcCode } from "../utils/errors.js";
@@ -90,6 +90,13 @@ export interface ErrorHandlerOptions {
   /** Driver-aware duplicate-key classifier. Override to add long-tail drivers. */
   isDuplicateKeyError?: (err: unknown) => boolean;
   /**
+   * Driver-aware "database transiently unreachable" classifier (primary lost, election, network
+   * drop). A match answers 503 `arc.service_unavailable` with `Retry-After`
+   * ({@link DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS}), logged at warn, instead of a 500. Default
+   * {@link defaultIsDatabaseUnavailableError}; override to add drivers, or `() => false` to opt out.
+   */
+  isDatabaseUnavailableError?: (err: unknown) => boolean;
+  /**
    * Unknown routes answer the canonical `ErrorContract` (404 `arc.not_found`) instead of Fastify's
    * `{ message, error, statusCode }`. `true` installs arc's handler; a function replaces it;
    * `false`/omitted leaves Fastify's default. `createApp` turns it on. Fastify allows ONE not-found
@@ -140,6 +147,66 @@ export function defaultIsDuplicateKeyError(err: unknown): boolean {
     current = e.cause;
   }
   return false;
+}
+
+/** Seconds in `Retry-After` for a {@link defaultIsDatabaseUnavailableError} match (a typical election). */
+export const DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 2;
+
+/** MongoDB driver classes meaning "no usable server right now" (matched by `name`). */
+const MONGO_UNAVAILABLE_NAMES: ReadonlySet<string> = new Set([
+  "MongoServerSelectionError",
+  "MongooseServerSelectionError",
+  "MongoNetworkError",
+  "MongoNetworkTimeoutError",
+  "MongoPoolClearedError",
+  "MongoNotConnectedError",
+  "MongoTopologyClosedError",
+]);
+
+/**
+ * MongoDB server codes of a replica-set state change or shutdown: HostUnreachable 6, HostNotFound 7,
+ * NetworkTimeout 89, ShutdownInProgress 91, PrimarySteppedDown 189, SocketException 9001,
+ * NotWritablePrimary 10107, InterruptedAtShutdown 11600, InterruptedDueToReplStateChange 11602,
+ * NotPrimaryNoSecondaryOk 13435, NotPrimaryOrSecondary 13436.
+ */
+const MONGO_UNAVAILABLE_CODES: ReadonlySet<number> = new Set([
+  6, 7, 89, 91, 189, 9001, 10107, 11600, 11602, 13435, 13436,
+]);
+
+/**
+ * Default "database transiently unreachable" detector for a raw driver error that reached the
+ * handler without a repository translating it (mongokit's own translation already answers 503
+ * `service_unavailable`). Structural only, like {@link defaultIsDuplicateKeyError}: the MongoDB
+ * error class `name`, the server `code`, or the `RetryableWriteError` label, walking a bounded
+ * `cause` chain. Never message text. WriteConflict, ExceededTimeLimit and
+ * `MongoOperationTimeoutError` (a write that may have committed) do not match.
+ */
+export function defaultIsDatabaseUnavailableError(err: unknown): boolean {
+  let current: unknown = err;
+  for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
+    const e = current as { name?: unknown; code?: unknown; errorLabels?: unknown; cause?: unknown };
+    if (typeof e.name === "string" && MONGO_UNAVAILABLE_NAMES.has(e.name)) return true;
+    if (
+      typeof e.name === "string" &&
+      e.name.startsWith("Mongo") &&
+      typeof e.code === "number" &&
+      MONGO_UNAVAILABLE_CODES.has(e.code)
+    ) {
+      return true;
+    }
+    if (Array.isArray(e.errorLabels) && e.errorLabels.includes("RetryableWriteError")) return true;
+    current = e.cause;
+  }
+  return false;
+}
+
+/** A contract's own `Retry-After` (seconds), set by the classifier; non-enumerable, never on the wire. */
+const RETRY_AFTER = Symbol("arc.retryAfter");
+function withRetryAfter(contract: ErrorContract, seconds: number): ErrorContract {
+  return Object.defineProperty(contract, RETRY_AFTER, { value: seconds, enumerable: false });
+}
+function contractRetryAfter(contract: ErrorContract): number | undefined {
+  return (contract as { [RETRY_AFTER]?: number })[RETRY_AFTER];
 }
 
 function extractDuplicateFields(err: unknown): string[] | null {
@@ -266,6 +333,7 @@ async function errorHandlerPluginFn(
     errorMap = {},
     errorMappers = [],
     isDuplicateKeyError = defaultIsDuplicateKeyError,
+    isDatabaseUnavailableError = defaultIsDatabaseUnavailableError,
     notFound = false,
   } = options;
 
@@ -288,7 +356,12 @@ async function errorHandlerPluginFn(
       }
 
       const correlationId = (request as { id?: string }).id;
-      const contract = classify(error, { errorMappers, errorMap, isDuplicateKeyError });
+      const contract = classify(error, {
+        errorMappers,
+        errorMap,
+        isDuplicateKeyError,
+        isDatabaseUnavailableError,
+      });
 
       // Stamp correlation + (optional) stack into `meta` — both are
       // host-set, not throwable contract fields.
@@ -344,7 +417,7 @@ async function errorHandlerPluginFn(
       // their own schedule. Only for 429/503, where RFC 9110/6585 give it
       // meaning.
       if (status === 429 || status === 503) {
-        const retryAfter = retryAfterSeconds(error);
+        const retryAfter = retryAfterSeconds(error) ?? contractRetryAfter(contract);
         if (retryAfter !== undefined) void reply.header("retry-after", String(retryAfter));
       }
 
@@ -415,6 +488,7 @@ function classify(
     errorMappers: ErrorMapper[];
     errorMap: Record<string, { statusCode: number; code: string; message?: string }>;
     isDuplicateKeyError: (err: unknown) => boolean;
+    isDatabaseUnavailableError: (err: unknown) => boolean;
   },
 ): ErrorContract {
   // 1. Instance-based mappers
@@ -552,6 +626,19 @@ function classify(
           }
         : {}),
     };
+  }
+
+  // 7b. Driver availability (primary lost, election, network drop): retryable 503, never the
+  // driver's message (hosts, replica-set names).
+  if (ctx.isDatabaseUnavailableError(error)) {
+    return withRetryAfter(
+      {
+        code: ARC_ERROR_CODES.SERVICE_UNAVAILABLE,
+        message: "Database temporarily unavailable; retry shortly",
+        status: 503,
+      },
+      DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS,
+    );
   }
 
   // 8. Fallback

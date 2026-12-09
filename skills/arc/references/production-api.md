@@ -2,7 +2,7 @@
 
 ## Errors
 
-`errorHandlerPlugin` is on by default in `createApp`. It maps AJV, driver duplicate-key (409 `arc.conflict`), repo-core errors and `ArcError` to the `ErrorContract` `{ code, message, status }`; unknown routes answer 404 `arc.not_found`.
+`errorHandlerPlugin` is on by default in `createApp`. It maps AJV, driver duplicate-key (409 `arc.conflict`), repo-core errors and `ArcError` to the `ErrorContract` `{ code, message, status }`; unknown routes answer 404 `arc.not_found`. A raw MongoDB availability error (no primary, election, network drop: `defaultIsDatabaseUnavailableError`, structural) is 503 `arc.service_unavailable` + `Retry-After: 2`, logged at warn; `isDatabaseUnavailableError` overrides it.
 
 ```typescript
 import { defineErrorMapper, createDomainError } from '@classytic/arc/utils';

@@ -1297,6 +1297,7 @@
   "./plugins": {
     "stability": "stable",
     "runtime": [
+      "DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS",
       "arcCorePlugin",
       "cachingPlugin",
       "createDailyGate",
@@ -1304,6 +1305,7 @@
       "createPlugin",
       "createRequestIdGenerator",
       "createSseConnectionGauge",
+      "defaultIsDatabaseUnavailableError",
       "defaultIsDuplicateKeyError",
       "errorHandlerPlugin",
       "gracefulShutdownPlugin",
@@ -1330,6 +1332,7 @@
       "CachingRule",
       "ChangeOperation",
       "CreatePluginDefinition",
+      "DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS",
       "DailyClaimInfo",
       "DailyClock",
       "DailyGate",
@@ -1375,6 +1378,7 @@
       "createPlugin",
       "createRequestIdGenerator",
       "createSseConnectionGauge",
+      "defaultIsDatabaseUnavailableError",
       "defaultIsDuplicateKeyError",
       "errorHandlerPlugin",
       "gracefulShutdownPlugin",
@@ -1393,7 +1397,7 @@
       "ssePlugin",
       "versioningPlugin"
     ],
-    "typesHash": "9f98f0a034ae19a0"
+    "typesHash": "52c7a045e5f1a517"
   },
   "./plugins/tracing": {
     "stability": "stable",

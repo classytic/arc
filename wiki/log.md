@@ -5,6 +5,7 @@ Recent decisions only — a **recency signal, not an archive**. This file loads 
 Full history: `git log -- wiki/` · release detail: [changelog/v2.md](../changelog/v2.md) · current contracts: the wiki page itself.
 
 ---
+- 2026-12-09 — plugins — raw Mongo availability errors (primary lost) → 503 `arc.service_unavailable` + Retry-After, not 500.
 - 2026-12-08 — events — both Redis transports open the duplicate they own when the host client is `lazyConnect`; close drops only that.
 - 2026-12-08 — events — `RedisStreamTransport` reads with BLOCK on its own `duplicate()`; a publish no longer waits up to `blockTimeMs`.
 - 2026-12-08 — factory, scope — `trustedProxies` (Cloudflare/hops/CIDRs) = one client address; `rateLimit.algorithm: 'token-bucket'`.
@@ -25,4 +26,3 @@ Full history: `git log -- wiki/` · release detail: [changelog/v2.md](../changel
 - 2026-11-21 — plugins — ⚠ tracing on OTel SDK 3.x only (`sdk-trace` TracerProvider, semconv constants); peers raised. wiki/peer-deps.md.
 - 2026-11-07 - auth - `./auth/social`: env presets, verified Google id token, `socialAuth()` bearer handoff + One Tap nonce. wiki/auth.md.
 - 2026-11-06 — auth — opt-in sensitive-session routes (`sensitivePaths`, `requireSensitiveSession`); better-auth peer floor stays >=1.7.15. wiki/auth.md.
-- 2026-11-05 — auth — Better Auth catch-all: GET/POST + plugin-declared verbs (no all()); URL keeps port; `x-arc-client-ip`; devDeps 1.7.18.

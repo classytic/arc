@@ -341,7 +341,8 @@ describe("Full Application E2E", () => {
         url: "/products",
       });
 
-      expect(response.statusCode).toBe(500);
+      // A lost connection is a retryable 503, not a generic 500.
+      expect(response.statusCode).toBe(503);
 
       // Reconnect for other tests
       await mongoose.connect(mongoUri);

@@ -149,7 +149,7 @@ export function routeIdempotency(config: unknown): RouteToolIdempotency | undefi
   };
 }
 
-/** The tool input with `_idempotencyKey` advertised; a union input cannot carry a REQUIRED key (throws). */
+/** The tool input with `_idempotencyKey` advertised (on every arm of a union of objects); any other union cannot carry a REQUIRED key (throws). */
 export function withIdempotencyKeyField(
   schema: ToolInputSchema,
   required: boolean,
@@ -168,10 +168,21 @@ export function withIdempotencyKeyField(
         );
   if (!isZodTypeSchema(schema)) return { ...schema, _idempotencyKey: field };
   if (schema instanceof z.ZodObject) return schema.extend({ _idempotencyKey: field });
+  // A union of objects carries the key on every arm; each arm keeps its own strictness.
+  if (schema instanceof z.ZodUnion) {
+    const objects = schema.options.filter((o) => o instanceof z.ZodObject);
+    const [first, ...rest] = objects.map((o) => o.extend({ _idempotencyKey: field }));
+    if (first && objects.length === schema.options.length) {
+      return schema instanceof z.ZodDiscriminatedUnion
+        ? z.discriminatedUnion(schema.def.discriminator, [first, ...rest])
+        : z.union([first, ...rest]);
+    }
+  }
   if (!required) return schema;
   throw new Error(
-    `[Arc/MCP] Route '${routeLabel}' declares config.idempotency but its input is a union, which ` +
-      "cannot carry `_idempotencyKey`. Declare `mcpHandler` for this route or set `mcp: false`.",
+    `[Arc/MCP] Route '${routeLabel}' declares config.idempotency but its input is a union with a ` +
+      "non-object arm, which cannot carry `_idempotencyKey`. Declare `mcpHandler` for this route or " +
+      "set `mcp: false`.",
   );
 }
 

@@ -18,6 +18,8 @@ export interface JsonSchemaZodOptions {
   /** Apply `default` (a create body, an action, a route input); never on an update or a filter. */
   readonly applyDefault: boolean;
   readonly definitions?: SchemaIR["definitions"];
+  /** Definitions being converted on this path: a `$ref` back into one is a cycle, built as `z.lazy`. */
+  readonly refsInProgress?: Map<string, { schema?: z.ZodType }>;
 }
 
 type Node = Record<string, unknown>;
@@ -60,6 +62,27 @@ export function jsonSchemaPropertiesToZodShape(
 
 /** Convert one JSON Schema node. Unknown or absent `type` accepts anything, as AJV does. */
 export function jsonSchemaNodeToZod(declared: Node, options: JsonSchemaZodOptions): z.ZodType {
+  const key = localRefKeyOf(declared);
+  if (key === undefined || !options.definitions?.[key]) return convertNode(declared, options);
+  // A recursive definition (`z.json()`, a tree) refers back to itself: the back-reference is a
+  // `z.lazy` to the schema being built, so the converted schema validates every level.
+  const inProgress = options.refsInProgress ?? new Map<string, { schema?: z.ZodType }>();
+  const open = inProgress.get(key);
+  if (open) {
+    const lazy = z.lazy(() => open.schema as z.ZodType);
+    return typeof declared.description === "string" ? lazy.describe(declared.description) : lazy;
+  }
+  const slot: { schema?: z.ZodType } = {};
+  inProgress.set(key, slot);
+  try {
+    slot.schema = convertNode(declared, { ...options, refsInProgress: inProgress });
+    return slot.schema;
+  } finally {
+    inProgress.delete(key);
+  }
+}
+
+function convertNode(declared: Node, options: JsonSchemaZodOptions): z.ZodType {
   const node = resolveLocalRef(declared, options.definitions);
   const withMeta = (schema: z.ZodType): z.ZodType => {
     let out = schema;
@@ -201,16 +224,26 @@ function objectNode(node: Node, options: JsonSchemaZodOptions): z.ZodType {
     );
     return node.additionalProperties === false ? z.strictObject(shape) : z.looseObject(shape);
   }
-  return z.record(z.string(), z.unknown());
+  const extra = node.additionalProperties;
+  return z.record(
+    z.string(),
+    extra && typeof extra === "object"
+      ? jsonSchemaNodeToZod(extra as Node, { ...options, path: `${options.path}.*` })
+      : z.unknown(),
+  );
 }
 
 /**
  * The definition a property's local `$ref` names (bare, or the `allOf: [{ $ref }]` an optional
  * registered schema converts to); the property itself otherwise.
  */
-function resolveLocalRef(prop: Node, definitions: SchemaIR["definitions"]): Node {
+function localRefKeyOf(prop: Node): string | undefined {
   const only = Array.isArray(prop.allOf) && prop.allOf.length === 1 ? prop.allOf[0] : prop;
-  const key = localRefKey((only as Node | undefined)?.$ref);
+  return localRefKey((only as Node | undefined)?.$ref);
+}
+
+function resolveLocalRef(prop: Node, definitions: SchemaIR["definitions"]): Node {
+  const key = localRefKeyOf(prop);
   const target = key === undefined ? undefined : definitions?.[key];
   return target
     ? { ...(target as Node), ...(prop.description ? { description: prop.description } : {}) }

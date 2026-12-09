@@ -1,6 +1,6 @@
 {
   "name": "@classytic/arc",
-  "version": "2.57.1",
+  "version": "2.58.0",
   "description": "Resource-oriented backend framework for Fastify - clean, minimal, powerful, tree-shakable",
   "type": "module",
   "exports": {
@@ -553,7 +553,7 @@
     "@biomejs/biome": "^2.6.10",
     "@classytic/dev-tools": ">=0.2.1",
     "@classytic/gitkit": ">=0.3.0",
-    "@classytic/mongokit": ">=3.49.0",
+    "@classytic/mongokit": ">=3.50.0",
     "@classytic/pgkit": ">=0.1.1",
     "@classytic/primitives": ">=0.40.0",
     "@classytic/repo-core": ">=0.41.0",

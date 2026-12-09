@@ -6,6 +6,7 @@ Release **index** — one line per minor, newest first. Full notes + migration s
 
 | Version | Headline |
 |---|---|
+| [2.58.0](changelog/v2.md#2580) | MCP: a custom action-router route becomes one tool per action, a recursive `$ref` no longer overflows the tool builder; a lost database primary answers a retryable 503, not a 500; dev pin mongokit >=3.50.0 |
 | [2.57.1](changelog/v2.md#2571) | Load shedding no longer refuses the first requests after boot: busy-loop readings are ignored for two 1-second samples after `ready`; memory and health thresholds still refuse from the first request. |
 | [2.57](changelog/v2.md#2570) | ⚠ Strict by default: unknown config keys refused, `strictSchemas` on, capped list counts, one `ErrorContract`, disclosure only in dev/test, MCP tool names `<resource>_<operation>`, default mount path is the plural, `trustedProxies` the one client identity, peer floors raised to the tested versions, all `>=` (primitives 0.40, repo-core 0.41). Action errors map like CRUD errors. Adds `arc doctor`, `arc-describe/v2`, `defineRoute`, `InferResource`, `@classytic/arc/meta`, identity map, `waitUntil`, token-bucket rate limit, outbox drain/boot check. |
 | [2.56](changelog/v2.md#2560) | MCP: one endpoint serves 2026-07-28 and 2025 clients (the SDK client's default handshake was refused). |

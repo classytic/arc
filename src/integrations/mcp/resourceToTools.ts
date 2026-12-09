@@ -54,7 +54,7 @@ import {
   rateLimitedResult,
 } from "./http-parity.js";
 import { buildInputSchema, deriveFieldRulesFromAdapter, getAdapterBodies } from "./input-schema.js";
-import { buildRouteInputSchema } from "./route-input-schema.js";
+import { buildRouteInputSchema, routeActionArms } from "./route-input-schema.js";
 import {
   createCustomRouteHandler,
   createMcpHandlerPassthrough,
@@ -338,11 +338,33 @@ export function resourceToTools(
           "idempotencyPlugin before mcpPlugin, or the key would be demanded and never deduplicated.",
       );
     }
-    const baseInput = buildRouteInputSchema(route, hasId);
-    const inputShape =
+    const withKey = (input: ReturnType<typeof buildRouteInputSchema>) =>
       idempotency?.required || (!mcpHandler && mutating && hasIdempotencyStore)
-        ? withIdempotencyKeyField(baseInput, idempotency?.required === true, routeLabel)
-        : baseInput;
+        ? withIdempotencyKeyField(input, idempotency?.required === true, routeLabel)
+        : input;
+    // An action router (`POST /:id/action`, body a union over a literal `action`) is one tool per
+    // action: `{ id, ...that action's body }`, calling the same route with `{ action, ...body }`.
+    const arms = !mcpHandler && hasId ? routeActionArms(route) : undefined;
+    const variants = arms
+      ? arms.map((arm) => ({
+          name: mcpToolName({ resource: segment, operation: arm.action, prefix }),
+          description: arm.description ?? `${arm.action}: ${toolDescription}`,
+          input: withKey(
+            buildRouteInputSchema(
+              { ...route, schema: { ...(route.schema as object), body: arm.body } },
+              hasId,
+            ),
+          ),
+          action: arm.action as string | undefined,
+        }))
+      : [
+          {
+            name: toolName,
+            description: toolDescription,
+            input: withKey(buildRouteInputSchema(route, hasId)),
+            action: undefined as string | undefined,
+          },
+        ];
 
     // Tag preset-emitted routes (softDelete's `restore` / `listDeleted`,
     // tree presets, etc.) distinctly from user-authored ones so the
@@ -371,15 +393,9 @@ export function resourceToTools(
           operationName: opName,
         })
       : undefined;
-    tools.push({
-      name: toolName,
-      ...(mcpConfig?.title ? { title: mcpConfig.title } : {}),
-      description: toolDescription,
-      annotations: toolAnnotations,
-      inputSchema: inputShape,
-      source: routeSource,
-      handler: passthrough
-        ? async (input, ctx) => {
+    for (const variant of variants) {
+      const routeHandler = passthrough
+        ? async (input: Record<string, unknown>, ctx: ToolContext) => {
             if (allowRoute && !(await allowRoute(ctx.session, undefined, ctx.clientAddress)))
               return rateLimitedResult(toolName);
             return passthrough(input, ctx);
@@ -407,11 +423,25 @@ export function resourceToTools(
               tenantMiddlewares: routeTenantMiddlewares(route, resource.middlewares),
               schemaOptions: resource.schemaOptions,
               idField: resource.idField,
-              toolName,
+              toolName: variant.name,
               ...(idempotency ? { idempotency } : {}),
             },
-          ),
-    });
+          );
+      const { action } = variant;
+      tools.push({
+        name: variant.name,
+        ...(mcpConfig?.title ? { title: mcpConfig.title } : {}),
+        description: variant.description,
+        annotations: toolAnnotations,
+        inputSchema: variant.input,
+        source: routeSource,
+        // The tool names its action; the route (and its permission) sees `{ action, ...body }`.
+        handler:
+          action === undefined
+            ? routeHandler
+            : (input, ctx) => routeHandler({ ...input, action }, ctx),
+      });
+    }
   }
 
   // ── Declarative actions → MCP tools (v2.8.1) ──
