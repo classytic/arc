@@ -24,6 +24,7 @@ import { corsMissingRouteMethods, resolveCorsOptions } from "./security/cors.js"
 import { loadPlugin, preflightPlugins } from "./security/pluginLoader.js";
 import { buildRateLimitOpts, installIpCeiling, resolveIpCeiling } from "./security/rateLimit.js";
 import { applyRateLimitStoreFallback } from "./security/rateLimitStore.js";
+import { underPressureOptions } from "./security/underPressure.js";
 import type { CreateAppOptions } from "./types/index.js";
 
 // Re-exported from this module's historical home — createApp, registerArcPlugins,
@@ -192,7 +193,7 @@ export async function registerUtilityPlugins(
           "and size heap/RSS limits from your container memory limit.",
       );
     }
-    await fastify.register(underPressure, effective);
+    await fastify.register(underPressure, underPressureOptions(fastify, effective));
     fastify.log.debug("Health monitoring (under-pressure) enabled");
   }
 

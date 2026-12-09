@@ -85,7 +85,7 @@ export const SCAFFOLD_DEP_VERSIONS = {
   // `config.adapter === 'mongokit'` (templates/auth.ts), so the dep group
   // mirrors that exact condition.
   devMongokit: {
-    "mongodb-memory-server": "^11.4.0",
+    "mongodb-memory-server": "^11.5.0",
   },
   devTypescript: {
     // @types/node tracks Node.js major — pin to 22 to match arc's >=22 requirement
