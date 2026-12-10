@@ -48,6 +48,7 @@ import { transactionContext } from "../context/transactionContext.js";
  */
 import type { ArcModule } from "../factory/module/types.js";
 import { scheduleAfterResponse } from "../utils/afterResponse.js";
+import { bootError } from "../utils/bootError.js";
 import { type EventTransport, resolveEventTransport } from "./EventTransport.js";
 import { emitObserved } from "./eventPlugin.js";
 import {
@@ -64,6 +65,12 @@ const DEFAULT_RELAY_EVERY_MS = 5_000;
 
 /** How long the readiness check reuses a relay-health reading. See `health.probeCacheMs`. */
 const DEFAULT_PROBE_CACHE_MS = 5_000;
+
+/** The readiness check's timeout. See `health.probeTimeoutMs`. */
+const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
+
+/** Share of the readiness check's timeout its store read may take, so the check answers red itself, coded. */
+const PROBE_READ_SHARE = 0.8;
 
 /** How often an unhealthy outbox is logged. See `health.alertEveryMs`. */
 const DEFAULT_HEALTH_ALERT_EVERY_MS = 5 * 60_000;
@@ -235,7 +242,9 @@ export interface OutboxModuleOptions {
    * `deadLetterTypes` (type → count, from `getDeadLettered`), and the readiness check stays red
    * until they are gone. Only a relay that cannot run or be measured (the drain or the store read
    * throws, the store lacks `countByStatus`/`oldestPendingAgeMs`) is `OUTBOX_RELAY_FAILED`:
-   * `'refuse'` fails boot with it, `'log'` logs it and keeps readiness red. `'log'` never holds
+   * `'refuse'` fails boot with it, `'log'` logs it and keeps readiness red. A store read that does
+   * not answer within the rest of the boot budget is slowness, not a verdict: it warns
+   * `outbox-boot-check-timeout`, boots, and keeps readiness red. `'log'` never holds
    * `ready`. `false` skips the check. Default: `'log'` in production, `'refuse'` everywhere else.
    */
   bootCheck?: "refuse" | "log" | false;
@@ -255,6 +264,10 @@ export interface OutboxModuleOptions {
    * below the probe interval; `0` reads on every probe. The `health()` export is
    * never cached — an operator asking wants the current answer.
    *
+   * `probeTimeoutMs` (default 5000) is the check's timeout. The shared read may take 80% of
+   * it: past that the check reads red, warns `outbox-readiness-read-timeout`, and frees the
+   * read, so the next probe starts a fresh one; the late answer is discarded.
+   *
    * `alertEveryMs` (default 5 min, `0` disables) schedules `<name>.health`, which logs
    * while unhealthy: `marker: 'OUTBOX_RELAY_LAG'` at error, `marker: 'OUTBOX_DEAD_LETTER'`
    * at warn. A readiness check is PULLED — nobody is paged by a degraded row in a probe
@@ -262,7 +275,14 @@ export interface OutboxModuleOptions {
    * `kind: 'relay'` arm, so it runs wherever the relay runs (including a `role: 'relay'`
    * process). A store that cannot report counts is warned about once, not every tick.
    */
-  health?: { relayLagUnhealthyMs?: number; probeCacheMs?: number; alertEveryMs?: number } | false;
+  health?:
+    | {
+        relayLagUnhealthyMs?: number;
+        probeCacheMs?: number;
+        probeTimeoutMs?: number;
+        alertEveryMs?: number;
+      }
+    | false;
 }
 
 /** Totals across the passes of one {@link OutboxModuleExports.drain}. */
@@ -438,6 +458,17 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
       `Outbox module "${name}": health.probeCacheMs must be a non-negative number, got ${String(probeCacheMs)}.`,
     );
   }
+  const probeTimeoutMs =
+    (options.health === false ? undefined : options.health?.probeTimeoutMs) ??
+    DEFAULT_PROBE_TIMEOUT_MS;
+  if (!Number.isFinite(probeTimeoutMs) || probeTimeoutMs <= 0) {
+    throw bootError({
+      code: "outbox-option-invalid",
+      message: `Outbox module "${name}": health.probeTimeoutMs must be a positive number, got ${String(probeTimeoutMs)}.`,
+      fix: "Pass a positive number of milliseconds, or omit it for the 5000ms default.",
+    });
+  }
+  const probeReadMs = Math.floor(probeTimeoutMs * PROBE_READ_SHARE);
   const alertEveryMs =
     options.health === false ? 0 : (options.health?.alertEveryMs ?? DEFAULT_HEALTH_ALERT_EVERY_MS);
   if (!Number.isFinite(alertEveryMs) || alertEveryMs < 0) {
@@ -479,19 +510,28 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
     if (probeReading && Date.now() - probeReading.at < probeCacheMs) {
       return Promise.resolve(probeReading.healthy);
     }
-    probeInFlight ??= read()
-      .then(
-        (h) => h.healthy,
-        () => false,
-      )
-      .then((healthy) => {
+    if (probeInFlight) return probeInFlight;
+    const reading = read().then(
+      (h) => h.healthy,
+      () => false,
+    );
+    const flight: Promise<boolean> = settleWithin(reading, probeReadMs).then((outcome) => {
+      const healthy = outcome === UNSETTLED ? false : outcome;
+      if (outcome === UNSETTLED) {
+        log?.warn(
+          { code: "outbox-readiness-read-timeout", outbox: name, probeReadMs },
+          `outbox "${name}" store did not answer the readiness read within ${probeReadMs}ms — reporting red; the next probe reads afresh`,
+        );
+      }
+      // Only the current read records its answer and frees the slot.
+      if (probeInFlight === flight) {
         probeReading = { at: Date.now(), healthy };
-        return healthy;
-      })
-      .finally(() => {
         probeInFlight = undefined;
-      });
-    return probeInFlight;
+      }
+      return healthy;
+    });
+    probeInFlight = flight;
+    return flight;
   };
 
   /**
@@ -859,7 +899,7 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
                 `outbox "${name}" holds ${reading.deadLetter} dead-lettered and ${reading.pending} pending event(s) at boot — an operator retries or discards each dead letter`,
               );
             };
-            /** Drain (bounded by `deadlineMs`), read, report; throws only when the relay cannot run or be read. */
+            /** Drain (bounded by `deadlineMs`), read, report; throws only when the drain or the store read throws. */
             const checkAtBoot = async (
               check: OutboxModuleExports,
               bounds?: { deadlineMs: number; timeoutMs: number },
@@ -879,8 +919,18 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
                     Math.max(0, Math.floor((bounds.timeoutMs - bounds.deadlineMs) / 2)),
                   )
                 : await read;
-              if (reading === UNSETTLED)
-                throw new OutboxRelayFailedError(name, UNREPORTED, bounds?.deadlineMs);
+              if (reading === UNSETTLED) {
+                markRed();
+                fastify.log.warn(
+                  {
+                    code: "outbox-boot-check-timeout",
+                    outbox: name,
+                    drainDeadlineMs: bounds?.deadlineMs,
+                  },
+                  `outbox "${name}" did not report its backlog within the boot budget — booting; the readiness check stays red until a reading shows it delivering`,
+                );
+                return;
+              }
               const deadlineMs = outcome === UNSETTLED ? bounds?.deadlineMs : undefined;
               await reportUndelivered(reading, check.store, deadlineMs);
             };
@@ -934,6 +984,7 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
             {
               name: `${name}.relay`,
               critical: false,
+              timeout: probeTimeoutMs,
               // Unmeasurable is not healthy — `health()` throws, the probe reports
               // false. Read through `probeHealthy`: cached + single-flight.
               check: (): Promise<boolean> =>

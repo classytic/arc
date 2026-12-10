@@ -412,6 +412,21 @@ export const ARC_OTHER_ERRORS = {
     "`toFetchHandler({ afterResponse: 'waitUntil' })` was called with no platform `waitUntil` to hand work to.",
     "Pass the runtime's ctx as the third argument, set `createApp({ waitUntil })`, or use `afterResponse: 'await'`.",
   ),
+  "outbox-boot-check-timeout": d(
+    "boot",
+    "Warning, not a refusal: the outbox store did not report its backlog within the boot check's budget (the share of `pluginTimeout` the drain leaves); boot continued and the readiness check stays red until a reading shows the outbox delivering.",
+    "Usually a slow store under load. If it repeats on a healthy host, check the outbox collection's indexes and the store's server, or raise `createApp({ pluginTimeout })`.",
+  ),
+  "outbox-option-invalid": d(
+    "boot",
+    "An outbox module `health` option (`probeTimeoutMs`) has a value arc cannot use.",
+    "Pass a positive number of milliseconds, or omit the option for its default.",
+  ),
+  "outbox-readiness-read-timeout": d(
+    "diagnostic",
+    "Warning: the outbox store did not answer the readiness check's read within 80% of `health.probeTimeoutMs`; the check reported red and the next probe reads afresh.",
+    "A slow or hung store: check the outbox collection's indexes and the store's server, or raise `health.probeTimeoutMs`.",
+  ),
   "outbox-drain-unguarded": d(
     "boot",
     "The outbox-admin drain route was configured with neither a non-empty `secret` nor a `verify` function, so it would mount open.",
@@ -439,8 +454,8 @@ export const ARC_OTHER_ERRORS = {
   ),
   "idempotency-selfcheck-timeout": d(
     "boot",
-    "The idempotency store did not answer the boot self-check's probe within its budget (half of `pluginTimeout`, at most 5s).",
-    "Open the store's connection before `createApp` registers plugins (a Mongoose connection that is not open buffers every call), check the store's server and indexes, or pass `selfCheck: false` for a store that cannot answer at boot.",
+    "Warning, not a refusal: the idempotency store did not answer the boot self-check's probe within its budget (half of `pluginTimeout`, at most 5s); boot continued, with the adapter's per-read key checks as the runtime backstop.",
+    "Usually a slow first round trip (a loaded machine, a cold pool, a remote cluster). If it repeats on a healthy host: open the store's connection before `createApp` registers plugins (a Mongoose connection that is not open buffers every call) and check the store's server and indexes.",
   ),
   "rate-limit-warmup-exceeds-plugin-timeout": d(
     "boot",

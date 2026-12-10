@@ -258,6 +258,103 @@ describe("createOutboxModule — boot check", () => {
     await app.close();
   });
 
+  it("'refuse' boots and warns, coded, when the store is merely slow to report its backlog", async () => {
+    const store = new MemoryOutboxStore();
+    await store.save(createEvent("order:created", {}));
+    // A slow store: every count waits until `answer()`, then answers truthfully.
+    let answer!: () => void;
+    const answered = new Promise<void>((r) => {
+      answer = r;
+    });
+    const count = store.countByStatus.bind(store);
+    const lagging = Object.assign(store, {
+      countByStatus: async (...args: Parameters<MemoryOutboxStore["countByStatus"]>) => {
+        await answered;
+        return count(...args);
+      },
+    });
+    const lines: string[] = [];
+    const app = await createApp({
+      underPressure: false,
+      auth: false,
+      logger: { level: "warn", stream: { write: (s: string) => void lines.push(s) } },
+      pluginTimeout: 400,
+      arcPlugins: { events: { singleProcess: true } },
+      modules: [
+        createOutboxModule({
+          store: lagging,
+          transport: new MemoryEventTransport({ logger: silent }),
+          relayEveryMs: 60_000,
+          health: { probeCacheMs: 0 },
+          runOnStart: false,
+          bootCheck: "refuse",
+        }),
+      ],
+    });
+    await expect(app.ready()).resolves.toBeDefined();
+    expect(
+      lines
+        .map((l) => JSON.parse(l) as { code?: string })
+        .filter((l) => l.code === "outbox-boot-check-timeout"),
+    ).toEqual([expect.objectContaining({ outbox: "outbox", drainDeadlineMs: 320 })]);
+    answer();
+    const relayCheck = async () =>
+      (
+        (await app.inject({ method: "GET", url: "/_health/ready" })).json().checks as Array<{
+          name: string;
+          healthy: boolean;
+        }>
+      ).find((c) => c.name === "outbox.relay");
+    // The boot drain delivered the backlog; once the store answers, the check reads it green.
+    expect(await relayCheck()).toMatchObject({ healthy: true });
+    await app.close();
+  });
+
+  it("a store read that never settles reads red, coded, and the next probe reads afresh", async () => {
+    const store = new MemoryOutboxStore();
+    let hung = false;
+    const count = store.countByStatus.bind(store);
+    const hanging = Object.assign(store, {
+      countByStatus: (...args: Parameters<MemoryOutboxStore["countByStatus"]>) =>
+        hung ? new Promise<never>(() => {}) : count(...args),
+    });
+    const lines: string[] = [];
+    const app = await createApp({
+      underPressure: false,
+      auth: false,
+      logger: { level: "warn", stream: { write: (s: string) => void lines.push(s) } },
+      arcPlugins: { events: { singleProcess: true } },
+      modules: [
+        createOutboxModule({
+          store: hanging,
+          transport: new MemoryEventTransport({ logger: silent }),
+          relayEveryMs: 60_000,
+          runOnStart: false,
+          bootCheck: false,
+          health: { probeCacheMs: 0, probeTimeoutMs: 200 },
+        }),
+      ],
+    });
+    await app.ready();
+    const relayCheck = async () =>
+      (
+        (await app.inject({ method: "GET", url: "/_health/ready" })).json().checks as Array<{
+          name: string;
+          healthy: boolean;
+        }>
+      ).find((c) => c.name === "outbox.relay");
+    hung = true;
+    expect(await relayCheck()).toMatchObject({ healthy: false });
+    expect(
+      lines
+        .map((l) => JSON.parse(l) as { code?: string })
+        .filter((l) => l.code === "outbox-readiness-read-timeout"),
+    ).toEqual([expect.objectContaining({ outbox: "outbox", probeReadMs: 160 })]);
+    hung = false;
+    expect(await relayCheck()).toMatchObject({ healthy: true });
+    await app.close();
+  });
+
   it("an explicit bootCheck wins over the environment default", async () => {
     const store = new MemoryOutboxStore();
     await store.save(createEvent("order:created", {}));

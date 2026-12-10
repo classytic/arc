@@ -86,7 +86,7 @@ describe("arc init — registry-latest overlay", () => {
 describe("arc init — adapter-scoped dev dependencies (2.23)", () => {
   it("mongokit scaffolds get mongodb-memory-server as a dev dep", () => {
     const { devDependencies } = resolveScaffoldDependencies(config);
-    expect(devDependencies["mongodb-memory-server"]).toMatch(/^\^/);
+    expect(devDependencies["mongodb-memory-server"]).toBe(">=12.0.0");
   });
 
   it("custom-adapter scaffolds do NOT install mongodb-memory-server", () => {

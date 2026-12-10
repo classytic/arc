@@ -254,8 +254,9 @@ const idempotencyPlugin: FastifyPluginAsync<IdempotencyPluginOptions> = async (
   //     catastrophic in production → REFUSE TO BOOT;
   //   - an AVAILABILITY failure (a probe call rejects — connection refused,
   //     permissions) says nothing about key filtering → WARN and continue;
-  //   - a probe call that never answers within the boot budget → REFUSE,
-  //     coded `idempotency-selfcheck-timeout`, before avvio's plugin timeout.
+  //   - a probe call that never answers within the boot budget → WARN
+  //     (coded `idempotency-selfcheck-timeout`) and continue, before avvio's
+  //     plugin timeout: slowness is availability, never a correctness verdict.
   //
   // Collapsing them was a real fault in the first cut of this check, caught
   // on the very next boot: a mongoose connection that dropped mid-boot made
@@ -352,11 +353,18 @@ const idempotencyPlugin: FastifyPluginAsync<IdempotencyPluginOptions> = async (
       const isMisconfiguration =
         err instanceof SelfCheckViolation ||
         (err as { code?: string } | null)?.code === "IDEMPOTENCY_STORE_MISCONFIGURED";
-      if (isMisconfiguration || timedOut) throw err;
+      if (isMisconfiguration) throw err;
+      // A SLOW store (the budget ran out) is an availability fact, not a correctness verdict: same
+      // outcome as a store that rejects, warn and boot. Refusing took healthy apps down whenever the
+      // first round trip was slow (a loaded CI runner, a cold pool, an operator's machine against a
+      // remote cluster). The bound itself stays: boot never waits on a hung store past the budget.
       fastify.log?.warn?.(
-        { err },
-        "idempotencyPlugin self-check could not complete (store unreachable at boot?) — continuing. " +
-          "The adapter's per-read key-identity checks remain the runtime backstop.",
+        timedOut ? { code: "idempotency-selfcheck-timeout", err } : { err },
+        timedOut
+          ? "idempotencyPlugin self-check did not finish within its boot budget — continuing. The " +
+              "adapter's per-read key-identity checks remain the runtime backstop."
+          : "idempotencyPlugin self-check could not complete (store unreachable at boot?) — continuing. " +
+              "The adapter's per-read key-identity checks remain the runtime backstop.",
       );
     } finally {
       // Best-effort cleanup — must never mask the actual check result.
