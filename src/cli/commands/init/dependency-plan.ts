@@ -116,13 +116,17 @@ interface OwnPackageJson {
  * the static table.
  */
 function readOwnPackageJson(): OwnPackageJson | undefined {
+  let found: { parsed: OwnPackageJson; dir: string } | undefined;
   try {
     let dir = dirname(fileURLToPath(import.meta.url));
     for (let depth = 0; depth < 6; depth++) {
       const candidate = join(dir, "package.json");
       if (existsSync(candidate)) {
         const parsed = JSON.parse(readFileSync(candidate, "utf8")) as OwnPackageJson;
-        if (parsed.name === "@classytic/arc") return parsed;
+        if (parsed.name === "@classytic/arc") {
+          found = { parsed, dir };
+          break;
+        }
       }
       const parent = dirname(dir);
       if (parent === dir) break;
@@ -131,7 +135,71 @@ function readOwnPackageJson(): OwnPackageJson | undefined {
   } catch {
     // Unreadable/corrupt package.json — static fallback covers it.
   }
-  return undefined;
+  if (!found) return undefined;
+  const peers = found.parsed.peerDependencies;
+  if (!peers || !Object.values(peers).some((r) => r.startsWith("catalog:"))) return found.parsed;
+  // A source checkout declares peers through pnpm catalogs; a published copy carries the ranges.
+  const resolved = resolveCatalogRanges(peers, join(found.dir, "pnpm-workspace.yaml"));
+  return { ...found.parsed, peerDependencies: resolved };
+}
+
+/**
+ * `catalog:` / `catalog:<name>` specifiers resolved through the generated `pnpm-workspace.yaml`
+ * (`catalog:` and `catalogs.<name>:` maps of `name: range` lines). One it cannot resolve throws.
+ */
+export function resolveCatalogRanges(
+  specs: Record<string, string>,
+  workspaceFile: string,
+  text: string | undefined = existsSync(workspaceFile)
+    ? readFileSync(workspaceFile, "utf8")
+    : undefined,
+): Record<string, string> {
+  const catalogs = new Map<string, Map<string, string>>();
+  let current: Map<string, string> | undefined;
+  let inCatalogs = false;
+  for (const raw of (text ?? "").split(/\r?\n/)) {
+    const line = raw.replace(/\s+#.*$/, "");
+    if (/^catalog:\s*$/.test(line)) {
+      current = new Map();
+      catalogs.set("default", current);
+      inCatalogs = false;
+      continue;
+    }
+    if (/^catalogs:\s*$/.test(line)) {
+      current = undefined;
+      inCatalogs = true;
+      continue;
+    }
+    if (/^\S/.test(line)) {
+      current = undefined;
+      inCatalogs = false;
+      continue;
+    }
+    const named = inCatalogs ? /^ {2}([\w-]+):\s*$/.exec(line) : null;
+    if (named?.[1]) {
+      current = new Map();
+      catalogs.set(named[1], current);
+      continue;
+    }
+    const entry = current ? /^\s{2,}'?([^'\s][^']*?)'?:\s+'?([^'\s][^']*?)'?\s*$/.exec(line) : null;
+    if (current && entry?.[1] && entry[2]) current.set(entry[1], entry[2]);
+  }
+  const out: Record<string, string> = {};
+  for (const [name, spec] of Object.entries(specs)) {
+    if (!spec.startsWith("catalog:")) {
+      out[name] = spec;
+      continue;
+    }
+    const catalog = spec.slice("catalog:".length) || "default";
+    const range = catalogs.get(catalog)?.get(name);
+    if (!range) {
+      throw new Error(
+        `arc: ${name} is "${spec}" but ${workspaceFile} has no ${catalog} catalog entry for it`,
+      );
+    }
+    out[name] = range;
+  }
+  return out;
 }
 
 /** First x.y.z triple in a range string, or undefined. */

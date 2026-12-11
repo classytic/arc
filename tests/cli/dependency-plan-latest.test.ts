@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   __setLatestVersionsForTest,
+  resolveCatalogRanges,
   resolveScaffoldDependencies,
 } from "../../src/cli/commands/init/dependency-plan.js";
 import type { ProjectConfig } from "../../src/cli/commands/init/types.js";
@@ -129,8 +130,12 @@ describe("arc init — the offline scaffold satisfies arc's own peer ranges", ()
 
   // The static table plus arc's peer-floor overlay, registry unreachable: what `arc init` writes offline.
   it("every scaffolded package that is an arc peer starts inside that peer's range", () => {
-    const pkg = JSON.parse(readFileSync("package.json", "utf8")) as {
+    const own = JSON.parse(readFileSync("package.json", "utf8")) as {
       peerDependencies: Record<string, string>;
+    };
+    // The source checkout declares peers through pnpm catalogs; compare against the resolved ranges.
+    const pkg = {
+      peerDependencies: resolveCatalogRanges(own.peerDependencies, "pnpm-workspace.yaml"),
     };
     const checked = new Set<string>();
     const outside: string[] = [];
