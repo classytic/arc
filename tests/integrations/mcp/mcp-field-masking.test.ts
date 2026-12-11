@@ -242,7 +242,7 @@ describe("MCP field-read masking — action tools", () => {
 });
 
 describe("applyMcpReadMasking — scope semantics", () => {
-  it("bypasses masking when a permission result elevates a public session", () => {
+  it("elevation from a permission result skips role masking, never hidden()", () => {
     const masked = applyMcpReadMasking(
       { ...DOC },
       {
@@ -252,7 +252,7 @@ describe("applyMcpReadMasking — scope semantics", () => {
       },
     );
     expect(masked.salary).toBe(90_000);
-    expect(masked.password).toBe("hash");
+    expect(masked).not.toHaveProperty("password");
   });
 
   it("does NOT let a scope override downgrade an authenticated session", () => {

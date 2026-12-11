@@ -194,15 +194,20 @@ export function fromSdkAuthInfo(authInfo: AuthInfo | undefined): McpAuthResult |
 /**
  * `WWW-Authenticate` for a 401 under Better Auth: MCP's authorization spec has
  * the server point clients at its RFC 9728 protected-resource metadata, which
- * {@link registerOAuthDiscovery} serves. Custom resolvers get none — they are
- * often API-key gates, and a Bearer challenge would send clients into OAuth.
+ * {@link registerOAuthDiscovery} serves. A custom resolver sends the host's
+ * `authChallenge` when given (it fronts its own authorization server), and
+ * none otherwise: API-key gates must not send clients into OAuth.
  */
 export function oauthChallengeHeader(
   auth: BetterAuthHandler | McpAuthResolver | false | undefined,
   req: FastifyRequest,
+  authChallenge?: string | ((request: FastifyRequest) => string | undefined),
 ): string | undefined {
-  if (!auth || !isBetterAuth(auth)) return undefined;
-  return `Bearer resource_metadata="${req.protocol}://${req.host}/.well-known/oauth-protected-resource"`;
+  if (!auth) return undefined;
+  if (isBetterAuth(auth)) {
+    return `Bearer resource_metadata="${req.protocol}://${req.host}/.well-known/oauth-protected-resource"`;
+  }
+  return typeof authChallenge === "function" ? authChallenge(req) : authChallenge;
 }
 
 /**

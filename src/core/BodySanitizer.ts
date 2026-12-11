@@ -9,7 +9,11 @@
 
 import { readEnv } from "@classytic/primitives/environment";
 import { SYSTEM_FIELDS } from "../constants.js";
-import { applyFieldWritePermissions, resolveEffectiveRoles } from "../permissions/fields.js";
+import {
+  applyFieldWritePermissions,
+  fieldPermissionsForScope,
+  resolveEffectiveRoles,
+} from "../permissions/fields.js";
 import { getUserRoles } from "../permissions/types.js";
 import { isElevated, isMember, PUBLIC_SCOPE } from "../scope/types.js";
 import type {
@@ -148,29 +152,27 @@ export class BodySanitizer {
 
     // Apply field-level write permissions.
     // Merges global user roles with org roles for org-scoped resources.
-    // Elevated scope (platform admin) skips field restrictions — consistent
-    // with requireOrgRole() which also bypasses for elevated scope.
+    // Elevated scope (platform admin) skips the role-based rules, consistent
+    // with requireOrgRole(); hidden() fields stay unwritable for everyone.
     if (req) {
       const arcContext = meta ?? (req.metadata as ArcInternalMetadata | undefined);
       const scope = arcContext?._scope ?? PUBLIC_SCOPE;
-      if (!isElevated(scope)) {
-        const fieldPerms = arcContext?.arc?.fields;
-        if (fieldPerms) {
-          const globalRoles = getUserRoles(req.user as Record<string, unknown> | undefined);
-          const orgRoles = isMember(scope) ? scope.orgRoles : [];
-          const effectiveRoles = resolveEffectiveRoles(globalRoles, orgRoles);
-          const { body: filtered, deniedFields } = applyFieldWritePermissions(
-            sanitized,
-            fieldPerms,
-            effectiveRoles,
+      const fieldPerms = fieldPermissionsForScope(arcContext?.arc?.fields, isElevated(scope));
+      if (fieldPerms) {
+        const globalRoles = getUserRoles(req.user as Record<string, unknown> | undefined);
+        const orgRoles = isMember(scope) ? scope.orgRoles : [];
+        const effectiveRoles = resolveEffectiveRoles(globalRoles, orgRoles);
+        const { body: filtered, deniedFields } = applyFieldWritePermissions(
+          sanitized,
+          fieldPerms,
+          effectiveRoles,
+        );
+        if (deniedFields.length > 0 && this.onFieldWriteDenied === "reject") {
+          throw new ForbiddenError(
+            `Not permitted to write field${deniedFields.length === 1 ? "" : "s"}: ${deniedFields.join(", ")}`,
           );
-          if (deniedFields.length > 0 && this.onFieldWriteDenied === "reject") {
-            throw new ForbiddenError(
-              `Not permitted to write field${deniedFields.length === 1 ? "" : "s"}: ${deniedFields.join(", ")}`,
-            );
-          }
-          sanitized = filtered;
         }
+        sanitized = filtered;
       }
     }
 

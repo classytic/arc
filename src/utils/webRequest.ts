@@ -78,6 +78,8 @@ function bodyOf(request: FastifyRequest): string | Buffer | undefined {
     return undefined;
   }
   if (request.rawBody) return request.rawBody;
+  // A string body is the exact bytes a string parser kept (a form body included): never re-encode it.
+  if (typeof request.body === "string") return request.body;
   const mediaType = request.mediaType ?? "";
   if (mediaType === "application/x-www-form-urlencoded") {
     const params = new URLSearchParams();
@@ -86,7 +88,6 @@ function bodyOf(request: FastifyRequest): string | Buffer | undefined {
     }
     return params.toString();
   }
-  if (typeof request.body === "string") return request.body;
   // Fastify parses a body without a content-type as JSON.
   if (mediaType.includes("application/json") || mediaType.startsWith("text/") || !mediaType) {
     return JSON.stringify(request.body);

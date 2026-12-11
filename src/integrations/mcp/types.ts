@@ -6,6 +6,7 @@
  * The MCP SDK is also a peer dep — only loaded when mcpPlugin is registered.
  */
 
+import type { FastifyRequest } from "fastify";
 import type * as z4 from "zod/v4/core";
 import type { ResourceDefinition } from "../../core/defineResource.js";
 
@@ -314,6 +315,14 @@ export interface McpPluginOptions {
    * - `McpAuthResolver` — custom function that resolves identity from headers
    */
   auth?: BetterAuthHandler | McpAuthResolver | false;
+  /**
+   * `WWW-Authenticate` value on a 401, for a custom `auth` resolver that fronts an OAuth authorization server of
+   * its own (MCP authorization spec: the 401 points clients at the RFC 9728 protected-resource metadata, e.g.
+   * `Bearer resource_metadata="https://api.example.com/.well-known/oauth-protected-resource/mcp"`). A function
+   * receives the request, so the URL can follow the host it was reached on. Ignored under Better Auth, which
+   * gets its own challenge; omitted, a custom resolver sends none (an API-key gate must not send clients into OAuth).
+   */
+  authChallenge?: string | ((request: FastifyRequest) => string | undefined);
   /**
    * DNS-rebinding protection for the MCP routes — `Host` / `Origin` validation.
    *

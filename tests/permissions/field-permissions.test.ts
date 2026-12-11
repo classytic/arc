@@ -104,7 +104,7 @@ describe("Field Permissions", () => {
       expect(result).not.toHaveProperty("salary");
     });
 
-    it("should NOT affect writes (visibleTo is read-only)", () => {
+    it("should NOT affect writes (visibleTo is read-only; a public form may submit it)", () => {
       const body = { name: "John", salary: 60000 };
 
       // visibleTo doesn't restrict writes

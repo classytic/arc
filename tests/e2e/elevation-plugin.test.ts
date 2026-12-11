@@ -9,9 +9,10 @@
  * previously ran at onRequest (before auth set request.user).
  */
 
-import type { FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../../src/factory/createApp.js";
+import elevation from "../../src/scope/elevation.js";
 import type { RequestScope } from "../../src/scope/types.js";
 import { getOrgId, isElevated } from "../../src/scope/types.js";
 
@@ -365,5 +366,42 @@ describe("Elevation Plugin (real auth flow)", () => {
     const body = JSON.parse(res.body);
     expect(body.kind).toBe("elevated");
     expect(body.orgId).toBeUndefined();
+  });
+});
+
+describe("Elevation keeps the context a credential stated", () => {
+  let app: FastifyInstance;
+
+  afterEach(async () => {
+    await app?.close().catch(() => {});
+  });
+
+  /** A credential (a platform key) that sets the user and its own scope, then the elevation plugin over it. */
+  async function appWhoseCredentialSets(prior: RequestScope) {
+    app = Fastify({ logger: false });
+    app.decorateRequest("scope", null);
+    app.decorate("authenticate", async (request) => {
+      request.user = { id: "owner-1", role: ["superadmin"] };
+      request.scope = prior;
+    });
+    await app.register(elevation, { platformRoles: ["superadmin"] });
+    app.get("/whoami", { preHandler: [app.authenticate] }, async (request) => request.scope);
+    await app.ready();
+  }
+
+  const elevated = { "x-arc-scope": "platform", "x-organization-id": "org-9" };
+
+  it("an elevated scope's context survives the rebuild", async () => {
+    await appWhoseCredentialSets({ kind: "elevated", userId: "owner-1", elevatedBy: "owner-1", context: { apiKeyId: "k", keyKind: "platform" } });
+    const res = await app.inject({ method: "GET", url: "/whoami", headers: elevated });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ kind: "elevated", userId: "owner-1", organizationId: "org-9", elevatedBy: "owner-1", context: { apiKeyId: "k", keyKind: "platform" } });
+  });
+
+  it("a member scope's context is not carried into elevation", async () => {
+    await appWhoseCredentialSets({ kind: "member", userId: "owner-1", userRoles: ["superadmin"], organizationId: "org-1", orgRoles: [], context: { branchId: "b1" } });
+    const res = await app.inject({ method: "GET", url: "/whoami", headers: elevated });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ kind: "elevated", userId: "owner-1", organizationId: "org-9", elevatedBy: "owner-1" });
   });
 });

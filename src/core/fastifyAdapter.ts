@@ -12,7 +12,11 @@ import type { AnyPaginationResult } from "@classytic/repo-core/pagination";
 import { isPaginatedResult, toCanonicalList } from "@classytic/repo-core/pagination";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { FieldPermissionMap } from "../permissions/fields.js";
-import { applyFieldReadPermissions, resolveEffectiveRoles } from "../permissions/fields.js";
+import {
+  applyFieldReadPermissions,
+  fieldPermissionsForScope,
+  resolveEffectiveRoles,
+} from "../permissions/fields.js";
 import { getUserRoles } from "../permissions/types.js";
 import { buildRequestScopeProjection } from "../scope/projection.js";
 import type { RequestScope } from "../scope/types.js";
@@ -163,20 +167,25 @@ export function getControllerScope(req: IRequestContext): RequestScope {
 /**
  * Per-field capability metadata for the current user. Only restricted fields
  * appear; clients default the rest to `{ readable: true, writable: true }`.
+ *
+ * `hidden()` fields never appear: they are not part of the API for anyone, so
+ * naming them (a `passwordHash`, an internal score) tells a client nothing it
+ * can use and tells an attacker what to look for. Returns `undefined` when no
+ * field is restricted for this caller, so the response carries no empty map.
  */
 function computeFieldCapabilities(
   fieldPerms: FieldPermissionMap,
   effectiveRoles: string[],
-): Record<string, { readable: boolean; writable: boolean }> {
+  serverOwned: (field: string) => boolean,
+): Record<string, { readable: boolean; writable: boolean }> | undefined {
   const caps: Record<string, { readable: boolean; writable: boolean }> = {};
+  let any = false;
   for (const [field, perm] of Object.entries(fieldPerms)) {
     let readable = true;
     let writable = true;
     switch (perm._type) {
       case "hidden":
-        readable = false;
-        writable = false;
-        break;
+        continue;
       case "visibleTo":
         readable = perm.roles?.some((r) => effectiveRoles.includes(r)) ?? false;
         break;
@@ -185,9 +194,13 @@ function computeFieldCapabilities(
         break;
       // redactFor: field is readable (but redacted) and writable — no restriction flags
     }
+    // BodySanitizer strips systemManaged/readonly fields from every write, so
+    // the capability must not advertise them as writable.
+    if (serverOwned(field)) writable = false;
     caps[field] = { readable, writable };
+    any = true;
   }
-  return caps;
+  return any ? caps : undefined;
 }
 
 /**
@@ -218,10 +231,11 @@ export function sendControllerResponse<T>(
   const arcMeta = (reqWithExtras as AnyRecord | undefined)?.arc as AnyRecord | undefined;
   const scope = (reqWithExtras?.scope as RequestScope) ?? PUBLIC_SCOPE;
 
-  // Elevated scope (platform admin) skips field restrictions, like the write-side sanitizer.
-  const fieldPerms = isElevated(scope)
-    ? undefined
-    : (arcMeta?.fields as FieldPermissionMap | undefined);
+  // Elevated scope (platform admin) skips the role-based rules; hidden() still applies.
+  const fieldPerms = fieldPermissionsForScope(
+    arcMeta?.fields as FieldPermissionMap | undefined,
+    isElevated(scope),
+  );
 
   const effectiveRoles = fieldPerms
     ? resolveEffectiveRoles(
@@ -230,7 +244,25 @@ export function sendControllerResponse<T>(
       )
     : [];
 
-  const fieldCaps = fieldPerms ? computeFieldCapabilities(fieldPerms, effectiveRoles) : undefined;
+  const fieldRules = (
+    arcMeta?.schemaOptions as
+      | {
+          fieldRules?: Record<
+            string,
+            | { systemManaged?: boolean; readonly?: boolean; preserveForElevated?: boolean }
+            | undefined
+          >;
+        }
+      | undefined
+  )?.fieldRules;
+  const serverOwned = (field: string): boolean => {
+    const rule = fieldRules?.[field];
+    if (!rule || !(rule.systemManaged || rule.readonly)) return false;
+    return !(rule.preserveForElevated && isElevated(scope));
+  };
+  const fieldCaps = fieldPerms
+    ? computeFieldCapabilities(fieldPerms, effectiveRoles, serverOwned)
+    : undefined;
 
   const hasFieldRestrictions = !!(fieldMaskConfig || fieldPerms);
 

@@ -278,6 +278,8 @@ function betterAuthRouteMethods(api: Record<string, unknown> | undefined): strin
  * Better Auth expects standard Web API Request objects.
  * We reconstruct one from Fastify's request properties.
  */
+const FORM_MEDIA_TYPE = "application/x-www-form-urlencoded";
+
 function toFetchRequest(request: FastifyRequest): Request {
   // The URL keeps the `Host` port: Better Auth derives its baseURL (and so a trusted origin)
   // from it when `baseURL` is unset. Its `clone()` works after the body was read, which
@@ -987,25 +989,38 @@ export function createBetterAuthAdapter(
       options.rateLimit && typeof options.rateLimit === "object"
         ? { config: { rateLimit: options.rateLimit } }
         : {};
-    // OPTIONS is left to @fastify/cors (preflight); HEAD comes with GET.
-    fastify.route({
-      method: betterAuthRouteMethods(auth.api),
-      url: `${normalizedBase}/*`,
-      ...routeOpts,
-      handler: async (request: FastifyRequest, reply: FastifyReply) => {
-        try {
-          const fetchRequest = toFetchRequest(request);
-          const fetchResponse = await auth.handler(fetchRequest);
-          await sendFetchResponse(fetchResponse, reply, request);
-        } catch (err) {
-          throw new ArcError("Authentication service error", {
-            code: ARC_ERROR_CODES.AUTH_SERVICE_ERROR,
-            statusCode: 500,
-            cause: err instanceof Error ? err : new Error(String(err)),
-          });
-        }
-      },
-    });
+    // Better Auth's OAuth 2.1 and device-flow endpoints (token, revoke, introspect, device
+    // token) take `application/x-www-form-urlencoded` bodies (RFC 6749 §4.1.3, RFC 8628 §3.4);
+    // Fastify has no form parser, so they answered 415 before reaching the handler. The
+    // parser keeps the exact bytes (a repeated `resource`, RFC 8707, survives) and lives in a
+    // child scope: the host's other routes keep their own content types.
+    const authRoutes: FastifyPluginAsync = async (scope) => {
+      if (!scope.hasContentTypeParser(FORM_MEDIA_TYPE)) {
+        scope.addContentTypeParser(FORM_MEDIA_TYPE, { parseAs: "string" }, (_req, body, done) =>
+          done(null, body),
+        );
+      }
+      // OPTIONS is left to @fastify/cors (preflight); HEAD comes with GET.
+      scope.route({
+        method: betterAuthRouteMethods(auth.api),
+        url: `${normalizedBase}/*`,
+        ...routeOpts,
+        handler: async (request: FastifyRequest, reply: FastifyReply) => {
+          try {
+            const fetchRequest = toFetchRequest(request);
+            const fetchResponse = await auth.handler(fetchRequest);
+            await sendFetchResponse(fetchResponse, reply, request);
+          } catch (err) {
+            throw new ArcError("Authentication service error", {
+              code: ARC_ERROR_CODES.AUTH_SERVICE_ERROR,
+              statusCode: 500,
+              cause: err instanceof Error ? err : new Error(String(err)),
+            });
+          }
+        },
+      });
+    };
+    await fastify.register(authRoutes);
 
     if (!fastify.hasDecorator("authenticate")) {
       fastify.decorate("authenticate", authenticate);

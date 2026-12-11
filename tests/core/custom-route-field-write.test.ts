@@ -113,8 +113,8 @@ describe("buildFieldWritePreHandler — strip policy", () => {
 });
 
 describe("buildFieldWritePreHandler — elevated scope bypass", () => {
-  it("skips enforcement for elevated scope (platform admin)", async () => {
-    const mw = buildFieldWritePreHandler(perms);
+  it("elevated scope skips role rules but not hidden()", async () => {
+    const mw = buildFieldWritePreHandler(perms, "strip");
     const req = makeRequest({
       body: { name: "x", role: "admin", password: "secret" },
       user: { role: ["viewer"] }, // viewer role, but elevated scope
@@ -122,8 +122,19 @@ describe("buildFieldWritePreHandler — elevated scope bypass", () => {
     });
 
     await (mw as NonNullable<typeof mw>)(req, noopReply);
-    // Body untouched — elevated bypass
-    expect(req.body).toEqual({ name: "x", role: "admin", password: "secret" });
+    // writableBy bypassed by elevation; hidden() is never writable via the API
+    expect(req.body).toEqual({ name: "x", role: "admin" });
+  });
+
+  it("elevated scope writing only role-gated fields passes untouched", async () => {
+    const mw = buildFieldWritePreHandler(perms);
+    const req = makeRequest({
+      body: { name: "x", role: "admin" },
+      user: { role: ["viewer"] },
+      scope: ELEVATED_SCOPE,
+    });
+    await (mw as NonNullable<typeof mw>)(req, noopReply);
+    expect(req.body).toEqual({ name: "x", role: "admin" });
   });
 });
 

@@ -213,7 +213,11 @@ export function requireAuth(): PermissionCheck {
 /**
  * Require one of the specified roles. Checks BOTH platform roles
  * (`user.role`) AND organization roles (`scope.orgRoles`) by default —
- * passing in either layer grants access. Elevated scope always passes.
+ * passing in either layer grants access. Elevated scope passes the ORG layer
+ * (a platform admin acting inside an organization), so with the default
+ * `includeOrgRoles: true` any elevated caller passes, whatever its platform role.
+ * For a platform-only gate use `requirePlatformRole(...)`: it never treats an org
+ * role or elevation as a platform role.
  *
  * Accepts EITHER variadic strings OR a single readonly array — both forms
  * produce identical behavior.
@@ -309,7 +313,10 @@ export function requireRoles(
  * That makes "platform-only" a property the check has to DECLARE, which is what
  * `_platformOnly` records and what such a surface can then require.
  *
- * Elevated scope passes: platform admin is the identity this gate is for.
+ * Elevation does NOT pass on its own. Elevation crosses organization boundaries; it grants no platform
+ * role the caller does not hold. An app that lets several platform roles elevate (`platformRoles:
+ * ["superadmin", "staff"]`) must not have its elevated `staff` clear a `requirePlatformRole("superadmin")`
+ * gate. The caller's own `user.role` decides, elevated or not.
  *
  * @example
  * permissions: { list: requirePlatformRole("platform-ops") }
@@ -318,9 +325,8 @@ export function requirePlatformRole(...args: string[] | [readonly string[]]): Pe
   const roles = normalizeVariadicOrArray(args);
 
   const check: PermissionCheck = (ctx) => {
-    // Deliberately reads `scopeOf(ctx)` for elevation and `ctx.user` for roles —
-    // and NEVER `scope.orgRoles`. That omission is the whole contract.
-    if (isElevated(scopeOf(ctx))) return true;
+    // Reads `ctx.user` for roles and NEVER `scope.orgRoles` or the elevation flag:
+    // neither an org role nor elevation is a platform role. That is the whole contract.
     if (!ctx.user) return deny("Authentication required");
     const userRoles = getUserRoles(ctx.user);
     if (roles.some((r) => userRoles.includes(r))) return true;

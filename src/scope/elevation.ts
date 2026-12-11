@@ -135,11 +135,14 @@ const elevationPlugin: FastifyPluginAsync<ElevationOptions> = async (
     const orgId = requireSingleHeaderValue(request.headers, orgHeader);
     const userId = String(user.id ?? user._id ?? "unknown");
 
+    // A credential that already elevated (a platform key) keeps the context it stated.
+    const prior = request.scope;
     const scope: RequestScope = {
       kind: "elevated",
       userId,
       organizationId: orgId || undefined,
       elevatedBy: userId,
+      ...(prior?.kind === "elevated" && prior.context ? { context: prior.context } : {}),
     };
 
     request.scope = scope;

@@ -15,6 +15,7 @@ import { evaluatePermissionDecision } from "../../permissions/authorizationDecis
 import {
   applyFieldReadPermissions,
   type FieldPermissionMap,
+  fieldPermissionsForScope,
   resolveEffectiveRoles,
 } from "../../permissions/fields.js";
 import type { AuthorizationDecision, PermissionCheck } from "../../permissions/types.js";
@@ -90,13 +91,15 @@ export function applyMcpReadMasking<T>(
     scopeOverride?: RequestScope;
   },
 ): T {
-  const { fields, session, scopeOverride } = options;
-  if (!fields || data === null || typeof data !== "object") return data;
+  const { session, scopeOverride } = options;
+  if (!options.fields || data === null || typeof data !== "object") return data;
 
   const sessionScope = buildScope(session);
   const scope: RequestScope =
     scopeOverride && sessionScope.kind === "public" ? scopeOverride : sessionScope;
-  if (isElevated(scope)) return data;
+  // Elevated skips the role-based rules; hidden() still applies (same as REST).
+  const fields = fieldPermissionsForScope(options.fields, isElevated(scope));
+  if (!fields) return data;
 
   const roles = resolveEffectiveRoles(session?.roles ?? [], isMember(scope) ? scope.orgRoles : []);
   const maskItem = <I>(item: I): I =>

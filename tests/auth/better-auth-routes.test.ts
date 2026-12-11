@@ -240,3 +240,41 @@ describe("auth catch-all — the Request handed to Better Auth", () => {
     expect((await hit("198.51.100.2")).statusCode).toBe(200);
   });
 });
+
+describe("auth catch-all — form bodies (OAuth 2.1 token, device token)", () => {
+  it("a form-urlencoded POST reaches Better Auth with its exact bytes (was 415), repeated keys kept", async () => {
+    let seen: { type: string | null; body: string } | undefined;
+    const auth: BetterAuthHandler = {
+      handler: async (request) => {
+        seen = { type: request.headers.get("content-type"), body: await request.text() };
+        return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+      },
+    };
+    app = await plainApp(auth);
+    const payload =
+      "grant_type=authorization_code&code=c1&resource=https%3A%2F%2Fa.example%2Fmcp&resource=https%3A%2F%2Fb.example%2Fmcp";
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/auth/oauth2/token",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      payload,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(seen).toEqual({ type: "application/x-www-form-urlencoded", body: payload });
+  });
+
+  it("the form parser stays on the auth mount: the host's other routes still refuse form bodies (415)", async () => {
+    const instance = Fastify({ logger: false });
+    await instance.register(createBetterAuthAdapter({ auth: okHandler(() => {}) }).plugin);
+    instance.post("/other", async () => ({ ok: true }));
+    await instance.ready();
+    app = instance;
+    const res = await app.inject({
+      method: "POST",
+      url: "/other",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      payload: "a=1",
+    });
+    expect(res.statusCode).toBe(415);
+  });
+});

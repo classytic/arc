@@ -199,4 +199,34 @@ describe("mcpPlugin — 401 challenge", () => {
     expect(res.statusCode).toBe(401);
     expect(res.headers["www-authenticate"]).toBeUndefined();
   });
+
+  it("custom resolver fronting its own OAuth server: sends the host's authChallenge", async () => {
+    app = Fastify({ logger: false });
+    await app.register(mcpPlugin, {
+      resources: [],
+      auth: () => null,
+      authChallenge: (req) =>
+        `Bearer resource_metadata="${req.protocol}://${req.host}/.well-known/oauth-protected-resource/mcp"`,
+    });
+    const res = await app.inject({
+      method: "POST",
+      url: "/mcp",
+      headers: { ...headers, host: "cloud.example.com" },
+      payload: discover,
+    });
+    expect(res.statusCode).toBe(401);
+    expect(res.headers["www-authenticate"]).toBe(
+      'Bearer resource_metadata="http://cloud.example.com/.well-known/oauth-protected-resource/mcp"',
+    );
+  });
+
+  it("authChallenge as a fixed string", async () => {
+    app = Fastify({ logger: false });
+    const fixed =
+      'Bearer resource_metadata="https://cloud.example.com/.well-known/oauth-protected-resource/mcp"';
+    await app.register(mcpPlugin, { resources: [], auth: () => null, authChallenge: fixed });
+    const res = await app.inject({ method: "POST", url: "/mcp", headers, payload: discover });
+    expect(res.statusCode).toBe(401);
+    expect(res.headers["www-authenticate"]).toBe(fixed);
+  });
 });

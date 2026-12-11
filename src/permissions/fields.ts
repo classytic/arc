@@ -64,7 +64,9 @@ export const fields = {
 
   /**
    * Field is only visible to users with specified roles.
-   * Other users don't see the field at all.
+   * Other users don't see the field at all. Writes are not restricted (a
+   * public form can submit a field only staff read); for a server-computed
+   * value use fieldRules `systemManaged`.
    *
    * @example
    * ```typescript
@@ -252,11 +254,34 @@ export function applyFieldWritePermissions<T extends Record<string, unknown>>(
         }
         break;
 
-      // visibleTo and redactFor don't affect writes
+      // visibleTo and redactFor don't affect writes (a public form may submit a
+      // field only staff can read); server-computed fields belong in
+      // fieldRules `systemManaged`, not here.
     }
   }
 
   return { body: result, deniedFields };
+}
+
+/**
+ * The field permissions that apply to a caller.
+ *
+ * Elevated scope (platform admin) skips the ROLE-based rules (`visibleTo`,
+ * `writableBy`, `redactFor`): elevation stands in for every role. It does not
+ * skip `hidden()`, which is a statement about the field ("never in the API"),
+ * not about who asks: a password hash stays out of an admin's response too.
+ *
+ * Every read and write surface (REST responses, BodySanitizer, the custom-route
+ * write preHandler, MCP masking) resolves through this one function so the
+ * elevated behaviour cannot drift between them.
+ */
+export function fieldPermissionsForScope(
+  fieldPermissions: FieldPermissionMap | undefined,
+  elevated: boolean,
+): FieldPermissionMap | undefined {
+  if (!fieldPermissions || !elevated) return fieldPermissions;
+  const hidden = Object.entries(fieldPermissions).filter(([, perm]) => perm._type === "hidden");
+  return hidden.length > 0 ? Object.fromEntries(hidden) : undefined;
 }
 
 // ---------------------------------------------------------------------------

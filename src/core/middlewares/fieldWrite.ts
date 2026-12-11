@@ -7,6 +7,7 @@ import type { RouteHandlerMethod } from "fastify";
 import {
   applyFieldWritePermissions,
   type FieldPermissionMap,
+  fieldPermissionsForScope,
   resolveEffectiveRoles,
 } from "../../permissions/fields.js";
 import { getUserRoles } from "../../permissions/types.js";
@@ -43,9 +44,10 @@ export function buildFieldWritePreHandler(
     if (!body || typeof body !== "object" || Array.isArray(body)) return;
 
     const scope = (request as { scope?: RequestScope }).scope ?? PUBLIC_SCOPE;
-    // Elevated scope (platform admin) bypasses field restrictions — consistent
-    // with `BodySanitizer.sanitize` and `requireOrgRole()`.
-    if (isElevated(scope)) return;
+    // Elevated scope (platform admin) skips the role-based rules, consistent
+    // with `BodySanitizer.sanitize` and `requireOrgRole()`; hidden() still applies.
+    const perms = fieldPermissionsForScope(fieldPermissions, isElevated(scope));
+    if (!perms) return;
 
     const globalRoles = getUserRoles((request as { user?: Record<string, unknown> }).user);
     const orgRoles = isMember(scope) ? scope.orgRoles : [];
@@ -53,7 +55,7 @@ export function buildFieldWritePreHandler(
 
     const { body: filtered, deniedFields } = applyFieldWritePermissions(
       body as Record<string, unknown>,
-      fieldPermissions,
+      perms,
       effectiveRoles,
     );
 

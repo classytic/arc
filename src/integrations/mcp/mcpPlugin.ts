@@ -403,7 +403,7 @@ function sendUnauthorized(
   reply: FastifyReply,
 ) {
   fastify.log.warn({ msg: "mcpPlugin: auth failed", status: 401 });
-  const challenge = oauthChallengeHeader(options.auth, request);
+  const challenge = oauthChallengeHeader(options.auth, request, options.authChallenge);
   if (challenge) reply.header("www-authenticate", challenge);
   return reply
     .code(401)
