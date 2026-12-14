@@ -29,8 +29,10 @@ import { clientAddress } from "../scope/clientAddress.js";
 import type { RequestScope } from "../scope/types.js";
 import { ArcError } from "../utils/errors.js";
 import { requireSingleHeaderValue } from "../utils/headers.js";
+import { declareRuntimeCapability } from "../utils/runtimeCapabilities.js";
 import { webHeaders as buildHeaders, toWebRequest } from "../utils/webRequest.js";
 import { extractBetterAuthOpenApi } from "./betterAuthOpenApi.js";
+import type { BetterAuthSessionCache } from "./betterAuthSessionCache.js";
 
 // Plugin-local augmentation for @fastify/raw-body compatibility
 declare module "fastify" {
@@ -169,6 +171,15 @@ export interface BetterAuthAdapterOptions {
    * `requireSensitiveSession`. See wiki/auth.md.
    */
   sensitivePaths?: readonly string[];
+
+  /**
+   * Serve a repeat of the same credential from a short-TTL cache instead of running Better Auth's
+   * `getSession` on every request (`createBetterAuthSessionCache`, `./betterAuthSessionCache.ts`).
+   * Revocation stays immediate on every server through generations in the store; add
+   * `sessionCache.plugin` to `betterAuth({ plugins })`. Under `runtime: 'distributed'` the store
+   * must be shared (the runtime audit refuses an in-process one).
+   */
+  sessionCache?: BetterAuthSessionCache;
 }
 
 export interface BetterAuthAdapterResult {
@@ -416,6 +427,7 @@ async function getSessionDirect(
   auth: BetterAuthHandler,
   headers: Headers,
   authoritative = false,
+  cache?: BetterAuthSessionCache,
 ): Promise<{ user: Record<string, unknown>; session: Record<string, unknown> } | null> {
   const api = auth.api as BetterAuthDirectApi | undefined;
   if (!api || typeof api.getSession !== "function") {
@@ -426,10 +438,41 @@ async function getSessionDirect(
   }
 
   // Errors propagate: callers map them to 401 (gated by `exposeAuthErrors`) or unauthenticated.
-  const result = await api.getSession(
+  const getSession = api.getSession;
+  if (cache && !authoritative) {
+    const cached = await cache.read(headers, () => getSession({ headers }));
+    return cached?.user ? cached : null;
+  }
+  const result = await getSession(
     authoritative ? { headers, query: { disableCookieCache: true } } : { headers },
   );
+  // An authoritative read proved what the cache holds may be stale: the next ordinary read re-reads.
+  if (cache && authoritative) await cache.evict(headers);
   return result?.user ? result : null;
+}
+
+/**
+ * A session cache that cannot see revocations is refused at construction: its hooks plugin must
+ * be on the instance, and Better Auth must run its session hooks (it skips them for sessions kept
+ * only in `secondaryStorage`).
+ */
+function assertSessionCacheWiring(auth: BetterAuthHandler, cache: BetterAuthSessionCache): void {
+  const options = (auth as { options?: Record<string, unknown> }).options;
+  if (!options) return; // a stub instance: nothing to inspect
+  const plugins = (options.plugins as Array<{ id?: string }> | undefined) ?? [];
+  if (!plugins.some((p) => p?.id === cache.plugin.id)) {
+    throw new ArcError(
+      "createBetterAuthAdapter: sessionCache is set but its plugin is not on the Better Auth instance, so a sign-out or revoke would never reach the cache. Add `sessionCache.plugin` to betterAuth({ plugins }).",
+      { code: ARC_ERROR_CODES.AUTH_MISCONFIGURED, statusCode: 500 },
+    );
+  }
+  const session = options.session as { storeSessionInDatabase?: boolean } | undefined;
+  if (options.secondaryStorage && session?.storeSessionInDatabase !== true) {
+    throw new ArcError(
+      "createBetterAuthAdapter: sessionCache with secondaryStorage needs session.storeSessionInDatabase: true; otherwise Better Auth deletes sessions without its database hooks and the cache never sees a revocation.",
+      { code: ARC_ERROR_CODES.AUTH_MISCONFIGURED, statusCode: 500 },
+    );
+  }
 }
 
 /**
@@ -624,7 +667,9 @@ export function createBetterAuthAdapter(
     memberLookup = "better-auth",
     credentials = {},
     sensitivePaths = [],
+    sessionCache,
   } = options;
+  if (sessionCache) assertSessionCacheWiring(auth, sessionCache);
 
   const sensitivePrefixes = sensitivePaths.map((prefix) => {
     if (typeof prefix !== "string" || !prefix.startsWith("/"))
@@ -765,7 +810,12 @@ export function createBetterAuthAdapter(
       const headers = buildHeaders(request);
 
       const sensitive = isSensitiveRoute(request);
-      const sessionData = await getSessionDirect(auth, headers, sensitive && authoritativeRead);
+      const sessionData = await getSessionDirect(
+        auth,
+        headers,
+        sensitive && authoritativeRead,
+        sessionCache,
+      );
 
       if (!sessionData?.user) {
         reply.code(401).send({
@@ -847,7 +897,12 @@ export function createBetterAuthAdapter(
     try {
       const headers = buildHeaders(request);
       const sensitive = isSensitiveRoute(request);
-      const sessionData = await getSessionDirect(auth, headers, sensitive && authoritativeRead);
+      const sessionData = await getSessionDirect(
+        auth,
+        headers,
+        sensitive && authoritativeRead,
+        sessionCache,
+      );
 
       if (!sessionData?.user) return; // No session — continue as unauthenticated
       if (sensitive) {
@@ -900,7 +955,12 @@ export function createBetterAuthAdapter(
     const current = (request as unknown as { user?: Record<string, unknown> }).user;
     if (!current || presentedCredential(request)) return unauthorized("Authentication required");
     try {
-      const sessionData = await getSessionDirect(auth, buildHeaders(request), authoritativeRead);
+      const sessionData = await getSessionDirect(
+        auth,
+        buildHeaders(request),
+        authoritativeRead,
+        sessionCache,
+      );
       const freshId = sessionData ? String(sessionData.user.id ?? sessionData.user._id ?? "") : "";
       if (!freshId || freshId !== String(current.id ?? current._id ?? ""))
         return unauthorized("Invalid or expired session");
@@ -967,6 +1027,16 @@ export function createBetterAuthAdapter(
   // ========================================
 
   const betterAuthPlugin: FastifyPluginAsync = async (fastify: FastifyInstance) => {
+    if (sessionCache) {
+      declareRuntimeCapability(fastify, {
+        subsystem: "auth.session-cache",
+        durability: sessionCache.durability,
+        detail:
+          sessionCache.durability === "memory"
+            ? "an in-process session cache: a sign-out on one server leaves the others serving the session for the TTL; pass a shared store (RedisCacheStore)"
+            : `sessions cached ${sessionCache.ttlSeconds}s in a shared store, revoked through generations`,
+      });
+    }
     // `orgContext` without the `organization()` plugin fails closed but
     // silently (blanket 403s, no hint why) — fail at boot instead.
     if (orgEnabled) {

@@ -33,6 +33,7 @@ import {
   MemoryEventTransport,
   type MemoryEventTransportOptions,
 } from "./EventTransport.js";
+import { deliveryOf, type EventDelivery } from "./placement.js";
 import { createDeadLetterPublisher, type RetryOptions, withRetry } from "./retry.js";
 import { preserveSubscriberIdentity } from "./subscriberIdentity.js";
 
@@ -186,6 +187,8 @@ declare module "fastify" {
       subscribe: (pattern: string, handler: EventHandler) => Promise<() => void>;
       /** Get transport name */
       transportName: string;
+      /** How the transport delivers one event to the subscribed processes (`events/placement.ts`). */
+      delivery: EventDelivery;
       /** Event registry for introspection (undefined when no registry configured) */
       registry?: EventRegistry;
       /**
@@ -505,6 +508,7 @@ const eventPlugin: FastifyPluginAsync<EventPluginOptions> = async (
     },
 
     transportName: transport.name,
+    delivery: deliveryOf(transport as EventTransport & { delivery?: unknown }),
     registry,
   });
 

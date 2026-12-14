@@ -74,6 +74,20 @@ export interface EventHandlerDefinition {
    * the same as `boundary: true`. The module graph reports a durable event's handler without it.
    */
   durability?: "retry" | "boundary";
+  /**
+   * WHERE this handler runs in a fleet (`events/placement.ts`):
+   *
+   * - `'once'`: a side effect (a row, a message, an API call). On a broadcast transport
+   *   (`RedisEventTransport`) under `runtime: 'distributed'`, arc subscribes it only in a process
+   *   whose role runs side effects (`worker` / `all` by default) and logs it as skipped elsewhere.
+   *   Delivery is at least once: keep it idempotent on the event id (`withInbox`).
+   * - `'process'`: this process's own state (a cache, an in-memory projection). Runs in every
+   *   process that receives the event.
+   *
+   * Undeclared: runs wherever the transport delivers (the old behaviour), and an `api` / `relay`
+   * process names it at boot (`eventHandlerPlacement.undeclared`).
+   */
+  placement?: "once" | "process";
 }
 
 /**

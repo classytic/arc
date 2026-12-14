@@ -5,6 +5,7 @@
  */
 
 import type { ResourceDefinition } from "../core/defineResource.js";
+import { type FieldPermissionMap, responseFieldsOf } from "../permissions/fields.js";
 import type {
   IntrospectionData,
   OpenApiSchemas,
@@ -167,8 +168,7 @@ export class ResourceRegistry {
       disabledRoutes: resource.disabledRoutes ? [...resource.disabledRoutes] : undefined,
       openApiSchemas: options.openApiSchemas,
       // Live map for request-time masking (realtime feed); `described.fields` is its metadata.
-      fields:
-        resource.fields && Object.keys(resource.fields).length > 0 ? resource.fields : undefined,
+      fields: nonEmptyFields(responseFieldsOf(resource)),
       rateLimit: resource.rateLimit,
       idempotency: resource.idempotency,
       queryContract: readQueryContract(resource.queryParser),
@@ -380,4 +380,9 @@ function readQueryContract(
     ...(allowedSortFields && { sortFields: [...allowedSortFields] }),
   };
   return Object.keys(contract).length > 0 ? contract : undefined;
+}
+
+/** `undefined` for a map with no entries: the realtime feed skips masking on it. */
+function nonEmptyFields(map: FieldPermissionMap | undefined): FieldPermissionMap | undefined {
+  return map && Object.keys(map).length > 0 ? map : undefined;
 }

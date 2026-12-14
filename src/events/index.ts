@@ -92,6 +92,17 @@ export type {
  * silently lost the revenue trigger; see the module docblock.
  */
 export { createOutboxModule, OutboxRelayFailedError } from "./outbox-module.js";
+export {
+  DEFAULT_SIDE_EFFECT_ROLES,
+  decidePlacement,
+  deliveryOf,
+  type EventDelivery,
+  type EventHandlerPlacement,
+  type EventHandlerPlacementOptions,
+  type PlacementContext,
+  type PlacementDecision,
+  type PlacementRole,
+} from "./placement.js";
 // The operator surface over the outbox (health, dead-letter, replay) is NOT
 // re-exported here: it is a composition root that imports `core` and `factory`,
 // so exporting it from this layer-2 barrel would reopen a factory → events →

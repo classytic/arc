@@ -181,6 +181,8 @@ export interface MemoryEventTransportOptions {
  */
 export class MemoryEventTransport implements EventTransport {
   readonly name = "memory";
+  /** This process only (`events/placement.ts`). */
+  readonly delivery = "local" as const;
   private router = createEventRouter<EventHandler>();
   private logger: EventLogger;
   private onHandlerError: "log" | "throw";

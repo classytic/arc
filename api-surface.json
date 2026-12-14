@@ -836,21 +836,28 @@
   "./auth": {
     "stability": "stable",
     "runtime": [
+      "ARC_SESSION_CACHE_PLUGIN_ID",
       "BETTER_AUTH_CLIENT_IP_HEADER",
       "MemorySessionStore",
       "authPlugin",
       "createBetterAuthAdapter",
+      "createBetterAuthSessionCache",
       "createSessionManager",
       "extractBetterAuthOpenApi",
-      "mirrorTrustedOriginsFromCors"
+      "mirrorTrustedOriginsFromCors",
+      "sessionCacheKey"
     ],
     "types": [
+      "ARC_SESSION_CACHE_PLUGIN_ID",
       "AuthPluginOptions",
       "BETTER_AUTH_CLIENT_IP_HEADER",
       "BetterAuthAdapterOptions",
       "BetterAuthAdapterResult",
       "BetterAuthHandler",
       "BetterAuthOpenApiOptions",
+      "BetterAuthSessionCache",
+      "BetterAuthSessionCacheOptions",
+      "BetterAuthSessionCacheStats",
       "CorsOriginsConfig",
       "CredentialVerifier",
       "MemorySessionStore",
@@ -863,11 +870,13 @@
       "SessionStore",
       "authPlugin",
       "createBetterAuthAdapter",
+      "createBetterAuthSessionCache",
       "createSessionManager",
       "extractBetterAuthOpenApi",
-      "mirrorTrustedOriginsFromCors"
+      "mirrorTrustedOriginsFromCors",
+      "sessionCacheKey"
     ],
-    "typesHash": "43fdf3d190307600"
+    "typesHash": "08b68f75483bf345"
   },
   "./hooks": {
     "stability": "stable",
@@ -1078,7 +1087,7 @@
       "renderErrorReference",
       "renderRemovals"
     ],
-    "typesHash": "1a6153b429a64e67"
+    "typesHash": "52bd87d8057646b9"
   },
   "./utils": {
     "stability": "stable",
@@ -1551,6 +1560,7 @@
       "CACHE_EVENTS",
       "CRUD_EVENT_SUFFIXES",
       "DEFAULT_RELAY_LAG_UNHEALTHY_MS",
+      "DEFAULT_SIDE_EFFECT_ROLES",
       "EVENT_INBOX_OPERATION",
       "EventOutbox",
       "MemoryEventTransport",
@@ -1560,7 +1570,9 @@
       "createEventRegistry",
       "createOutboxModule",
       "crudEventType",
+      "decidePlacement",
       "defineEvent",
+      "deliveryOf",
       "eventPlugin",
       "exponentialBackoff",
       "readOutboxHealth",
@@ -1582,9 +1594,13 @@
       "CrudEventSuffix",
       "CustomValidator",
       "DEFAULT_RELAY_LAG_UNHEALTHY_MS",
+      "DEFAULT_SIDE_EFFECT_ROLES",
       "EVENT_INBOX_OPERATION",
       "EventDefinitionInput",
       "EventDefinitionOutput",
+      "EventDelivery",
+      "EventHandlerPlacement",
+      "EventHandlerPlacementOptions",
       "EventOutbox",
       "EventOutboxOptions",
       "EventPluginOptions",
@@ -1609,6 +1625,9 @@
       "OutboxRelayErrorKind",
       "OutboxRelayFailedError",
       "PayloadOf",
+      "PlacementContext",
+      "PlacementDecision",
+      "PlacementRole",
       "RedisEventTransportOptions",
       "RedisLike",
       "RedisStreamLike",
@@ -1625,7 +1644,9 @@
       "createEventRegistry",
       "createOutboxModule",
       "crudEventType",
+      "decidePlacement",
       "defineEvent",
+      "deliveryOf",
       "eventPlugin",
       "exponentialBackoff",
       "readOutboxHealth",
@@ -1638,7 +1659,7 @@
       "wrapWithBoundary",
       "wrapWithSchema"
     ],
-    "typesHash": "06b437896a71e052"
+    "typesHash": "a5b0b49884d38cf2"
   },
   "./events/redis": {
     "stability": "stable",
@@ -1652,7 +1673,7 @@
       "RedisLike",
       "TRANSPORT_UNAVAILABLE"
     ],
-    "typesHash": "c5566c2a5b4bd254"
+    "typesHash": "b5ff89db13bf1817"
   },
   "./events/redis-stream": {
     "stability": "stable",
@@ -1672,6 +1693,7 @@
       "HttpTestHarness",
       "TEST_ACTOR_HEADER",
       "assertModuleBootsAlone",
+      "assertRouteBudget",
       "bootModuleApp",
       "createBetterAuthProvider",
       "createBetterAuthTestHelpers",
@@ -1691,6 +1713,7 @@
       "createTestModuleSetup",
       "createTestTimer",
       "expectArc",
+      "measureRoute",
       "mongoMemoryDatabase",
       "resetAppData",
       "runAuthorizationConformance",
@@ -1722,12 +1745,15 @@
       "FixtureRegistration",
       "HttpTestHarness",
       "HttpTestHarnessOptions",
+      "MeasureRouteOptions",
       "MockRepository",
       "ModuleBootsAloneOptions",
       "ModuleBootsAloneResult",
       "ModuleTestApp",
       "OrgResponse",
       "RoleConfig",
+      "RouteBudget",
+      "RouteMeasurement",
       "SetupBetterAuthTestAppInput",
       "SetupBetterAuthTestAppResult",
       "SignInInput",
@@ -1746,6 +1772,7 @@
       "TestModuleSetup",
       "TestkitContext",
       "assertModuleBootsAlone",
+      "assertRouteBudget",
       "bootModuleApp",
       "createBetterAuthProvider",
       "createBetterAuthTestHelpers",
@@ -1765,6 +1792,7 @@
       "createTestModuleSetup",
       "createTestTimer",
       "expectArc",
+      "measureRoute",
       "mongoMemoryDatabase",
       "resetAppData",
       "runAuthorizationConformance",
@@ -1777,7 +1805,7 @@
       "testActorHeaders",
       "waitFor"
     ],
-    "typesHash": "ff502393fc430c07"
+    "typesHash": "96124dcbeb2a9a57"
   },
   "./testing/storage": {
     "stability": "stable",

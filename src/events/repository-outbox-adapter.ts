@@ -261,6 +261,9 @@ export function repositoryAsOutboxStore(
       sort: { createdAt: 1 },
       page: 1,
       limit,
+      // The relay never reads a total. Counting the claimable rows doubled every relay pass (IMS lab S1,
+      // 2026-12-12: one count per claim, a full scan of `event_outbox` while its claim index was missing).
+      countStrategy: "none",
     });
     noteClaimPage(page, limit);
     const candidates = unwrapDocs<OutboxDoc>(page);
@@ -400,6 +403,7 @@ export function repositoryAsOutboxStore(
         sort: { createdAt: 1 },
         page: 1,
         limit,
+        countStrategy: "none",
       });
       noteClaimPage(result, limit);
       const data = unwrapDocs<OutboxDoc>(result);
@@ -548,6 +552,7 @@ export function repositoryAsOutboxStore(
         sort: { [idField]: 1 },
         page: 1,
         limit,
+        countStrategy: "none",
       });
       const data = unwrapDocs<OutboxDoc>(result);
       return data

@@ -50,8 +50,39 @@ let mongoServer:
   | { launched: LaunchedMongoMemory<MongoMemoryServer>; untrack: () => void }
   | undefined;
 
+// The PC's shared test MongoDB (dev-infra `test-mongo`, D:/projects/dev-infra/README.md): each file gets
+// its own database `test_arc_<runId>_p<pid>x<n>`, dropped at teardown. `TEST_MONGO=memory` (CI's default)
+// starts a private in-memory server per file instead, cache capped at 0.25 GB.
+const TEST_MONGO_SERVER_URI = "mongodb://127.0.0.1:27101/?replicaSet=rst";
+const sharedMode = (): boolean =>
+  (process.env.TEST_MONGO?.trim() || (process.env.CI ? "memory" : "shared")) === "shared";
+let sharedDbCount = 0;
+let onSharedDb = false;
+
 export async function setupTestDatabase(): Promise<string> {
-  const launched = await launchMongoMemory(MongoMemoryServer, "standalone");
+  if (sharedMode()) {
+    process.env.TEST_MONGO_RUN_ID ||= `${Date.now().toString(36).padStart(8, "0")}${Math.random().toString(16).slice(2, 6).padEnd(4, "0")}`;
+    sharedDbCount += 1;
+    const base = process.env.TEST_MONGO_URI?.trim() || TEST_MONGO_SERVER_URI;
+    const q = base.indexOf("?");
+    let head = q === -1 ? base : base.slice(0, q);
+    const slash = head.indexOf("/", head.indexOf("://") + 3);
+    if (slash !== -1) head = head.slice(0, slash);
+    const uri = `${head}/test_arc_${process.env.TEST_MONGO_RUN_ID}_p${process.pid}x${sharedDbCount}${q === -1 ? "" : base.slice(q)}`;
+    try {
+      await mongoose.connect(uri, { serverSelectionTimeoutMS: 2_000 });
+    } catch {
+      throw new Error(
+        "[arc tests] the shared test MongoDB is not reachable: start dev-infra: docker compose -f " +
+          "D:/projects/dev-infra/compose.yaml up -d (or run with TEST_MONGO=memory)",
+      );
+    }
+    onSharedDb = true;
+    return uri;
+  }
+  const launched = await launchMongoMemory(MongoMemoryServer, "standalone", {
+    instance: { args: ["--wiredTigerCacheSizeGB", "0.25"] },
+  });
   mongoServer = { launched, untrack: stopOnProcessExit(launched) };
   const uri = launched.server.getUri();
   await mongoose.connect(uri);
@@ -59,6 +90,10 @@ export async function setupTestDatabase(): Promise<string> {
 }
 
 export async function teardownTestDatabase(): Promise<void> {
+  if (onSharedDb) {
+    onSharedDb = false;
+    await mongoose.connection.dropDatabase().catch(() => undefined);
+  }
   await mongoose.disconnect();
   if (mongoServer) {
     mongoServer.untrack();

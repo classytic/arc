@@ -18,11 +18,12 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { resolveCatalog } from "./lib/resolve-catalog.mjs";
 
 const WATCHED_DOCS = ["CLAUDE.md", "wiki/peer-deps.md"];
 
 const pkg = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8"));
-const peers = pkg.peerDependencies ?? {};
+const peers = resolveCatalog(pkg.peerDependencies);
 
 // Matches table rows like: | @classytic/repo-core | >=0.7.0 | or | fastify | ^5.8.5 |
 // A range with alternatives escapes its pipes in the cell: | @fastify/static | ^10.0.0 \|\| ^11.0.0 |

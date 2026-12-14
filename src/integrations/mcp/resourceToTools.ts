@@ -27,6 +27,7 @@ import {
 } from "../../core/defineResource/plugin.js";
 import type { ResourceDefinition } from "../../core/defineResource.js";
 import { actionSchemaIR, shouldRejectAdditionalProperties } from "../../core/schemaIR.js";
+import { adapterHiddenFieldPaths, responseFieldsOf } from "../../permissions/fields.js";
 import {
   routeTenantMiddlewares,
   withoutTenantInjection,
@@ -118,6 +119,12 @@ export function resourceToTools(
   // actions (which carry their own handler) or function-handler routes.
   const controller =
     resource.controller ?? (resource.adapter ? createMcpController(resource) : undefined);
+  // Every tool masks its result with the same map the HTTP routes enforce.
+  const responseFields = responseFieldsOf(resource);
+  // A path the store hides from reads is never a tool input either, declared fieldRules or not.
+  const storeHidden = adapterHiddenFieldPaths(resource.adapter);
+  const hideFields =
+    storeHidden.length > 0 ? [...(config.hideFields ?? []), ...storeHidden] : config.hideFields;
 
   const explicitFieldRules = resource.schemaOptions?.fieldRules as
     | Record<string, FieldRuleEntry>
@@ -188,7 +195,7 @@ export function resourceToTools(
       const inputSchema = buildInputSchema(op, fieldRules, {
         hiddenFields,
         readonlyFields,
-        extraHideFields: config.hideFields,
+        extraHideFields: hideFields,
         filterableFields,
         allowedOperators,
         maxLimit,
@@ -233,7 +240,7 @@ export function resourceToTools(
           controller,
           resource.name,
           resource.permissions,
-          resource.fields,
+          responseFields,
           {
             wiring,
             tenantMiddlewares: resource.middlewares?.[op],
@@ -418,7 +425,7 @@ export function resourceToTools(
               allow: allowRoute,
               permissions: route.permissions,
               pipeline: resource.pipe,
-              fields: resource.fields,
+              fields: responseFields,
               wiring,
               tenantMiddlewares: routeTenantMiddlewares(route, resource.middlewares),
               schemaOptions: resource.schemaOptions,
@@ -585,7 +592,7 @@ export function resourceToTools(
           // key set and forces `id: ""` into the handler signature.
           idLess,
           // Field-read masking parity with the action's REST route.
-          resource.fields,
+          responseFields,
           // Hooks/events/server parity with the action's REST route.
           {
             wiring,
@@ -655,7 +662,7 @@ export function resourceToTools(
         buildOptionsFromSession,
         tenantMiddlewares: resource.middlewares?.aggregations,
         prefix,
-        fields: resource.fields,
+        fields: responseFields,
         fieldTypes: fieldTypesFromOpenApiSchemas(resource._registryMeta?.openApiSchemas),
       }),
     );

@@ -4,6 +4,7 @@ import { createEventRouter } from "@classytic/primitives/events";
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import { defineEvent, type EventRegistry } from "../events/defineEvent.js";
 import { CRUD_EVENT_SCHEMA } from "../events/eventTypes.js";
+import type { EventDelivery } from "../events/placement.js";
 import { runShutdown } from "../utils/shutdown.js";
 import type { ResourceLike } from "./loadResources.js";
 import {
@@ -533,12 +534,19 @@ export async function registerResources(
     const subscriptionCounts = new Map<string, number>();
     const consumedByModule = new Map<string, string[]>();
     const handlersByModule = new Map<string, HandlerDurabilityFact[]>();
+    const eventBus = (fastify as { events?: { delivery?: EventDelivery } }).events;
     eventUnsubscribes = await subscribeModuleEventHandlers(
       fastify,
       modules,
       subscriptionCounts,
       consumedByModule,
       handlersByModule,
+      {
+        role,
+        runtime: config.runtime ?? "memory",
+        delivery: eventBus?.delivery ?? "unknown",
+        options: config.eventHandlerPlacement,
+      },
     );
 
     // ── 6b'. The module graph — who owns which event, who consumes it — checked here, where

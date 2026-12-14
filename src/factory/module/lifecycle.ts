@@ -5,6 +5,7 @@
 
 import type { FastifyInstance } from "fastify";
 import type { EventHandler } from "../../events/EventTransport.js";
+import { decidePlacement, type PlacementContext } from "../../events/placement.js";
 import { wrapWithAttribution, wrapWithBoundary } from "../../events/subscribe-helpers.js";
 import { withSubscriberId } from "../../events/subscriberIdentity.js";
 import { bootError } from "../../utils/bootError.js";
@@ -35,9 +36,14 @@ export async function subscribeModuleEventHandlers(
   consumedByModule?: Map<string, string[]>,
   /** Per-module handler facts for the durability check. */
   handlersByModule?: Map<string, HandlerDurabilityFact[]>,
+  /** This process's role, runtime and transport delivery: decides each handler's placement. */
+  placement?: PlacementContext,
 ): Promise<Array<() => void | Promise<void>>> {
   const unsubscribes: Array<() => void | Promise<void>> = [];
   const owner = new Map<string, string>();
+  const skipped: string[] = [];
+  const undeclaredHere: string[] = [];
+  const processOnCompeting: string[] = [];
   try {
     for (const m of modules) {
       const handlers = await resolveModuleArm(m, "eventHandlers", m.eventHandlers, fastify);
@@ -107,11 +113,23 @@ export async function subscribeModuleEventHandlers(
           },
         ]);
         consumedByModule?.set(m.name, [...(consumedByModule.get(m.name) ?? []), ...patterns]);
+        const decision = placement
+          ? decidePlacement(def.placement, placement)
+          : { subscribe: true as const };
+        if (!decision.subscribe) {
+          // Still a consumer of the graph (another role runs it); never subscribed here.
+          skipped.push(label);
+          continue;
+        }
+        if ("note" in decision && decision.note === "undeclared-here") undeclaredHere.push(label);
+        if ("note" in decision && decision.note === "process-on-competing")
+          processOnCompeting.push(label);
         for (const pattern of patterns) {
           unsubscribes.push(await bus.subscribe(pattern, handler));
         }
       }
     }
+    if (placement) reportPlacement(fastify, placement, skipped, undeclaredHere, processOnCompeting);
     return unsubscribes;
   } catch (err) {
     const rollbackErrors = await unsubscribeModuleEventHandlers(unsubscribes);
@@ -122,6 +140,50 @@ export async function subscribeModuleEventHandlers(
       );
     }
     throw err;
+  }
+}
+
+/**
+ * One boot line per placement outcome, so a misdeployed process is legible from its first lines
+ * (the same discipline as skipped schedule arms). `undeclared: 'error'` refuses the boot.
+ */
+function reportPlacement(
+  fastify: FastifyInstance,
+  ctx: PlacementContext,
+  skipped: readonly string[],
+  undeclaredHere: readonly string[],
+  processOnCompeting: readonly string[],
+): void {
+  if (skipped.length > 0) {
+    fastify.log.info(
+      { role: ctx.role, skipped },
+      `[arc] role '${ctx.role}': ${skipped.length} side-effect event handler(s) (placement 'once') not subscribed here — ` +
+        "a process with a side-effect role runs them",
+    );
+  }
+  if (undeclaredHere.length > 0) {
+    const mode = ctx.options?.undeclared ?? "warn";
+    const message =
+      `[arc] role '${ctx.role}' on a broadcast transport: ${undeclaredHere.length} event handler(s) declare no placement, ` +
+      "so they run in THIS process and in every other one (a side effect then runs once per process). Declare " +
+      "placement 'once' (side effect: runs in the worker) or 'process' (this process's own cache): " +
+      undeclaredHere.join(", ");
+    if (mode === "error") {
+      throw bootError({
+        code: "event-handler-placement-undeclared",
+        message,
+        fix: "declare placement 'once' or 'process' on each named handler",
+      });
+    }
+    if (mode === "warn") fastify.log.warn({ role: ctx.role, handlers: undeclaredHere }, message);
+  }
+  if (processOnCompeting.length > 0) {
+    fastify.log.warn(
+      { handlers: processOnCompeting },
+      `[arc] ${processOnCompeting.length} event handler(s) declare placement 'process' on a consumer-group transport, ` +
+        "which delivers each event to ONE process: the other processes' state is never refreshed. Carry these " +
+        "events on a broadcast transport too.",
+    );
   }
 }
 

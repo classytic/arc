@@ -6,6 +6,7 @@ Release **index** — one line per minor, newest first. Full notes + migration s
 
 | Version | Headline |
 |---|---|
+| [2.59.0](changelog/v2.md#2590) | ⚠ store-hidden paths never reach a response, ⚠ `fields.hidden()` applies to elevated callers, ⚠ elevation alone no longer passes `requirePlatformRole`; Better Auth session cache, handler placement, route budgets, MCP `authChallenge` |
 | [2.58.1](changelog/v2.md#2581) | A slow idempotency or outbox store no longer refuses boot, a hung outbox read no longer pins readiness; `mongodb-memory-server` 12; peers primitives >=0.41.0, streamline >=2.13.0 |
 | [2.58.0](changelog/v2.md#2580) | MCP: a custom action-router route becomes one tool per action, a recursive `$ref` no longer overflows the tool builder; a lost database primary answers a retryable 503, not a 500; dev pin mongokit >=3.50.0 |
 | [2.57.1](changelog/v2.md#2571) | Load shedding no longer refuses the first requests after boot: busy-loop readings are ignored for two 1-second samples after `ready`; memory and health thresholds still refuse from the first request. |

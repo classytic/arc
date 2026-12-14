@@ -18,18 +18,18 @@ GIT_COMMITTER_EMAIL="278929599+classytic-bot[bot]@users.noreply.github.com" \
 git tag -a v<version> -m "v<version>"
 
 # 3. Push branch + tag, then publish
-npm run push -- main
-npm run push -- v<version>
-npm publish
+pnpm run push main
+pnpm run push v<version>
+pnpm publish --access public
 ```
 
-`npm publish` automatically runs `prepublishOnly` (typecheck + lint + build + tests + smoke).
+`pnpm publish` runs `prepublishOnly` (typecheck + lint + build + tests + smoke). Use pnpm, not npm: `catalog:` ranges resolve only through it.
 
 ## Rules
 
 - **Never** set global `git config user.*` — pollutes non-classytic commits.
 - **Never** add `Co-Authored-By` trailers — single bot identity only.
-- **Never** `npm publish --no-verify` — `prepublishOnly` is the gate. Fix what fails.
+- **Never** publish with `--ignore-scripts` unless the gate has already passed on this tree. Fix what fails.
 - **Always** tag `v<semver>` matching the published npm version. Push the branch first, then the tag.
 
 ## One-time machine setup

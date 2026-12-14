@@ -18,11 +18,12 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { resolveCatalog } from "./lib/resolve-catalog.mjs";
 
 const pkg = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8"));
 
-const peers = pkg.peerDependencies ?? {};
-const devDeps = pkg.devDependencies ?? {};
+const peers = resolveCatalog(pkg.peerDependencies);
+const devDeps = resolveCatalog(pkg.devDependencies);
 const optionalPeers = new Set(
   Object.entries(pkg.peerDependenciesMeta ?? {})
     .filter(([, meta]) => meta?.optional)

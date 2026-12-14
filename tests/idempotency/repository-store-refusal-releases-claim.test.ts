@@ -50,8 +50,18 @@ async function boot(): Promise<FastifyInstance> {
   return app;
 }
 
-const send = (app: FastifyInstance, key: string, payload: Record<string, unknown>) =>
-  app.inject({ method: "POST", url: "/orders", headers: { "idempotency-key": key }, payload });
+// The claim is released after the response is flushed (scheduled, never awaited), so a read of
+// the store waits for the scheduled work, never for a timer.
+const send = async (app: FastifyInstance, key: string, payload: Record<string, unknown>) => {
+  const res = await app.inject({
+    method: "POST",
+    url: "/orders",
+    headers: { "idempotency-key": key },
+    payload,
+  });
+  await app.arcAfterResponse.drain();
+  return res;
+};
 
 const rowsFor = (key: string) => model.countDocuments({ _id: new RegExp(`^${key}:`) });
 

@@ -218,6 +218,8 @@ const MAX_FAILURE_CONTEXT_ENTRIES = 1024;
 
 export class RedisStreamTransport implements EventTransport {
   readonly name = "redis-stream";
+  /** One consumer of the group gets each event (`events/placement.ts`). */
+  readonly delivery = "competing" as const;
 
   private redis: RedisStreamLike;
   /** The connection `XREADGROUP BLOCK` runs on: a duplicate the transport owns, or `redis` itself. */

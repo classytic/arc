@@ -118,6 +118,15 @@ export {
  * disposers a no-op `{ defer: () => {} }` would silently discard.
  */
 export { createTestModuleSetup, type TestModuleSetup } from "./moduleSetup.js";
+// --- Per-route performance budgets (CPU and counted operations per request) --
+export {
+  assertRouteBudget,
+  type MeasureRouteOptions,
+  measureRoute,
+  type RequestSpec,
+  type RouteBudget,
+  type RouteMeasurement,
+} from "./routeBudget.js";
 /** The ONE role gate for package tests — see its module docblock. */
 export { scopeRoleGate } from "./scopeRoleGate.js";
 // --- Storage adapter contract ----------------------------------------------

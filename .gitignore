@@ -25,7 +25,6 @@ dist/
 # Package manager files (keep package-lock.json for npm packages)
 # package-lock.json  <- Keep this for reproducible builds
 yarn.lock
-pnpm-lock.yaml
 
 # Local MCP config
 .mcp.json

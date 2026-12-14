@@ -1,0 +1,105 @@
+# Session cache (Better Auth), safe on many servers
+
+`createBetterAuthSessionCache` + `createBetterAuthAdapter({ sessionCache })` (arc 2.59). Design note, 2026-12-12.
+
+## Why
+
+A trivial authenticated GET cost 3.1 to 4.7 ms of server CPU in the IMS root-cause run (2026-12-12) against
+1.1 ms for a health check, and 40% of it was Better Auth's `getSession` pipeline (endpoint context, hooks, a store
+or database read). Every arc app with Better Auth pays it on every request.
+
+## The standard configuration
+
+```ts
+import { createBetterAuthAdapter, createBetterAuthSessionCache } from "@classytic/arc/auth";
+
+const sessionCache = createBetterAuthSessionCache({
+  store: sharedRedisStore,   // a CacheStore over Redis; in-process only for ONE server
+  ttlSeconds: 30,            // default 30; the window for a change no hook sees
+});
+
+const auth = betterAuth({
+  // ...
+  session: { storeSessionInDatabase: true },     // required when secondaryStorage is set
+  plugins: [bearer(), sessionCache.plugin],       // the hooks that make revocation immediate
+});
+
+createApp({
+  runtime: "distributed",
+  auth: { type: "betterAuth", betterAuth: createBetterAuthAdapter({ auth, sessionCache }) },
+});
+```
+
+Refused at boot: the plugin missing from the instance; `secondaryStorage` without `storeSessionInDatabase`
+(Better Auth then deletes sessions without running its hooks); an in-process store under
+`runtime: 'distributed'` (declared to the runtime audit as `auth.session-cache`).
+
+Metrics: `sessionCache.stats()` gives `hits`, `misses`, `hitRatio`, `staleRejected` (entries refused after a
+revocation or change), `writesSkipped` (loads that raced a change).
+
+Spine hosts (`@spinekit/auth`) use `session.cache` and `runtime.sessionCacheStore` there instead: the same
+design, and it also caches the organization-role reads. Do not enable both.
+
+## Design
+
+**Cache-aside with versioned entries.** The key is a SHA-256 of the `Authorization` header and Better Auth's
+session-token cookie (never the raw token; no credential, no cache). Each entry stores the session, its user id,
+and two generations read from the store when it was written: the user's and a global one.
+
+**Revocation through generations, not deletes.** Better Auth's database hooks (session delete and update, user
+update and delete) write a NEW user generation: sign-out, revoke, revoke-all, password change with
+`revokeOtherSessions`, a ban (Better Auth's admin plugin revokes all sessions and updates the user), an
+organization switch. Any server's next read of an older entry is a miss. `invalidateAll()` writes a new global
+generation. One `SET`, read by every server; nothing per process to lose on restart, no fan-out.
+
+Why not pub/sub: Redis pub/sub is at-most-once ("the message is forever lost" if a subscriber is down,
+redis.io Pub/Sub docs); a missed invalidation would serve a revoked session. Why not deleting keys: the
+server that revokes does not know the keys other servers wrote (a user's tokens, cookie spellings), and an
+index of them is read-modify-write.
+
+**No resurrection (the stale-set race).** The classic cache-aside failure: server A reads the session, the
+session is revoked, A writes what it read. Facebook's memcache paper calls these stale sets and answers with
+leases ("C2's delete(k) invalidates C1's lease"); the generation plays the lease's role here:
+
+- an entry carries the generation read AFTER its load, so a revocation after that read mismatches on the next
+  hit, on every server;
+- a revocation DURING the load leaves a generation whose timestamp is newer than the load's start (5 s
+  allowed for clock difference between servers): the value is served once and not cached.
+
+**TTL.** 30 s by default. With the hooks, sign-out and revoke do not wait for it; it bounds only a change no
+hook sees (a session or user row edited by a script). Better Auth's own `cookieCache` example uses 5 minutes and
+documents that "revoked sessions may remain active on other devices until the cookie cache expires"; this
+cache keeps revocation immediate, so a short TTL costs only hit ratio.
+
+**Cost of a hit:** three store reads (entry, then user and global generations in parallel), no Better Auth
+pipeline, no database read. An authoritative read (`sensitivePaths`, `requireSensitiveSession`) bypasses the
+cache and drops the entry.
+
+## Measured (local, 2026-12-12)
+
+Minimal arc app: Better Auth on Mongo (mongodb-memory-server), Redis 8 in Docker, one authenticated `GET`,
+3,000 requests at concurrency 8, 3 rounds, server CPU from `process.cpuUsage()`. Scripts and raw data:
+`D:/workspace/harness/cloud/google/labs/s1-shared-vm/load/session-cache/`.
+
+Median of 3 rounds, server CPU ms per request (this PC; the lab e2 vCPU is about 2.6 times slower):
+
+| Scenario | No cache | Session cache (Redis, 30 s) | Change |
+|---|---|---|---|
+| Better Auth sessions in Mongo | 1.41 | 0.36 | -74% |
+| Better Auth sessions in Redis + Mongo (IMS shape) | 0.62 | 0.23 | -62% |
+| Unauthenticated `GET` (floor) | 0.14 | | |
+
+Authentication's own cost above the floor: 0.48 to 0.10 ms in the IMS shape (-80%). Hit ratio 0.998 (the
+misses are the first request of each concurrent client). Throughput rose with it (about 1,200 to 2,100 rps,
+noisy: other sessions ran on this PC). Not re-measured inside IMS (see the spine note).
+
+## Sources
+
+- Better Auth, session management (cookie cache, `freshAge`, `updateAge`, revocation, secondary storage):
+  https://www.better-auth.com/docs/concepts/session-management
+- Better Auth, admin plugin (`banUser` revokes all sessions): https://www.better-auth.com/docs/plugins/admin
+- Cache-Aside pattern (update the store before invalidating; stale data): https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside
+- AWS ElastiCache caching strategies (lazy loading, TTL): https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Strategies.html
+- Scaling Memcache at Facebook, NSDI 2013 (leases, stale sets, thundering herds): https://www.usenix.org/conference/nsdi13/scaling-memcache-facebook
+- Redis Pub/Sub delivery semantics (at-most-once): https://redis.io/docs/latest/develop/pubsub/
+- Redis client-side caching (invalidation, max TTL on every key): https://redis.io/docs/latest/develop/reference/client-side-caching/

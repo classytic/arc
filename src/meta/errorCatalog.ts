@@ -610,6 +610,11 @@ export const ARC_OTHER_ERRORS = {
     "An event handler sets both `retry` and an error `boundary`.",
     "Pick one: retry the handler, or contain its errors.",
   ),
+  "event-handler-placement-undeclared": d(
+    "boot",
+    "An API or relay process on a broadcast transport has event handlers with no `placement` (`eventHandlerPlacement.undeclared: 'error'`).",
+    "Declare `placement: 'once'` (side effect) or `'process'` (own cache) on each named handler.",
+  ),
   "durable-without-outbox": d(
     "boot",
     "A durable event is declared with no outbox.",

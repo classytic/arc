@@ -163,9 +163,15 @@ export async function mongoMemoryDatabase(opts: {
   // `launchMongoMemory`, not `create()`: stop always cleans up (also after a
   // failed start), `TEST_MONGO_TMPDIR` is honoured, and the server is stopped
   // when the process exits or is interrupted before teardown.
+  // Cache capped: mongod otherwise sizes it at half the machine's RAM (dev-infra README).
+  const cacheArgs = ["--wiredTigerCacheSizeGB", "0.25"];
   const launched = opts.replset
-    ? await launchMongoMemory(mms.MongoMemoryReplSet, "replset", { replSet: { count: 1 } })
-    : await launchMongoMemory(mms.MongoMemoryServer, "standalone");
+    ? await launchMongoMemory(mms.MongoMemoryReplSet, "replset", {
+        replSet: { count: 1, args: cacheArgs },
+      })
+    : await launchMongoMemory(mms.MongoMemoryServer, "standalone", {
+        instance: { args: cacheArgs },
+      });
   const untrack = stopOnProcessExit(launched);
   const uri = launched.server.getUri();
 

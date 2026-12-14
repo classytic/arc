@@ -60,7 +60,10 @@ async function startInMemoryMongo(): Promise<InMemoryMongoHandle> {
     void sweepStaleMongoMemoryDirsOnce();
     // Cleans up its data dir on stop, after a failed start, and on process
     // exit / interrupt (see mongoMemoryTmp.ts).
-    const launched = await launchMongoMemory(MongoMemoryServer, "standalone");
+    // Cache capped: mongod otherwise sizes it at half the machine's RAM (dev-infra README).
+    const launched = await launchMongoMemory(MongoMemoryServer, "standalone", {
+      instance: { args: ["--wiredTigerCacheSizeGB", "0.25"] },
+    });
     const untrack = stopOnProcessExit(launched);
     const uri = launched.server.getUri();
     return {

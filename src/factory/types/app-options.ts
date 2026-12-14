@@ -582,6 +582,16 @@ export interface CreateAppOptions {
   moduleGraph?: import("../module/graph.js").ModuleGraphOptions;
 
   /**
+   * Where module event handlers run in a fleet (`events/placement.ts`). Under
+   * `runtime: 'distributed'` on a broadcast transport, a handler declared `placement: 'once'`
+   * (a side effect) subscribes only in `sideEffectRoles` (default `worker`, `all`); one declared
+   * `'process'` (its own cache) subscribes everywhere; an undeclared one runs everywhere and an
+   * `api` / `relay` process names it at boot (`undeclared: 'warn'`, default) or refuses
+   * (`'error'`).
+   */
+  eventHandlerPlacement?: import("../../events/placement.js").EventHandlerPlacementOptions;
+
+  /**
    * Resources to register. An ARRAY is resolved at module import, so every
    * adapter must be constructible synchronously. A FACTORY (sync or async,
    * receiving the Fastify instance) is resolved after `bootstrap[]` and before

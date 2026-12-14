@@ -87,4 +87,19 @@ describe("outbox claim cap (a repository page maxLimit below batchSize)", () => 
     expect(await open.claimPending({ consumerId: "a", limit: 5 })).toHaveLength(5);
     expect(open.claimCap).toBeUndefined();
   });
+
+  it("reads its claim windows without counting (the relay never reads a total)", async () => {
+    // IMS lab S1 (2026-12-12): every relay pass ran a count beside the claim read.
+    const repository = cappedRepository("UncountedOutbox", 0);
+    const getAll = vi.spyOn(repository, "getAll");
+    const store = repositoryAsOutboxStore(repository);
+    for (let i = 0; i < 3; i++)
+      await store.save(createEvent("count.test", { i }, { id: `count-${i}` }));
+    await store.claimPending({ consumerId: "a", limit: 5 });
+    await store.getPending(5);
+    await store.getDeadLettered(5);
+    expect(getAll.mock.calls.length).toBe(3);
+    for (const [params] of getAll.mock.calls)
+      expect((params as { countStrategy?: string }).countStrategy).toBe("none");
+  });
 });

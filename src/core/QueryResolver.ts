@@ -200,7 +200,28 @@ export class QueryResolver {
       .split(",")
       .map((s) => s.trim().replace(/^-/, ""))
       .filter(Boolean);
-    return fields.every((f) => allowed.includes(f)) ? sort : undefined;
+    if (fields.every((f) => allowed.includes(f))) return sort;
+    this.noteWithdrawnDefaultSort(sort, allowed);
+    return undefined;
+  }
+
+  private notedWithdrawnSort = false;
+
+  /**
+   * The withdrawn default leaves the list with NO sort from arc, and the repository then applies its
+   * OWN default: mongokit sorts by `-createdAt`, which the allowlist just excluded and which usually has
+   * no index. Every page then reads and sorts every matching row (IMS lab S1, 2026-12-12: the incident
+   * list, ~400 documents examined per 20 returned). Said once per resource, outside production.
+   */
+  private noteWithdrawnDefaultSort(sort: string, allowed: readonly string[]): void {
+    if (this.notedWithdrawnSort || isProductionEnv(process.env.NODE_ENV)) return;
+    this.notedWithdrawnSort = true;
+    log.warn(
+      `no defaultSort declared and the framework default '${sort}' is outside allowedSortFields ` +
+        `[${allowed.join(", ")}]: lists send no sort, so the repository's own default applies ` +
+        "(mongokit: -createdAt), usually with no index behind it. Declare defaultSort on an indexed " +
+        "field. (dev-only note, shown once per resource)",
+    );
   }
 
   /**

@@ -429,6 +429,53 @@ Pick a transport by what you need. Anything not in [Transports](#transports) abo
 
 For ordered + durable processing across instances, the built-in `RedisStreamTransport` is the no-new-infra choice; bring Kafka only when you've outgrown it.
 
+## Handler placement (where a handler runs in a fleet)
+
+A transport delivers an event one of three ways, declared as `transport.delivery` and exposed as `fastify.events.delivery`:
+
+| Delivery | Transport | Who gets an event |
+|---|---|---|
+| `broadcast` | `RedisEventTransport` (pub/sub) | every subscribed process |
+| `competing` | `RedisStreamTransport` (one consumer group) | one consumer of the group |
+| `local` | `MemoryEventTransport` | this process |
+
+A module handler is one of two kinds, and says so:
+
+```ts
+defineModule({
+  name: "notify",
+  eventHandlers: [
+    // A side effect: write rows, send a push. Once per event in the fleet.
+    { name: "notify.inbox", event: "incident.reported", placement: "once", handler: writeInbox },
+    // This process's own state: every process refreshes its cache.
+    { name: "notify.settings-refresh", event: "settings.changed", placement: "process", handler: dropCache },
+  ],
+});
+```
+
+Under `runtime: 'distributed'` on a **broadcast** transport:
+
+- `placement: 'once'` subscribes only in a side-effect role: `worker` and `all` by default (`createApp({ eventHandlerPlacement: { sideEffectRoles } })`). An `api` or `relay` process skips it and logs its name at boot, like a skipped schedule arm. Run exactly one side-effect process per broadcast channel, or move side effects to a consumer group.
+- `placement: 'process'` subscribes in every process.
+- No `placement`: runs everywhere (the behaviour before 2.59). An `api` / `relay` process names each such handler at boot (`eventHandlerPlacement.undeclared: 'warn'`, the default), or refuses to boot (`'error'`); `'ignore'` is silent.
+
+On a **competing** transport each event reaches one consumer, so `'once'` needs no gate, and a `'process'` handler is named at boot: it would refresh one process only (carry those events on a broadcast transport too). A `memory` runtime (one process) runs every handler.
+
+### Idempotency: placement is not exactly-once
+
+Delivery is at least once on every path: the outbox relay retries a publish it cannot confirm, a stream redelivers an unacknowledged entry, a deploy restarts a worker mid-event. A `'once'` handler therefore writes idempotently, keyed on the event id (`event.meta.id`), never on "this runs once":
+
+- `withInbox` (durable events): records the handler's success per event id, so a redelivery re-runs only the handlers that failed.
+- A unique index on the write it makes (`{ eventId, recipient }`), with a duplicate-key error treated as done.
+- An external call carries the event id as its idempotency key (a payment, an email provider).
+
+### The same split elsewhere
+
+- **Kafka**: side-effect consumers share ONE consumer group (each record to one member); every node that needs a cache event uses its own group, which is broadcast ("each record will be broadcast to all the consumer processes", Kafka documentation, consumer groups).
+- **BullMQ**: a job goes to one worker under a lock; a stalled job is moved back and run again, so job handlers are idempotent; a `jobId` de-duplicates an enqueue.
+- **NestJS CQRS**: event handlers and sagas "run in memory" in every node; side effects that must happen once go through a queue.
+- **Transactional outbox** (microservices.io): "the Message relay might publish a message more than once", so "a message consumer must be idempotent" (Idempotent Consumer pattern).
+
 ## Event Outbox Pattern
 
 At-least-once delivery guarantee. Store events in the same DB transaction as your write, relay to transport asynchronously.

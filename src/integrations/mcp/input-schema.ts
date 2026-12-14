@@ -59,7 +59,7 @@ export function buildInputSchema(
           opts.adapterBodies.createBody as Parameters<typeof jsonSchemaToZodShape>[0],
           "create",
         );
-        if (shape) return shape;
+        if (shape) return withoutHidden(shape, opts);
       }
       return fieldRulesToZod(fieldRules, { mode: "create", ...opts });
     }
@@ -70,7 +70,7 @@ export function buildInputSchema(
           opts.adapterBodies.updateBody as Parameters<typeof jsonSchemaToZodShape>[0],
           "update",
         );
-        if (shape) return { ...idShape, ...shape };
+        if (shape) return { ...idShape, ...withoutHidden(shape, opts) };
       }
       return {
         ...idShape,
@@ -80,6 +80,16 @@ export function buildInputSchema(
     case "delete":
       return getIdShape();
   }
+}
+
+/** An adapter-generated body never offers a field the resource hides (`hiddenFields`, store-hidden paths). */
+function withoutHidden(
+  shape: Record<string, z.ZodType>,
+  opts: { hiddenFields?: string[]; extraHideFields?: string[] },
+): Record<string, z.ZodType> {
+  const hidden = new Set([...(opts.hiddenFields ?? []), ...(opts.extraHideFields ?? [])]);
+  if (hidden.size === 0) return shape;
+  return Object.fromEntries(Object.entries(shape).filter(([name]) => !hidden.has(name)));
 }
 
 function getIdShape(): Record<string, z.ZodType> {

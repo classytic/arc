@@ -148,6 +148,8 @@ function deserialize(raw: string): DomainEvent {
 
 export class RedisEventTransport implements EventTransport {
   readonly name = "redis";
+  /** Every subscribed process gets every event (`events/placement.ts`). */
+  readonly delivery = "broadcast" as const;
 
   /** Publish-side client (the original client or a duplicate). */
   private pub: RedisLike;

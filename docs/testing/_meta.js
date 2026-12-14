@@ -7,4 +7,5 @@ export default {
   assertions: 'Assertions',
   'auth-helpers': 'Better Auth Helpers',
   utilities: 'Utilities',
+  performance: 'Performance Budgets',
 };

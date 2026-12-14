@@ -32,6 +32,16 @@ export type { BetterAuthOpenApiOptions } from "./betterAuthOpenApi.js";
 // Better Auth OpenAPI extractor
 export { extractBetterAuthOpenApi } from "./betterAuthOpenApi.js";
 export type {
+  BetterAuthSessionCache,
+  BetterAuthSessionCacheOptions,
+  BetterAuthSessionCacheStats,
+} from "./betterAuthSessionCache.js";
+export {
+  ARC_SESSION_CACHE_PLUGIN_ID,
+  createBetterAuthSessionCache,
+  sessionCacheKey,
+} from "./betterAuthSessionCache.js";
+export type {
   MemorySessionStoreOptions,
   SessionCookieOptions,
   SessionData,

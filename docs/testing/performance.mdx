@@ -1,0 +1,53 @@
+# Performance Budgets
+
+A route can pass every functional test and still cost ten times what it should: a list sorted on an
+unindexed default, a count on an infinite feed, one database write per notification recipient. Our
+IMS load lab (S1, 2026-12-12) found exactly that: 31 ms of server CPU and about 1,900 documents
+examined per request on a 2 vCPU VM. A budget test turns that into a failing build.
+
+## Performance rules for an arc resource
+
+1. **Every filter and sort the resource exposes has an index**, including its default sort. When a
+   resource's `allowedSortFields` exclude `createdAt`, arc drops its own `-createdAt` default, and
+   mongokit then sorts by `-createdAt` anyway. Declare `defaultSort` on an indexed field.
+2. **No count by default on infinite lists**: `countStrategy: 'none'` (or `capped` / `cached`) for
+   feeds and boards; a business total belongs in an aggregate.
+3. **Projection and lean** on every list; send the fields the client reads.
+4. **Batch fan-out**: one bulk write per event, not one round trip per recipient.
+5. **Work once per event, not once per process**: a module event handler on a broadcast transport
+   (Redis pub/sub) runs in EVERY process (each API replica and the worker). Keep side-effect handlers
+   on a consumer-group transport (`RedisStreamTransport`) or in one role, and keep broadcast for what
+   must reach every process (SSE fan-out, cache invalidation).
+6. **Budget it in CI** with `assertRouteBudget`.
+
+## measureRoute / assertRouteBudget
+
+```typescript
+import { assertRouteBudget, measureRoute } from '@classytic/arc/testing';
+import { countCommands } from '@classytic/mongokit/testkit'; // connection opened with { monitorCommands: true }
+
+const db = countCommands(connection);
+
+await assertRouteBudget(
+  app,
+  { method: 'GET', url: '/incidents?status=reported&limit=20', headers: { authorization: `Bearer ${token}` } },
+  { cpuMsPerRequest: 8, perRequest: { dbCommands: 3 } },
+  { iterations: 50, warmup: 5, counters: { dbCommands: db.count } },
+);
+```
+
+- The request is injected `warmup + iterations` times, one at a time. CPU is `process.cpuUsage()`
+  over the measured requests: the handler, arc's hooks, serialization and the in-process database
+  driver, never the database server.
+- `counters` are any monotonic numbers you can read (database commands, Redis calls, outbox writes).
+  `perRequest` budgets name them; naming a counter you did not pass is an error.
+- A request answering outside `expectStatus` (default any 2xx) fails the measurement, so an error
+  path is never measured as a fast route.
+- On a breach it throws `arc.testing.route_budget` with every breach and the measurement on
+  `error.measurement`.
+
+Machines differ. Set CPU budgets at 2 to 3x what the route measures on the CI runner: the test
+catches a 10x regression without flaking. Counted budgets (database commands per request) are exact
+and machine-independent; prefer them.
+
+`measureRoute` returns the figures without asserting, for a report or a baseline file.

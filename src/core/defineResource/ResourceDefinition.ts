@@ -19,6 +19,7 @@
 import type { DataAdapter } from "@classytic/repo-core/adapter";
 import type { FastifyPluginAsync, RouteHandlerMethod } from "fastify";
 import { CRUD_OPERATIONS, DEFAULT_VERSION_FIELD } from "../../constants.js";
+import { responseFieldsOf } from "../../permissions/fields.js";
 import type { RegisterOptions } from "../../registry/ResourceRegistry.js";
 import { resolveTenantPurge } from "../../registry/resolveTenantPurge.js";
 import type {
@@ -116,6 +117,13 @@ export class ResourceDefinition<TDoc = AnyRecord, TDeclaration = ResourceDeclara
   readonly updateMethod?: "PUT" | "PATCH" | "both";
   readonly pipe?: import("../../pipeline/types.js").PipelineConfig;
   readonly fields?: import("../../permissions/fields.js").FieldPermissionMap;
+  /**
+   * The map every response and write surface enforces: `fields`, plus `hidden()` for each
+   * `fieldRules` hidden field and each path the adapter's store omits from a default read
+   * (`hiddenFieldPaths()`). `fields` stays the declared map for introspection.
+   * Test: `tests/core/store-hidden-field-response.test.ts`.
+   */
+  readonly responseFields?: import("../../permissions/fields.js").FieldPermissionMap;
   /**
    * Policy for field-write denials — `'reject'` (default, secure) raises 403
    * listing the denied fields; `'strip'` silently drops them. Honored by
@@ -321,6 +329,11 @@ export class ResourceDefinition<TDoc = AnyRecord, TDeclaration = ResourceDeclara
     this.updateMethod = config.updateMethod;
     this.pipe = config.pipe;
     this.fields = config.fields;
+    this.responseFields = responseFieldsOf({
+      fields: config.fields,
+      schemaOptions: this.schemaOptions,
+      adapter: config.adapter,
+    });
     this.onFieldWriteDenied = config.onFieldWriteDenied;
     this.cache = config.cache;
 

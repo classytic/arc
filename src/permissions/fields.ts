@@ -137,21 +137,79 @@ export const fields = {
 export function deriveHiddenFieldPermissions(
   schemaOptions: unknown,
   explicit: FieldPermissionMap | undefined,
+  storeHidden: readonly string[] = [],
 ): FieldPermissionMap | undefined {
   const rules = (
     schemaOptions as { fieldRules?: Record<string, { hidden?: boolean } | undefined> } | undefined
   )?.fieldRules;
-  if (!rules) return explicit;
 
   const derived: FieldPermissionMap = {};
   let any = false;
-  for (const [name, rule] of Object.entries(rules)) {
+  // Paths the data layer omits from a default read (mongoose `select: false`): a document a write
+  // returns still carries them, so the response must not.
+  for (const name of storeHidden) {
+    derived[name] = { _type: "hidden" };
+    any = true;
+  }
+  for (const [name, rule] of Object.entries(rules ?? {})) {
     if (rule?.hidden !== true) continue;
     derived[name] = { _type: "hidden" };
     any = true;
   }
   if (!any) return explicit;
   return { ...derived, ...(explicit ?? {}) };
+}
+
+/**
+ * Paths the resource's data layer omits from a default read, from the adapter's optional
+ * `hiddenFieldPaths()` (mongokit: every `select: false` path). Empty when the adapter has none.
+ */
+export function adapterHiddenFieldPaths(adapter: unknown): readonly string[] {
+  const probe = adapter as { hiddenFieldPaths?: unknown } | null | undefined;
+  if (typeof probe?.hiddenFieldPaths !== "function") return [];
+  const paths: unknown = probe.hiddenFieldPaths();
+  return Array.isArray(paths) ? paths.filter((p): p is string => typeof p === "string") : [];
+}
+
+/**
+ * The map a resource's responses and writes enforce: its declared `fields`, plus `hidden()` for
+ * each `fieldRules` hidden field and each store-hidden path. Test:
+ * `tests/core/store-hidden-field-response.test.ts`.
+ */
+export function responseFieldsOf(resource: {
+  readonly fields?: FieldPermissionMap | undefined;
+  readonly schemaOptions?: unknown;
+  readonly adapter?: unknown;
+}): FieldPermissionMap | undefined {
+  return deriveHiddenFieldPermissions(
+    resource.schemaOptions,
+    resource.fields,
+    adapterHiddenFieldPaths(resource.adapter),
+  );
+}
+
+/**
+ * Remove a dotted path from `obj` without mutating what it shares: every object on the path is
+ * copied, and an array on the path has the rest of the path removed from each element.
+ */
+function withoutPath(
+  obj: Record<string, unknown>,
+  segments: readonly string[],
+): Record<string, unknown> {
+  const [head, ...rest] = segments;
+  if (head === undefined || !Object.hasOwn(obj, head)) return obj;
+  const copy = { ...obj };
+  if (rest.length === 0) {
+    delete copy[head];
+    return copy;
+  }
+  const strip = (value: unknown): unknown =>
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? withoutPath(value as Record<string, unknown>, rest)
+      : value;
+  const child = copy[head];
+  copy[head] = Array.isArray(child) ? child.map(strip) : strip(child);
+  return copy;
 }
 
 /**
@@ -174,13 +232,14 @@ export function applyFieldReadPermissions<T extends Record<string, unknown>>(
   // HydratedDocument's spread gives internal properties ($__, $isNew, etc.),
   // not the actual document fields — toObject() returns a proper plain object.
   const plain = isMongooseDoc(data) ? (data.toObject() as T) : data;
-  const result = { ...plain };
+  let result: Record<string, unknown> = { ...plain };
 
   for (const [field, perm] of Object.entries(fieldPermissions)) {
     switch (perm._type) {
       case "hidden":
-        // Always strip
-        delete result[field];
+        // Always strip; a dotted path (`lines.cost`) is removed at its depth, through arrays.
+        if (field.includes(".")) result = withoutPath(result, field.split("."));
+        else delete result[field];
         break;
 
       case "visibleTo":
@@ -193,7 +252,7 @@ export function applyFieldReadPermissions<T extends Record<string, unknown>>(
       case "redactFor":
         // Redact if user HAS any of the specified roles
         if (perm.roles?.some((r) => userRoles.includes(r))) {
-          (result as Record<string, unknown>)[field] = perm.redactValue ?? "***";
+          result[field] = perm.redactValue ?? "***";
         }
         break;
 
@@ -203,7 +262,7 @@ export function applyFieldReadPermissions<T extends Record<string, unknown>>(
     }
   }
 
-  return result;
+  return result as T;
 }
 
 /**

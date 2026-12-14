@@ -2,6 +2,7 @@ export default {
   index: 'Introduction',
   factory: 'Factory and App Bootstrap',
   'rate-limit-store': 'Rate Limits Across Instances',
+  'session-cache': 'Session Cache Across Instances',
   plugins: 'Plugins',
   events: 'Events',
   realtime: 'Realtime',
