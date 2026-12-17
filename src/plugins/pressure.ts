@@ -63,7 +63,20 @@ export interface PressureSnapshot {
   /** Highest signal — the one that decided the state. */
   readonly worst: { name: string; value: number } | undefined;
   readonly signals: Readonly<Record<string, number>>;
+  /**
+   * Signals that could not be read on the last sample (threw or timed out). They count as 0 in `state` so one
+   * broken probe cannot take the app out of service, but a consumer that must not read "unknown" as "ok" (an
+   * admission controller) checks this list.
+   */
+  readonly unreadable: readonly string[];
 }
+
+/**
+ * How much a route matters when the app is under pressure, set as `config: { pressure }` on a route:
+ * `essential` is never shed (checkout, payment callback); `optional` is shed from `degraded` on (a join, a
+ * recommendation); a route without one is shed only at `saturated`.
+ */
+export type PressurePriority = "essential" | "optional";
 
 export interface PressureOptions {
   /** Extra signals beyond the built-in ELU reader. */
@@ -83,7 +96,9 @@ export interface PressureOptions {
   /**
    * Refuse with 503 while `saturated`. Default OFF — arc cannot know which
    * routes are sheddable, and refusing a checkout because a dashboard drained
-   * the pool is worse than serving it slowly.
+   * the pool is worse than serving it slowly. A route says how much it matters
+   * with `config: { pressure: 'essential' | 'optional' }` (`PressurePriority`):
+   * essential is never shed, optional is shed from `degraded` on.
    *
    * `exclude` matches `request.url` by prefix. Health routes are ALWAYS exempt:
    * a 503 on `/_health/ready` reads as "process dead", not "process full".
@@ -96,8 +111,11 @@ export interface PressureApi {
   snapshot(): PressureSnapshot;
   /** Register a signal after boot — for modules that resolve their source late. */
   register(signal: PressureSignal): void;
-  /** True at `saturated`. The check a handler makes before admitting work. */
-  shouldShed(): boolean;
+  /**
+   * The check a handler makes before admitting work: `true` at `saturated`, and from `degraded` on for an
+   * `optional` priority; never for `essential`.
+   */
+  shouldShed(priority?: PressurePriority): boolean;
   /**
    * A readiness check for `healthPlugin({ checks })`. NOT auto-registered:
    * flipping readiness pulls the instance from its load balancer — right in a
@@ -137,6 +155,19 @@ function eluSignal(): PressureSignal {
 
 const clamp = (n: number): number => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
 
+/** Whether a route of `priority` is refused in `state`. */
+function shedsAt(state: PressureState, priority: PressurePriority | undefined): boolean {
+  if (priority === "essential") return false;
+  if (priority === "optional") return state !== "ok";
+  return state === "saturated";
+}
+
+/** A route's declared priority (`config.pressure`); anything else is "no priority". */
+function priorityOf(config: unknown): PressurePriority | undefined {
+  const value = (config as { pressure?: unknown } | undefined)?.pressure;
+  return value === "essential" || value === "optional" ? value : undefined;
+}
+
 export const pressurePlugin: FastifyPluginAsync<PressureOptions> = async (
   fastify: FastifyInstance,
   options: PressureOptions,
@@ -157,7 +188,7 @@ export const pressurePlugin: FastifyPluginAsync<PressureOptions> = async (
 
   /** Signals that threw. Logged once each — a broken reader must not spam. */
   const broken = new Set<string>();
-  let snapshot: PressureSnapshot = { state: "ok", worst: undefined, signals: {} };
+  let snapshot: PressureSnapshot = { state: "ok", worst: undefined, signals: {}, unreadable: [] };
 
   const intervalMs = options.intervalMs ?? 1000;
   const readTimeoutMs = options.readTimeoutMs ?? intervalMs;
@@ -184,6 +215,7 @@ export const pressurePlugin: FastifyPluginAsync<PressureOptions> = async (
 
   async function sample(): Promise<void> {
     const values: Record<string, number> = {};
+    const unreadable: string[] = [];
     let worst: { name: string; value: number } | undefined;
 
     for (const signal of signals) {
@@ -194,6 +226,7 @@ export const pressurePlugin: FastifyPluginAsync<PressureOptions> = async (
       } catch (error) {
         // A failed reader reports 0, never 1: treating "cannot measure" as
         // "saturated" would let one broken probe take the app out of service.
+        unreadable.push(signal.name);
         if (!broken.has(signal.name)) {
           broken.add(signal.name);
           log.warn("pressure signal failed to read; treating as 0", { signal: signal.name, error });
@@ -211,7 +244,7 @@ export const pressurePlugin: FastifyPluginAsync<PressureOptions> = async (
       peak >= saturatedAt ? "saturated" : peak >= degradedAt ? "degraded" : "ok";
 
     const previous = snapshot.state;
-    snapshot = { state: next, worst, signals: values };
+    snapshot = { state: next, worst, signals: values, unreadable };
     if (next !== previous) {
       log.info("pressure state changed", { from: previous, to: next, worst });
       options.onStateChange?.(next, snapshot);
@@ -236,7 +269,7 @@ export const pressurePlugin: FastifyPluginAsync<PressureOptions> = async (
     register: (signal: PressureSignal) => {
       signals.push(signal);
     },
-    shouldShed: () => snapshot.state === "saturated",
+    shouldShed: (priority?: PressurePriority) => shedsAt(snapshot.state, priority),
     readinessCheck: (checkOptions) => ({
       name: checkOptions?.name ?? "pressure",
       critical: checkOptions?.critical ?? true,
@@ -254,7 +287,8 @@ export const pressurePlugin: FastifyPluginAsync<PressureOptions> = async (
     const exempt = ["/_health", "/health", ...(shedConfig.exclude ?? [])];
 
     fastify.addHook("onRequest", async (request, reply) => {
-      if (snapshot.state !== "saturated") return;
+      if (snapshot.state === "ok") return;
+      if (!shedsAt(snapshot.state, priorityOf(request.routeOptions?.config))) return;
       const url = request.url;
       if (exempt.some((prefix) => url.startsWith(prefix))) return;
 

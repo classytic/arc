@@ -232,11 +232,12 @@ function registerOne(
     customMws: middlewares,
   });
 
-  const rateLimitConfig = buildRateLimitConfig(
-    config.rateLimit
-      ? { max: config.rateLimit.max, timeWindow: `${config.rateLimit.windowMs}ms` }
-      : undefined,
-  );
+  // Only `windowMs` is renamed; every other declared option reaches the limiter, which honours or refuses it.
+  let rateLimitConfig: ReturnType<typeof buildRateLimitConfig>;
+  if (config.rateLimit) {
+    const { windowMs, ...rateOptions } = config.rateLimit;
+    rateLimitConfig = buildRateLimitConfig({ ...rateOptions, timeWindow: `${windowMs}ms` });
+  }
 
   const handler = buildAggregationHandler(normalized, {
     repo: repository,

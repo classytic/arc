@@ -19,9 +19,11 @@ import type {
   IController,
   IControllerResponse,
   IRequestContext,
+  RateLimitConfig,
   ResourceExtensions,
   RouteDefinition,
 } from "../types/index.js";
+import { bootError } from "../utils/bootError.js";
 import { getDefaultCrudSchemas } from "../utils/responseSchemas.js";
 import { convertRouteSchema } from "../utils/schemaConverter.js";
 import { isReadableStream, pipeUIMessageStreamToReply } from "../utils/streaming.js";
@@ -354,6 +356,16 @@ function createCustomRoutes<TDoc = unknown>(
     // (Fastify cannot serialise structured chunks).
     const isStream = (route as { streamResponse?: boolean }).streamResponse === true;
 
+    // The route's own limit (either spelling) wins over the resource's; two spellings refuse.
+    const hostRateLimit = route.config?.rateLimit as RateLimitConfig | false | undefined;
+    if (route.rateLimit !== undefined && hostRateLimit !== undefined)
+      throw bootError({
+        code: "rate-limit-option-invalid",
+        message: `[arc] ${route.method} ${route.path} on resource "${resourceName}" declares both rateLimit and config.rateLimit.`,
+        fix: "Keep one: the route's rateLimit, or its config.rateLimit.",
+      });
+    const routeRateLimit = route.rateLimit ?? hostRateLimit;
+
     tryRegisterRoute(
       fastify,
       {
@@ -387,7 +399,7 @@ function createCustomRoutes<TDoc = unknown>(
         ...mergeRouteConfig(
           route.config,
           buildRouteConfig(
-            route.rateLimit !== undefined ? buildRateLimitConfig(route.rateLimit) : rateLimitConfig,
+            routeRateLimit !== undefined ? buildRateLimitConfig(routeRateLimit) : rateLimitConfig,
             extensions,
             route.cors,
           ),

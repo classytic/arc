@@ -315,3 +315,68 @@ describe("pressure — sampling is bounded", () => {
     expect(peak).toBe(1);
   });
 });
+
+describe("pressure — route priority classes", () => {
+  async function prioritised(saturation: number) {
+    const app = Fastify({ logger: false });
+    live.push(app);
+    await app.register(pressurePlugin, {
+      eventLoopUtilization: false,
+      intervalMs: 60_000,
+      signals: [knob("db", saturation)],
+      shed: true,
+    } as never);
+    app.get("/checkout", { config: { pressure: "essential" } }, async () => ({ ok: true }));
+    app.get("/join", { config: { pressure: "optional" } }, async () => ({ ok: true }));
+    app.get("/plain", async () => ({ ok: true }));
+    await app.ready();
+    const status = async (url: string) => (await app.inject({ method: "GET", url })).statusCode;
+    return { app, status };
+  }
+
+  it("while degraded sheds only optional routes", async () => {
+    const { status } = await prioritised(0.85);
+    expect([await status("/checkout"), await status("/join"), await status("/plain")]).toEqual([
+      200, 503, 200,
+    ]);
+  });
+
+  it("while saturated sheds every route but the essential ones", async () => {
+    const { status } = await prioritised(1);
+    expect([await status("/checkout"), await status("/join"), await status("/plain")]).toEqual([
+      200, 503, 503,
+    ]);
+  });
+
+  it("answers shouldShed per priority", async () => {
+    const { app } = await prioritised(0.85);
+    expect([
+      app.pressure.shouldShed("essential"),
+      app.pressure.shouldShed("optional"),
+      app.pressure.shouldShed(),
+    ]).toEqual([false, true, false]);
+  });
+});
+
+describe("pressure — unreadable signals are reported", () => {
+  it("lists a signal that threw, while still counting it as 0 in the state", async () => {
+    const app = await appWith({
+      signals: [
+        knob("db", 0.1),
+        {
+          name: "broken",
+          read: () => {
+            throw new Error("probe down");
+          },
+        },
+      ],
+    });
+    expect(app.pressure.state()).toBe("ok");
+    expect(app.pressure.snapshot().unreadable).toEqual(["broken"]);
+  });
+
+  it("lists nothing when every signal reads", async () => {
+    const app = await appWith({ signals: [knob("db", 0.1)] });
+    expect(app.pressure.snapshot().unreadable).toEqual([]);
+  });
+});

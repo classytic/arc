@@ -75,20 +75,15 @@ export function buildRouteConfig(
  *
  *   - `undefined`                 → no override (inherits instance config)
  *   - `false`                     → explicitly disable rate limiting
- *   - `{ max, timeWindow }`       → apply that limit
+ *   - `{ max, timeWindow, … }`    → apply that limit
+ *
+ * Every declared option is copied, never picked: `tryRegisterRoute` honours or refuses each
+ * one, so an option the limiter cannot apply fails at registration instead of vanishing here.
  */
 export function buildRateLimitConfig(
   rateLimit: RateLimitConfig | false | undefined,
 ): RouteRateLimitConfig | undefined {
   if (rateLimit === undefined) return undefined;
   if (rateLimit === false) return { rateLimit: false };
-  return {
-    rateLimit: {
-      max: rateLimit.max,
-      timeWindow: rateLimit.timeWindow,
-      ...(rateLimit.onOutage !== undefined ? { onOutage: rateLimit.onOutage } : {}),
-      ...(rateLimit.algorithm !== undefined ? { algorithm: rateLimit.algorithm } : {}),
-      ...(rateLimit.burst !== undefined ? { burst: rateLimit.burst } : {}),
-    },
-  };
+  return { rateLimit: { ...rateLimit } };
 }

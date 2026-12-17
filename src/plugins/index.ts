@@ -71,6 +71,7 @@ export { default as metricsPlugin } from "./metrics.js";
 export type {
   PressureApi,
   PressureOptions,
+  PressurePriority,
   PressureSignal,
   PressureSnapshot,
   PressureState,
@@ -78,6 +79,12 @@ export type {
 } from "./pressure.js";
 // Admission control — one policy over registered saturation signals (v3 Phase 2)
 export { default as pressurePlugin } from "./pressure.js";
+export {
+  type DetachableSignal,
+  type MongoPoolWaitOptions,
+  mongoPoolWaitSignal,
+  type PoolEventSource,
+} from "./pressure-signals.js";
 export {
   installProcessExitReport,
   type ProcessExitCause,

@@ -20,6 +20,7 @@ import type { LookupSpec } from "@classytic/repo-core/lookup";
 import type { AggDateBucket, AggMeasure, AggTopN } from "@classytic/repo-core/repository";
 import type { PermissionCheck } from "../../permissions/types.js";
 import type { AnyRecord } from "../../types/index.js";
+import type { RateLimitConfig } from "../../types/resource/rate-limit.js";
 import type { AggregationFieldType } from "./fieldTypes.js";
 
 /**
@@ -83,7 +84,7 @@ export interface AggregationCacheConfig {
  * Per-aggregation rate limit. Layers on top of any global rate limit
  * via `@fastify/rate-limit` route-level config.
  */
-export interface AggregationRateLimit {
+export interface AggregationRateLimit extends Omit<RateLimitConfig, "max" | "timeWindow"> {
   /** Max requests per window. */
   max: number;
   /** Window in milliseconds. */

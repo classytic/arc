@@ -5,11 +5,13 @@
  * to register instead of disappearing.
  */
 
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyRequest, RouteHandlerMethod } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { defineResource } from "../../src/core/defineResource.js";
 import { createApp } from "../../src/factory/createApp.js";
 import { allowPublic } from "../../src/permissions/index.js";
+import type { RequestScope } from "../../src/scope/types.js";
+import type { RateLimitConfig } from "../../src/types/index.js";
 
 const deviceKey = (req: FastifyRequest): string => `device:${String(req.headers["x-device"])}`;
 
@@ -164,5 +166,133 @@ describe("route config.rateLimit host options on arc's resource limiter", () => 
         resource("g2", { max: 2, timeWindow: "1 minute", groupId: "shared" }),
       ),
     ).rejects.toThrow(/groupId "shared" is declared with two different limits/);
+  });
+
+  it("a route's config.rateLimit wins over the resource-level rateLimit", async () => {
+    app = await createApp({
+      preset: "testing",
+      auth: false,
+      logger: false,
+      rateLimit: { max: 1000, timeWindow: "1 minute" },
+      resources: [
+        defineResource({
+          name: "gate",
+          prefix: "/gate",
+          crud: false,
+          rateLimit: { max: 1000, timeWindow: "1 minute" },
+          routes: [
+            {
+              method: "POST",
+              path: "/hit",
+              permissions: allowPublic(),
+              config: { rateLimit: { max: 1, timeWindow: "1 minute", keyGenerator: deviceKey } },
+              handler: async () => ({ data: { ok: true } }),
+            },
+          ],
+        }),
+      ],
+    });
+    expect((await hit(app, "/gate/hit", "a")).statusCode).toBe(200);
+    expect((await hit(app, "/gate/hit", "a")).statusCode).toBe(429);
+    expect((await hit(app, "/gate/hit", "b")).statusCode).toBe(200);
+  });
+
+  it("refuses a route that declares both rateLimit and config.rateLimit", async () => {
+    await expect(
+      boot(
+        defineResource({
+          name: "twice",
+          prefix: "/twice",
+          crud: false,
+          routes: [
+            {
+              method: "POST",
+              path: "/hit",
+              permissions: allowPublic(),
+              rateLimit: { max: 1, timeWindow: "1 minute" },
+              config: { rateLimit: { max: 2, timeWindow: "1 minute" } },
+              handler: async () => ({ data: { ok: true } }),
+            },
+          ],
+        }),
+      ),
+    ).rejects.toThrow(/declares both rateLimit and config\.rateLimit/);
+  });
+});
+
+/**
+ * The route's own `rateLimit` field (not `config.rateLimit`) reaches the limiter whole: a
+ * `keyGenerator` there used to be stripped, leaving every caller of an organisation in one bucket.
+ */
+describe("route rateLimit field options reach arc's resource limiter", () => {
+  let app: FastifyInstance | undefined;
+  afterEach(async () => {
+    await app?.close().catch(() => {});
+    app = undefined;
+  });
+
+  /** Signs the caller in as a member of org-1, as `authenticate` would. */
+  const member: RouteHandlerMethod = async (req) => {
+    const user = req.headers["x-user"];
+    if (typeof user === "string")
+      req.scope = { kind: "member", userId: user, organizationId: "org-1" } as RequestScope;
+  };
+
+  function scanResource(rateLimit: RateLimitConfig) {
+    return defineResource({
+      name: "scans",
+      prefix: "/scans",
+      crud: false,
+      routes: [
+        {
+          method: "POST",
+          path: "/",
+          permissions: allowPublic(),
+          preHandler: [member],
+          rateLimit,
+          handler: async () => ({ data: { ok: true } }),
+        },
+      ],
+    });
+  }
+
+  const scan = (a: FastifyInstance, user: string, device: string) =>
+    a.inject({
+      method: "POST",
+      url: "/scans",
+      payload: {},
+      remoteAddress: "10.0.0.7",
+      headers: { "x-user": user, "x-device": device },
+    });
+
+  it("keyGenerator: two callers get separate buckets; A exhausting its limit leaves B alone", async () => {
+    app = await boot(scanResource({ max: 2, timeWindow: "1 minute", keyGenerator: deviceKey }));
+    expect((await scan(app, "alice", "gate-1")).statusCode).toBe(200);
+    expect((await scan(app, "alice", "gate-1")).statusCode).toBe(200);
+    expect((await scan(app, "alice", "gate-1")).statusCode).toBe(429);
+    // Same organisation, same address, another device: its own budget.
+    const other = await scan(app, "bob", "gate-2");
+    expect(other.statusCode).toBe(200);
+    expect(other.headers["x-ratelimit-remaining"]).toBe("1");
+  });
+
+  it("without a keyGenerator the documented default applies: one bucket per organisation", async () => {
+    app = await boot(scanResource({ max: 2, timeWindow: "1 minute" }));
+    expect((await scan(app, "alice", "gate-1")).statusCode).toBe(200);
+    expect((await scan(app, "bob", "gate-2")).statusCode).toBe(200);
+    expect((await scan(app, "carol", "gate-3")).statusCode).toBe(429);
+  });
+
+  it.each([
+    ["ban", 3],
+    ["continueExceeding", true],
+    ["skipOnError", true],
+    ["hook", "onRequest"],
+    ["exponentialBackoff", true],
+  ])("refuses the unsupported option %s instead of dropping it", async (option, value) => {
+    const rateLimit = { max: 1, timeWindow: "1 minute", [option]: value } as RateLimitConfig;
+    await expect(boot(scanResource(rateLimit))).rejects.toThrow(
+      new RegExp(`config\\.rateLimit\\.${option} is not supported`),
+    );
   });
 });

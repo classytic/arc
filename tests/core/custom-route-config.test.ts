@@ -218,7 +218,7 @@ describe("custom route config — merged with arc's own", () => {
     await app.close();
   });
 
-  it("survives alongside a per-route rateLimit, and arc's key wins a collision", async () => {
+  it("survives alongside a per-route rateLimit", async () => {
     const app = await bootWith(
       defineResource({
         name: "hookrl",
@@ -229,9 +229,8 @@ describe("custom route config — merged with arc's own", () => {
             path: "/webhooks",
             permissions: allowPublic(),
             rateLimit: { max: 5, timeWindow: "1 minute" },
-            // `rateLimit` written by hand too — arc's derived value must win, so one
-            // setting never has two sources that can disagree.
-            config: { rawBody: true, rateLimit: { max: 9999 } },
+            // `config.rateLimit` beside it refuses (route-rate-limit-host-options.test.ts).
+            config: { rawBody: true },
             rawHandler: echoConfig as never,
           },
         ],
@@ -253,7 +252,7 @@ describe("custom route config — merged with arc's own", () => {
         (await app.inject({ method: "POST", url: "/hookrls/webhooks", payload: {} })).statusCode,
       ).toBe(200);
     }
-    // The 6th call: arc's 5 won, not the hand-written 9999.
+    // The 6th call: the declared 5 is enforced.
     expect(
       (await app.inject({ method: "POST", url: "/hookrls/webhooks", payload: {} })).statusCode,
     ).toBe(429);

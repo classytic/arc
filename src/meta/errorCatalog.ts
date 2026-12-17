@@ -432,6 +432,11 @@ export const ARC_OTHER_ERRORS = {
     "The outbox-admin drain route was configured with neither a non-empty `secret` nor a `verify` function, so it would mount open.",
     "Set `drain.secret` (CRON_SECRET) or `drain.verify`; an unset env var must not mount an open drain.",
   ),
+  "pressure-option-invalid": d(
+    "boot",
+    "A pressure option has a value arc cannot use: `thresholds.degraded` above `thresholds.saturated`, or a signal's `saturatedAt` that is not a positive number.",
+    "Keep `degraded` at or below `saturated`, and pass a positive number for `saturatedAt` (or omit it for its default).",
+  ),
   "rate-limit-option-invalid": d(
     "boot",
     "A `rateLimit.storeFallback` option (a timing, `fleetSize`), an `onOutage` mode, or an `algorithm` / `burst` setting has a value arc cannot use, or `token-bucket` was combined with an option it has no meaning for (`store`, `continueExceeding`, `exponentialBackoff`, `ban`).",

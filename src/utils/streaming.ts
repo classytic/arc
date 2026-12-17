@@ -17,6 +17,7 @@
  */
 
 import { Readable } from "node:stream";
+import { finished } from "node:stream/promises";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 /**
@@ -44,8 +45,7 @@ export interface PipeUIMessageStreamOptions {
   headers?: Record<string, string>;
   /**
    * Abort signal — when fired, the helper cancels the source stream and
-   * ends the reply early. `request.raw` `close` is wired automatically
-   * when {@link pipeUIMessageStreamToReply} sees `reply.request`, so most
+   * ends the reply early. Client disconnect is wired automatically, so most
    * hosts never pass this directly.
    */
   signal?: AbortSignal;
@@ -66,7 +66,8 @@ export interface PipeUIMessageStreamOptions {
  *   before the first chunk.
  * - Writes each chunk as `data: ${JSON.stringify(chunk)}\n\n`.
  * - Cancels the source and closes the reply when the client disconnects.
- * - Resolves once the stream is fully written.
+ * - Resolves once the stream is fully written, or once the client disconnects,
+ *   so cleanup placed after the call always runs.
  *
  * @example
  * ```ts
@@ -115,8 +116,12 @@ export async function pipeUIMessageStreamToReply(
       /* already cancelled */
     });
   };
-  reply.request.raw.once("close", onAbort);
+  // The RESPONSE's `close`: the request's fires as soon as a POST body has been
+  // read, which would cut the stream while the client is still connected.
+  reply.raw.once("close", onAbort);
   options.signal?.addEventListener("abort", onAbort, { once: true });
+  // Already gone: neither event fires again.
+  if (reply.raw.destroyed || options.signal?.aborted) onAbort();
 
   // Async iterable that yields SSE frames; `Readable.from()` wraps it as
   // a Node stream Fastify can hand to `reply.send()`. Wrapping (vs writing
@@ -143,14 +148,20 @@ export async function pipeUIMessageStreamToReply(
         yield `event: error\ndata: ${JSON.stringify({ message: String(err) })}\n\n`;
       }
     } finally {
-      reply.request.raw.removeListener("close", onAbort);
+      reply.raw.removeListener("close", onAbort);
       options.signal?.removeEventListener("abort", onAbort);
       reader.releaseLock?.();
     }
   }
 
   const nodeStream = Readable.from(sseFrames());
-  await reply.send(nodeStream);
+  reply.send(nodeStream);
+  // Not `await reply`: from Fastify 5.12.9 that never settles once the client is gone.
+  try {
+    await finished(reply.raw);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ERR_STREAM_PREMATURE_CLOSE") throw err;
+  }
 }
 
 function defaultSerialize(chunk: unknown): string {

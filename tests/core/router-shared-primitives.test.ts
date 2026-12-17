@@ -467,6 +467,12 @@ describe("buildRateLimitConfig", () => {
       rateLimit: { max: 10, timeWindow: "1 minute" },
     });
   });
+
+  it("config object → every declared option passes through, unknown ones included", () => {
+    const keyGenerator = () => "device";
+    const declared = { max: 10, timeWindow: "1 minute", keyGenerator, groupId: "g", ban: 3 };
+    expect(buildRateLimitConfig(declared)).toEqual({ rateLimit: declared });
+  });
 });
 
 // ============================================================================

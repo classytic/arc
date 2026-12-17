@@ -1,7 +1,10 @@
 /**
  * Resource-level rate-limit shape — shared by `ResourceConfig.rateLimit`
- * and per-route `RouteDefinition.rateLimit` overrides.
+ * and per-route `RouteDefinition.rateLimit` overrides. An option not declared here refuses to
+ * register (`tests/core/route-rate-limit-host-options.test.ts`).
  */
+
+import type { FastifyRequest } from "fastify";
 
 /**
  * What answers while the shared rate-limit store is down: `memory` counts per instance,
@@ -27,4 +30,13 @@ export interface RateLimitConfig {
   algorithm?: RateLimitAlgorithm;
   /** Token-bucket capacity (most calls back to back); default `max`. `token-bucket` only. */
   burst?: number;
+  /**
+   * Who shares a budget; absent = the caller's organisation (user, then address, without one).
+   * Key per device or per user where many callers of one organisation must not throttle each other.
+   */
+  keyGenerator?: (req: FastifyRequest) => string | number | Promise<string | number>;
+  /** Keys (or a `(req, key)` predicate) that bypass this limit. */
+  allowList?: string[] | ((req: FastifyRequest, key: string) => boolean | Promise<boolean>);
+  /** Routes sharing a `groupId` share one budget, across resources; each must declare the same limit. */
+  groupId?: string;
 }

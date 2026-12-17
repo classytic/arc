@@ -40,7 +40,7 @@ catalog:
   better-sqlite3: 13.2.0
   drizzle-orm: 0.45.4
   fast-check: 4.11.0
-  fastify: 5.12.8
+  fastify: 5.12.9
   fastify-raw-body: 6.0.3
   ioredis: 6.1.1
   jose: 6.3.1
@@ -73,7 +73,7 @@ catalogs:
     '@modelcontextprotocol/server': '>=2.5.0'
     '@opentelemetry/api': '>=1.10.0'
     better-auth: '>=1.7.30'
-    fastify: '>=5.12.8'
+    fastify: '>=5.12.9'
     ioredis: '>=6.1.1'
     jose: '>=6.3.1'
     mongodb-memory-server: '>=12.0.0'
@@ -87,7 +87,7 @@ overrides:
   '@types/react': 19.3.3
   '@types/react-dom': 19.3.0
   bson: 7.3.4
-  fastify: 5.12.8
+  fastify: 5.12.9
   mongodb: 7.9.1
   mongoose: 9.13.4
   next: 16.5.1

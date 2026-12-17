@@ -42,7 +42,7 @@ export const SCAFFOLD_DEP_VERSIONS = {
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/sensible": "^6.0.8",
     "@fastify/under-pressure": "^9.2.2",
-    fastify: "^5.12.8",
+    fastify: "^5.12.9",
     // Typed, fail-fast environment validation in src/config/index.ts.
     // Also arc's own validation peer — one schema dialect across the stack.
     zod: "^4.6.7",
