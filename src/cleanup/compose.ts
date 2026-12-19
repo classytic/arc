@@ -32,6 +32,7 @@ import type {
   CleanupStepOutcome,
 } from "@classytic/repo-core/cleanup";
 import { CleanupCancelled, CleanupErrors } from "./errors.js";
+import type { CleanupParameterSchema } from "./parameters.js";
 import type {
   Availability,
   CleanupContext,
@@ -67,6 +68,11 @@ export interface RecipeFromStepsInput {
   readonly evidenceStrategy?: PurgeStrategyKind;
   /** Exact confirmation phrase; defaults (in the service) to the recipe id. */
   readonly confirmationPhrase?: string;
+  /**
+   * The parameters the steps read from `ctx.parameters` (e.g. `before`, `subjectId`). Absent ⇒
+   * none, and any supplied parameter is refused. See {@link CleanupRecipe.parameters}.
+   */
+  readonly parameters?: CleanupParameterSchema;
   /** Extra top-level retains beyond per-step `retained` lines. */
   readonly retains?: readonly string[];
   /** Extra top-level warnings beyond per-step warnings. */
@@ -192,6 +198,8 @@ export function recipeFromSteps(input: RecipeFromStepsInput): CleanupRecipe {
     destructive,
     evidenceStrategy,
     ...(version !== undefined ? { version } : {}),
+    ...(confirmationPhrase !== undefined ? { confirmationPhrase } : {}),
+    ...(input.parameters !== undefined ? { parameters: input.parameters } : {}),
 
     available(ctx: CleanupContext): Promise<Availability> {
       return input.available ? input.available(ctx) : Promise.resolve(ALWAYS_AVAILABLE);
@@ -283,7 +291,6 @@ export function recipeFromSteps(input: RecipeFromStepsInput): CleanupRecipe {
         retains: [...retains],
         rebuildActions: [...rebuildActions],
         warnings: [...warnings],
-        ...(confirmationPhrase !== undefined ? { confirmationPhrase } : {}),
       };
     },
 

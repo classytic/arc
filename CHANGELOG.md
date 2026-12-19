@@ -6,6 +6,7 @@ Release **index** — one line per minor, newest first. Full notes + migration s
 
 | Version | Headline |
 |---|---|
+| [2.61.0](changelog/v2.md#2610) | ⚠ cleanup recipes declare their `parameters` (closed JSON Schema subset) and the service refuses anything else, ⚠ `confirmationPhrase` moves from the plan draft to the recipe; retry of a run with excluded steps fixed |
 | [2.60.0](changelog/v2.md#2600) | ⚠ a refused request no longer runs its handler after a client disconnect (peer `fastify >=5.12.9`), ⚠ a route `rateLimit` keeps `keyGenerator`/`allowList`/`groupId` and refuses the rest; route priority classes for pressure shedding, `mongoPoolWaitSignal`; POST stream cut fixed |
 | [2.59.0](changelog/v2.md#2590) | ⚠ store-hidden paths never reach a response, ⚠ `fields.hidden()` applies to elevated callers, ⚠ elevation alone no longer passes `requirePlatformRole`; Better Auth session cache, handler placement, route budgets, MCP `authChallenge` |
 | [2.58.1](changelog/v2.md#2581) | A slow idempotency or outbox store no longer refuses boot, a hung outbox read no longer pins readiness; `mongodb-memory-server` 12; peers primitives >=0.41.0, streamline >=2.13.0 |

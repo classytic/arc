@@ -71,9 +71,10 @@ describe("createCleanupRegistry", () => {
 
   it("introspect() returns method-free recipe cards", () => {
     const reg = createCleanupRegistry([recipe("a", true), recipe("b", false)]);
+    const none = { type: "object", properties: {}, additionalProperties: false };
     expect(reg.introspect()).toEqual([
-      { id: "a", label: "a", destructive: true },
-      { id: "b", label: "b", destructive: false },
+      { id: "a", label: "a", destructive: true, parameters: none, confirmationPhrase: "a" },
+      { id: "b", label: "b", destructive: false, parameters: none, confirmationPhrase: "b" },
     ]);
   });
 });

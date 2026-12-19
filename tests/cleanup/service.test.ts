@@ -91,7 +91,15 @@ describe("cleanup service — request path (execute)", () => {
   });
 
   it("persists the sealed plan + parameters + actor on the run", async () => {
-    const h = makeService(draftsRecipe());
+    const h = makeService(
+      draftsRecipe({
+        parameters: {
+          type: "object",
+          properties: { module: { type: "string" } },
+          additionalProperties: false,
+        },
+      }),
+    );
     const { plan, run } = await previewAndExecute(h, { parameters: { module: "sales" } });
     expect(run.sealedPlan.digest).toBe(plan.digest);
     expect(run.parameters).toEqual({ module: "sales" });
@@ -139,7 +147,6 @@ describe("cleanup service — request path (execute)", () => {
         plan: async () => ({
           items: [{ resource: "orders", estimated: 1 }],
           blockers: ["OPEN_TRANSFER"],
-          confirmationPhrase: "REMOVE DRAFTS",
         }),
       }),
     );
@@ -397,7 +404,6 @@ describe("cleanup service — retry safety", () => {
     const recipe = draftsRecipe({
       plan: async () => ({
         items: [{ resource: "orders", estimated: estimate }],
-        confirmationPhrase: "REMOVE DRAFTS",
       }),
       execute: async () => {
         throw new Error("boom");

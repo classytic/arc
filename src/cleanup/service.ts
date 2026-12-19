@@ -22,8 +22,9 @@
 import { createPurgeEvidence } from "@classytic/primitives/retention";
 import { scheduleInScope } from "../utils/afterResponse.js";
 import { CleanupCancelled, CleanupErrors } from "./errors.js";
+import { validateCleanupParameters } from "./parameters.js";
 import { computeManifestDigest, computePlanDigest } from "./plan-digest.js";
-import type { CleanupRegistry } from "./registry.js";
+import { type CleanupRegistry, confirmationPhraseOf, parameterSchemaOf } from "./registry.js";
 import {
   CLEANUP_TERMINAL_STATUSES,
   type CleanupContext,
@@ -235,10 +236,12 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
     input: PreviewInput,
     ctx: CleanupContext,
   ): Promise<CleanupPlan> {
-    const draft = await recipe.plan(
-      { parameters: input.parameters, excludeSteps: input.excludeSteps },
-      ctx,
-    );
+    // Before plan(): an undeclared or wrong-typed parameter on a destructive recipe never
+    // reaches the recipe, so it can neither widen nor silently narrow the run.
+    const parameters = input.parameters ?? {};
+    const issues = validateCleanupParameters(parameterSchemaOf(recipe), parameters);
+    if (issues.length > 0) throw CleanupErrors.invalidParameters(recipe.id, issues);
+    const draft = await recipe.plan({ parameters, excludeSteps: input.excludeSteps }, ctx);
     const items = draft.items;
     if (items.length > limits.maxPlanItems) {
       throw CleanupErrors.planTooLarge(
@@ -263,7 +266,7 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
     }
     const unsealed: Omit<CleanupPlan, "digest"> = {
       recipeId: recipe.id,
-      parameters: input.parameters ?? {},
+      parameters,
       items,
       retains: [...(draft.retains ?? [])],
       blockers: [...blockers],
@@ -272,7 +275,7 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
       estimatedTotal,
       protectedTotal,
       excludeSteps: [...(input.excludeSteps ?? [])].sort(),
-      confirmationPhrase: draft.confirmationPhrase ?? recipe.id,
+      confirmationPhrase: confirmationPhraseOf(recipe),
     };
     return { ...unsealed, digest: computePlanDigest(unsealed) };
   }
@@ -473,9 +476,12 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
       expiresAt: new Date(now().getTime() + leaseMs),
     });
 
+    // One instant for execute AND verify: a time-relative step (an age cutoff) verifies the
+    // cutoff it executed, not one that moved while the run was in flight.
+    const operationNow = now();
     const execCtx: CleanupExecutionContext = {
       actor: run.actor,
-      now: now(),
+      now: operationNow,
       signal: controller.signal,
       ambient: run.ambient,
       logger,
@@ -557,7 +563,7 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
       try {
         verification = await recipe.verify(plan, {
           actor: run.actor,
-          now: now(),
+          now: operationNow,
           signal: controller.signal,
           ambient: run.ambient,
           logger,
@@ -909,6 +915,8 @@ export function createCleanupService(deps: CleanupServiceDeps): CleanupService {
         recipeId: run.recipeId,
         actor: run.actor,
         parameters: run.parameters,
+        // The sealed exclusions are part of the digest; omitting them re-plans a wider run.
+        excludeSteps: run.sealedPlan.excludeSteps,
         ambient: run.ambient,
       },
       ctx,

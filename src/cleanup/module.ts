@@ -108,7 +108,8 @@ function defaultResolveActor(req: RequestWithExtras): PurgeActor {
 }
 
 const recipeIdSchema = { type: "string", minLength: 1, maxLength: 200 } as const;
-const parametersSchema = { type: "object", additionalProperties: true } as const;
+/** Shape only: the recipe's declared schema is enforced by the service (strict, per recipe). */
+const parametersSchema = { type: "object" } as const;
 /**
  * Step ids to leave out. Bounded and unique — an unbounded list on a
  * destructive endpoint is a denial-of-service surface, and a duplicate id says

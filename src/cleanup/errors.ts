@@ -34,7 +34,11 @@ export type CleanupErrorCode =
   /** Caller lacks permission for the operation. */
   | "CLEANUP_FORBIDDEN"
   /** The exclusion list names an unknown or protective step (fail-closed). */
-  | "CLEANUP_INVALID_EXCLUSION";
+  | "CLEANUP_INVALID_EXCLUSION"
+  /** A parameter is undeclared, missing, or the wrong type for the recipe's declared schema. */
+  | "CLEANUP_INVALID_PARAMETERS"
+  /** A recipe's parameter declaration uses a shape the validator cannot enforce (boot-time). */
+  | "CLEANUP_INVALID_PARAMETER_SCHEMA";
 
 /**
  * A framework error carrying BOTH `status` (read directly in code/tests) and
@@ -180,6 +184,28 @@ export const CleanupErrors = {
    */
   invalidExclusion(reason: string, steps: readonly string[]): CleanupError {
     return new CleanupError("CLEANUP_INVALID_EXCLUSION", 400, reason, { steps: [...steps] });
+  },
+  /** `issues` lists each refused parameter so a form can mark the field. */
+  invalidParameters(
+    recipeId: string,
+    issues: readonly { parameter: string; message: string }[],
+  ): CleanupError {
+    return new CleanupError(
+      "CLEANUP_INVALID_PARAMETERS",
+      400,
+      `Invalid parameters for cleanup recipe '${recipeId}': ${issues
+        .map((i) => `${i.parameter || "parameters"} ${i.message}`)
+        .join("; ")}.`,
+      { id: recipeId, issues: issues.map((i) => ({ ...i })) },
+    );
+  },
+  invalidParameterSchema(recipeId: string, detail: string): CleanupError {
+    return new CleanupError(
+      "CLEANUP_INVALID_PARAMETER_SCHEMA",
+      500,
+      `Cleanup recipe '${recipeId}' declares an unsupported parameter schema: ${detail}.`,
+      { id: recipeId, detail },
+    );
   },
   forbidden(operation: string): CleanupError {
     return new CleanupError("CLEANUP_FORBIDDEN", 403, `Not authorized to ${operation} cleanup.`, {

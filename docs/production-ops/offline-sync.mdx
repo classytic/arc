@@ -2,6 +2,8 @@
 
 Build offline-first, multi-user sync using Arc's existing primitives. **Arc does not ship a sync engine** — sync is deeply domain-specific. Instead, Arc provides the building blocks; you compose them into a sync protocol that fits your app.
 
+For offline-first command sync built on these primitives (a durable client command log, one server verdict per command, consistent pull batches), use [`@classytic/arc-sync`](https://www.npmjs.com/package/@classytic/arc-sync) 0.4.0 on npm.
+
 ## Why Not a Plugin?
 
 Sync touches conflict resolution, data priority, client storage, and domain-specific merge logic — all things only you understand. A framework-level abstraction would either be too simple (you outgrow it immediately) or too complex (competing with Replicache/PowerSync). Arc gives you primitives; you wire them.

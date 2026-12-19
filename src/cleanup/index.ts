@@ -24,6 +24,20 @@ export {
 } from "./memory.js";
 export type { DataCleanupModuleDeps } from "./module.js";
 export { createDataCleanupModule } from "./module.js";
+export type {
+  CleanupArrayParameter,
+  CleanupBooleanParameter,
+  CleanupNumberParameter,
+  CleanupParameter,
+  CleanupParameterIssue,
+  CleanupParameterSchema,
+  CleanupStringParameter,
+} from "./parameters.js";
+export {
+  assertCleanupParameterSchema,
+  NO_CLEANUP_PARAMETERS,
+  validateCleanupParameters,
+} from "./parameters.js";
 
 export { computeManifestDigest, computePlanDigest } from "./plan-digest.js";
 export type { CleanupRecipeInfo, CleanupRegistry } from "./registry.js";

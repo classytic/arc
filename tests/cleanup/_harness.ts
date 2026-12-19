@@ -46,11 +46,11 @@ export function draftsRecipe(over: Partial<CleanupRecipe> = {}): CleanupRecipe {
     label: "Remove drafts",
     destructive: true,
     version: "1",
+    confirmationPhrase: "REMOVE DRAFTS",
     available: async () => ({ available: true }),
     plan: async () => ({
       items: [{ resource: "orders", estimated: 3 }],
       retains: ["master data"],
-      confirmationPhrase: "REMOVE DRAFTS",
     }),
     execute: async (_plan, ctx) => {
       await ctx.onStep({ resource: "orders", processed: 3, ok: true });

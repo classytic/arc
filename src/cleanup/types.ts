@@ -32,6 +32,7 @@ import type {
   PurgeStrategyKind,
   PurgeVerificationSummary,
 } from "@classytic/primitives/retention";
+import type { CleanupParameterSchema } from "./parameters.js";
 
 export type {
   PurgeActor,
@@ -111,6 +112,7 @@ export interface Availability {
 
 /** Operator-supplied recipe parameters (branch, module set, before-date, …). */
 export interface CleanupInput {
+  /** Validated against {@link CleanupRecipe.parameters} before `plan()` runs; absent ⇒ `{}`. */
   readonly parameters?: Readonly<Record<string, unknown>> | undefined;
   /**
    * Step ids the operator chose to LEAVE OUT of this run.
@@ -204,11 +206,6 @@ export interface CleanupPlanDraft {
   readonly rebuildActions?: readonly string[] | undefined;
   /** Non-blocking warnings for the operator. */
   readonly warnings?: readonly string[] | undefined;
-  /**
-   * The exact phrase the operator must type to confirm a destructive run.
-   * Defaults (in the service) to the recipe id when omitted.
-   */
-  readonly confirmationPhrase?: string | undefined;
 }
 
 /** A sealed, digest-stamped plan. The digest makes confirmation tamper-evident. */
@@ -395,6 +392,17 @@ export interface CleanupRecipe {
    * must never overstate destructiveness.
    */
   readonly evidenceStrategy?: PurgeStrategyKind;
+  /**
+   * The parameters this recipe accepts. Absent ⇒ none: only `{}` passes. The service refuses an
+   * undeclared, missing-required or wrong-typed value with `CLEANUP_INVALID_PARAMETERS` (400)
+   * before `plan()` runs; `introspect()` publishes it for a generated form.
+   */
+  readonly parameters?: CleanupParameterSchema;
+  /**
+   * The phrase a destructive run must carry as `confirmation`. Defaults to the recipe id.
+   * Published by `introspect()` and sealed into every plan.
+   */
+  readonly confirmationPhrase?: string;
   /** Whether this recipe may run right now (e.g. pre-go-live only). */
   available(ctx: CleanupContext): Promise<Availability>;
   /** Compute a preview WITHOUT mutating anything. Idempotent + side-effect-free. */

@@ -170,7 +170,6 @@ describe("createDataCleanupModule — composition", () => {
               { resource: "statutory accounting records", estimated: 17, disposition: "protect" },
             ],
             retains: ["master data"],
-            confirmationPhrase: "REMOVE DRAFTS",
           }),
         }),
       ],
@@ -256,7 +255,15 @@ describe("createDataCleanupModule — routes", () => {
   it("GET /recipes returns recipe cards", async () => {
     const reply = await invoke(routeOf(makeModule())("GET", "/recipes"), {});
     expect(reply.payload).toEqual({
-      recipes: [{ id: "cleanup.drafts", label: "Remove drafts", destructive: true }],
+      recipes: [
+        {
+          id: "cleanup.drafts",
+          label: "Remove drafts",
+          destructive: true,
+          parameters: { type: "object", properties: {}, additionalProperties: false },
+          confirmationPhrase: "REMOVE DRAFTS",
+        },
+      ],
     });
   });
 

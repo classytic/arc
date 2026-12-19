@@ -310,7 +310,6 @@ describe("cleanup hardening — audit fidelity", () => {
             { resource: "orders", estimated: 2, blockers: ["OPEN_TRANSFER"] },
             { resource: "journal entries", estimated: 1 },
           ],
-          confirmationPhrase: "REMOVE DRAFTS",
           // NOTE: recipe "forgot" to duplicate the blocker at the top level.
         }),
       }),
