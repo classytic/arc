@@ -19,7 +19,7 @@
 import type { DataAdapter } from "@classytic/repo-core/adapter";
 import type { FastifyPluginAsync, RouteHandlerMethod } from "fastify";
 import { CRUD_OPERATIONS, DEFAULT_VERSION_FIELD } from "../../constants.js";
-import { responseFieldsOf } from "../../permissions/fields.js";
+import { assertFieldPathsMatch, responseFieldsOf } from "../../permissions/fields.js";
 import type { RegisterOptions } from "../../registry/ResourceRegistry.js";
 import { resolveTenantPurge } from "../../registry/resolveTenantPurge.js";
 import type {
@@ -328,6 +328,7 @@ export class ResourceDefinition<TDoc = AnyRecord, TDeclaration = ResourceDeclara
     this.audit = config.audit;
     this.updateMethod = config.updateMethod;
     this.pipe = config.pipe;
+    assertFieldPathsMatch(config.name, config.fields, config.adapter);
     this.fields = config.fields;
     this.responseFields = responseFieldsOf({
       fields: config.fields,

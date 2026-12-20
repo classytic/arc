@@ -170,13 +170,15 @@ export function getControllerScope(req: IRequestContext): RequestScope {
  *
  * `hidden()` fields never appear: they are not part of the API for anyone, so
  * naming them (a `passwordHash`, an internal score) tells a client nothing it
- * can use and tells an attacker what to look for. Returns `undefined` when no
+ * can use and tells an attacker what to look for. For the same reason a caller
+ * with no sign-in is not told the name of a field it may not read. Returns `undefined` when no
  * field is restricted for this caller, so the response carries no empty map.
  */
 function computeFieldCapabilities(
   fieldPerms: FieldPermissionMap,
   effectiveRoles: string[],
   serverOwned: (field: string) => boolean,
+  anonymous: boolean,
 ): Record<string, { readable: boolean; writable: boolean }> | undefined {
   const caps: Record<string, { readable: boolean; writable: boolean }> = {};
   let any = false;
@@ -197,6 +199,7 @@ function computeFieldCapabilities(
     // BodySanitizer strips systemManaged/readonly fields from every write, so
     // the capability must not advertise them as writable.
     if (serverOwned(field)) writable = false;
+    if (anonymous && !readable) continue;
     caps[field] = { readable, writable };
     any = true;
   }
@@ -261,7 +264,7 @@ export function sendControllerResponse<T>(
     return !(rule.preserveForElevated && isElevated(scope));
   };
   const fieldCaps = fieldPerms
-    ? computeFieldCapabilities(fieldPerms, effectiveRoles, serverOwned)
+    ? computeFieldCapabilities(fieldPerms, effectiveRoles, serverOwned, scope.kind === "public")
     : undefined;
 
   const hasFieldRestrictions = !!(fieldMaskConfig || fieldPerms);

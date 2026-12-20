@@ -21,6 +21,8 @@
  * ```
  */
 
+import { bootError } from "../utils/bootError.js";
+
 /** Type guard for Mongoose-like documents with toObject() */
 function isMongooseDoc(obj: unknown): obj is { toObject(): Record<string, unknown> } {
   return (
@@ -41,6 +43,8 @@ export interface FieldPermission {
   readonly _type: FieldPermissionType;
   readonly roles?: readonly string[];
   readonly redactValue?: unknown;
+  /** The value is not in the schema (a virtual, one a controller adds): the boot check does not look for it. */
+  readonly computed?: true;
 }
 
 export type FieldPermissionMap = Record<string, FieldPermission>;
@@ -189,27 +193,125 @@ export function responseFieldsOf(resource: {
 }
 
 /**
- * Remove a dotted path from `obj` without mutating what it shares: every object on the path is
- * copied, and an array on the path has the rest of the path removed from each element.
+ * Change the leaf of a dotted path in `obj` without mutating what it shares: every object on the path is copied, and
+ * an array on the path has the rest of the path applied to each element. A path that is absent changes nothing.
  */
-function withoutPath(
+function atPath(
   obj: Record<string, unknown>,
   segments: readonly string[],
+  change: (parent: Record<string, unknown>, leaf: string) => void,
 ): Record<string, unknown> {
   const [head, ...rest] = segments;
   if (head === undefined || !Object.hasOwn(obj, head)) return obj;
   const copy = { ...obj };
   if (rest.length === 0) {
-    delete copy[head];
+    change(copy, head);
     return copy;
   }
-  const strip = (value: unknown): unknown =>
+  const descend = (value: unknown): unknown =>
     value !== null && typeof value === "object" && !Array.isArray(value)
-      ? withoutPath(value as Record<string, unknown>, rest)
+      ? atPath(value as Record<string, unknown>, rest, change)
       : value;
   const child = copy[head];
-  copy[head] = Array.isArray(child) ? child.map(strip) : strip(child);
+  copy[head] = Array.isArray(child) ? child.map(descend) : descend(child);
   return copy;
+}
+
+/** Remove `field` from a response; a dotted path (`lines.cost`) is removed at its depth, through arrays. */
+function withoutField(obj: Record<string, unknown>, field: string): Record<string, unknown> {
+  return atPath(obj, field.split("."), (parent, leaf) => {
+    delete parent[leaf];
+  });
+}
+
+/**
+ * Take `field` out of a request body wherever the store would write it: at its depth through objects and arrays, and
+ * under a flat update key that names the path (`variants.0.cost`, `pricing.cost`) or one of its parents (`variants.0`).
+ * `found` says whether anything was taken.
+ */
+function takeFromBody(
+  body: Record<string, unknown>,
+  field: string,
+): { body: Record<string, unknown>; found: boolean } {
+  const path = field.split(".");
+  let found = false;
+  const take = (parent: Record<string, unknown>, leaf: string) => {
+    found = true;
+    delete parent[leaf];
+  };
+  let out = atPath(body, path, take);
+  for (const key of Object.keys(body)) {
+    if (!key.includes(".")) continue;
+    const named = key.split(".").filter((segment) => !/^\d+$/.test(segment) && !segment.startsWith("$"));
+    if (!named.every((segment, i) => segment === path[i])) continue;
+    const rest = path.slice(named.length);
+    if (rest.length === 0) {
+      if (out === body) out = { ...body };
+      take(out, key);
+      continue;
+    }
+    // The key holds a parent of the path: the rest is inside its value.
+    const inner = atPath({ value: out[key] }, ["value", ...rest], take);
+    out = { ...out, [key]: inner.value };
+  }
+  return { body: out, found };
+}
+
+/** What an adapter can say about its schema; every part optional, as kits differ. */
+interface SchemaProbe {
+  getSchemaMetadata?: () => { fields?: Record<string, { type?: string } | undefined> } | undefined;
+}
+
+/**
+ * Refuse a declared field path that could never match, so a mask or a write rule is never silently nothing: a path
+ * with an empty, index or `[]` segment (an array is crossed by its name alone: `lines.cost`), and, where the adapter
+ * describes its schema, a role rule (`visibleTo`, `writableBy`, `redactFor`) on a path under no field it has. A value the schema does not hold (a virtual, one a controller
+ * adds) says so with `computed: true`. Test: `tests/permissions/field-paths.test.ts`.
+ */
+export function assertFieldPathsMatch(
+  resource: string,
+  declared: FieldPermissionMap | undefined,
+  adapter: unknown,
+): void {
+  const paths = Object.entries(declared ?? {});
+  if (paths.length === 0) return;
+  const malformed = paths
+    .filter(([path]) => path.split(".").some((segment) => !/^[^\s[\]$]+$/.test(segment) || /^\d+$/.test(segment)))
+    .map(([path]) => path);
+  if (malformed.length > 0) {
+    throw bootError({
+      code: "field-path-malformed",
+      message:
+        `Resource "${resource}" declares field permissions on ${malformed.map((p) => `"${p}"`).join(", ")}: a path names ` +
+        "fields joined by dots and crosses an array by its name alone",
+      fix: "write the path as field names joined by dots, with no index or brackets (`lines.cost`)",
+    });
+  }
+  const probe = adapter as SchemaProbe | null | undefined;
+  const known = typeof probe?.getSchemaMetadata === "function" ? probe.getSchemaMetadata()?.fields : undefined;
+  if (!known || Object.keys(known).length === 0) return;
+  const reaches = (path: string): boolean =>
+    Object.entries(known).some(
+      ([name, field]) =>
+        name === path ||
+        name.startsWith(`${path}.`) ||
+        // Inside an object, an array or a reference the metadata does not list what it holds.
+        (path.startsWith(`${name}.`) && ["object", "array", "objectId"].includes(field?.type ?? "object")),
+    );
+  // `hidden()` is not judged against the schema: it guards a field an open schema never lists (a sign-in user's
+  // password hash), and hiding what is not there answers nothing wrong.
+  const absent = paths
+    .filter(([path, perm]) => perm._type !== "hidden" && !perm.computed && !reaches(path))
+    .map(([path]) => path);
+  if (absent.length > 0) {
+    throw bootError({
+      code: "field-path-not-in-schema",
+      message:
+        `Resource "${resource}" declares field permissions on ${absent.map((p) => `"${p}"`).join(", ")}, which its schema ` +
+        "does not have, so the rule would do nothing",
+      fix: "correct the path, or state `computed: true` on a value the schema does not hold",
+    });
+  }
 }
 
 /**
@@ -237,22 +339,25 @@ export function applyFieldReadPermissions<T extends Record<string, unknown>>(
   for (const [field, perm] of Object.entries(fieldPermissions)) {
     switch (perm._type) {
       case "hidden":
-        // Always strip; a dotted path (`lines.cost`) is removed at its depth, through arrays.
-        if (field.includes(".")) result = withoutPath(result, field.split("."));
-        else delete result[field];
+        result = withoutField(result, field);
         break;
 
       case "visibleTo":
         // Strip if user doesn't have any of the required roles
         if (!perm.roles?.some((r) => userRoles.includes(r))) {
-          delete result[field];
+          result = withoutField(result, field);
         }
         break;
 
       case "redactFor":
         // Redact if user HAS any of the specified roles
         if (perm.roles?.some((r) => userRoles.includes(r))) {
-          result[field] = perm.redactValue ?? "***";
+          const redacted = perm.redactValue === undefined ? "***" : perm.redactValue;
+          if (field.includes(".")) {
+            result = atPath(result, field.split("."), (parent, leaf) => {
+              parent[leaf] = redacted;
+            });
+          } else result[field] = redacted;
         }
         break;
 
@@ -292,25 +397,25 @@ export function applyFieldWritePermissions<T extends Record<string, unknown>>(
   fieldPermissions: FieldPermissionMap,
   userRoles: readonly string[],
 ): FieldWritePermissionResult<T> {
-  const result = { ...body };
+  let result: Record<string, unknown> = { ...body };
   const deniedFields: string[] = [];
+  const deny = (field: string) => {
+    const taken = takeFromBody(result, field);
+    if (!taken.found) return;
+    deniedFields.push(field);
+    result = taken.body;
+  };
 
   for (const [field, perm] of Object.entries(fieldPermissions)) {
     switch (perm._type) {
       case "hidden":
         // Hidden fields can never be written
-        if (field in result) {
-          deniedFields.push(field);
-          delete result[field];
-        }
+        deny(field);
         break;
 
       case "writableBy":
         // Only writable by specific roles
-        if (field in result && !perm.roles?.some((r) => userRoles.includes(r))) {
-          deniedFields.push(field);
-          delete result[field];
-        }
+        if (!perm.roles?.some((r) => userRoles.includes(r))) deny(field);
         break;
 
       // visibleTo and redactFor don't affect writes (a public form may submit a
@@ -319,7 +424,7 @@ export function applyFieldWritePermissions<T extends Record<string, unknown>>(
     }
   }
 
-  return { body: result, deniedFields };
+  return { body: result as T, deniedFields };
 }
 
 /**

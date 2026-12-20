@@ -347,6 +347,16 @@ export const ARC_OTHER_ERRORS = {
     "More than one boot problem; `details.problems` lists each.",
     "Fix every listed problem; each has its own code.",
   ),
+  "field-path-malformed": d(
+    "boot",
+    "A field permission's path has an empty, index or bracketed segment.",
+    "Write field names joined by dots; an array is crossed by its name alone (`lines.cost`).",
+  ),
+  "field-path-not-in-schema": d(
+    "boot",
+    "A field permission names a path the resource's schema does not have, so it would guard nothing.",
+    "Correct the path, or state `computed: true` on a value the schema does not hold.",
+  ),
   "config-unknown-key": d(
     "boot",
     "A resource, route, action or `arcPlugins` config carries a key arc does not read.",
