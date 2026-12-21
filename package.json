@@ -548,7 +548,7 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",
-    "@better-auth/drizzle-adapter": "^1.7.29",
+    "@better-auth/drizzle-adapter": "catalog:",
     "@better-auth/mongo-adapter": "catalog:",
     "@biomejs/biome": "catalog:",
     "@classytic/dev-tools": "catalog:fleet",
