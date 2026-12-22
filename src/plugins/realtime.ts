@@ -69,7 +69,7 @@ import type { RequestScope } from "../scope/types.js";
 import type { RegistryEntry } from "../types/index.js";
 import { simpleEqualityMatcher } from "../utils/simpleEqualityMatcher.js";
 import { registerSseStats } from "../utils/sseStats.js";
-import { openSseStream } from "../utils/sseStream.js";
+import { endSseStreamsOnShutdown, openSseStream } from "../utils/sseStream.js";
 import { promoteStreamTokenToHeader } from "../utils/streaming.js";
 
 const log = arcLog("realtime");
@@ -355,6 +355,7 @@ const realtimePlugin: FastifyPluginAsync<RealtimeOptions> = async (
   }
 
   const activeConnections = new Set<() => void>();
+  endSseStreamsOnShutdown(fastify);
   // Counted in `fastify.sseStats().connections` beside ssePlugin and replay hubs.
   registerSseStats(fastify, () => ({ connections: activeConnections.size, keys: 0 }));
 

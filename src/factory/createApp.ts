@@ -50,6 +50,7 @@ import {
   initRuntimeCapabilityRegistry,
 } from "../utils/runtimeCapabilities.js";
 import { initShutdownRegistry } from "../utils/shutdown.js";
+import { endSseStreamsOnShutdown } from "../utils/sseStream.js";
 import { assertKnownArcPluginKeys } from "./arcPluginKeys.js";
 import { registerAssetRoots } from "./assets.js";
 import { collectModuleHealthChecks } from "./module/index.js";
@@ -484,6 +485,7 @@ async function buildApp(
   // prototype chain, so encapsulated declarations reach this audit.
   initRuntimeCapabilityRegistry(fastify);
   initShutdownRegistry(fastify);
+  endSseStreamsOnShutdown(fastify);
   // Before any plugin: arc-core and every subsystem schedule post-response work through it.
   ensureAfterResponse(fastify, config.waitUntil ? { waitUntil: config.waitUntil } : {});
 

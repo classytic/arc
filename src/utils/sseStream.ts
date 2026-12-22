@@ -22,7 +22,7 @@
  * every other concern (auth, filtering, what to write) stays theirs.
  */
 
-import type { FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { forwardedStreamHeaders } from "./streaming.js";
 
 export interface SseStreamOptions {
@@ -93,6 +93,29 @@ export interface SseStream {
   onCleanup(fn: () => void): void;
 }
 
+interface OpenStreams {
+  readonly closes: Set<() => void>;
+  closing: boolean;
+}
+
+/** Keyed by the HTTP server, which every encapsulated instance of one app shares. */
+const openStreamsByServer = new WeakMap<object, OpenStreams>();
+
+/**
+ * End this app's SSE streams in `preClose`: Fastify waits for open connections before any `onClose`
+ * hook runs, and a stream never ends by itself. `createApp` and each streaming plugin call it; once
+ * per server takes effect. Test: tests/plugins/sse-shutdown.test.ts.
+ */
+export function endSseStreamsOnShutdown(fastify: FastifyInstance): void {
+  if (openStreamsByServer.has(fastify.server)) return;
+  const open: OpenStreams = { closes: new Set(), closing: false };
+  openStreamsByServer.set(fastify.server, open);
+  fastify.addHook("preClose", async () => {
+    open.closing = true;
+    for (const close of [...open.closes]) close();
+  });
+}
+
 /**
  * Take over the reply socket and open an SSE stream. Call ONLY after every
  * gate (auth, permissions, validation) has passed — after `hijack()` no
@@ -158,9 +181,14 @@ export function openSseStream(
     settleDrainWaiters(true);
   };
 
+  // A test double may carry no `server`.
+  const httpServer = request.server?.server;
+  const open = httpServer ? openStreamsByServer.get(httpServer) : undefined;
+
   const close = (): void => {
     if (closed) return;
     closed = true;
+    open?.closes.delete(endForShutdown);
     clearInterval(heartbeatTimer);
     if (drainTimer !== undefined) clearTimeout(drainTimer);
     drainTimer = undefined;
@@ -177,6 +205,15 @@ export function openSseStream(
     if (!reply.raw.writableEnded) {
       reply.raw.end();
     }
+  };
+
+  /** Ends the connection too: a keep-alive socket left idle would hold the server open. */
+  const endForShutdown = (): void => {
+    if (needDrain) request.raw.destroy();
+    else if (request.raw.httpVersionMajor < 2) {
+      reply.raw.once("finish", () => request.raw.socket.end());
+    }
+    close();
   };
 
   const destroyOnBackpressure = (context: string): void => {
@@ -225,6 +262,10 @@ export function openSseStream(
 
   // Cleanup on client disconnect
   request.raw.on("close", close);
+
+  open?.closes.add(endForShutdown);
+  // Shutdown already began: end once the caller has registered its cleanups.
+  if (open?.closing) queueMicrotask(endForShutdown);
 
   return {
     write(eventName, data, id) {

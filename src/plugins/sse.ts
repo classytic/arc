@@ -26,7 +26,7 @@ import { arcLog } from "../logger/index.js";
 import type { RequestScope } from "../scope/types.js";
 import { getUserId, PUBLIC_SCOPE } from "../scope/types.js";
 import { registerSseStats } from "../utils/sseStats.js";
-import { openSseStream, type SseStream } from "../utils/sseStream.js";
+import { endSseStreamsOnShutdown, openSseStream, type SseStream } from "../utils/sseStream.js";
 import { promoteStreamTokenToHeader } from "../utils/streaming.js";
 
 const log = arcLog("sse");
@@ -130,6 +130,7 @@ const ssePlugin: FastifyPluginAsync<SSEOptions> = async (
 
   // Track active connections for cleanup
   const activeConnections = new Set<() => void>();
+  endSseStreamsOnShutdown(fastify);
 
   // Keyed mode (`audience` set): one shared subscription per pattern and an
   // index of connections by key, instead of one subscription per connection.

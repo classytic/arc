@@ -72,7 +72,7 @@ import {
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { arcLog } from "../logger/index.js";
 import { registerSseStats } from "./sseStats.js";
-import type { SseStream } from "./sseStream.js";
+import { endSseStreamsOnShutdown, type SseStream } from "./sseStream.js";
 
 const log = arcLog("replay-stream");
 
@@ -984,6 +984,7 @@ export function createReplayHub<TDoc = unknown, TCtx = unknown>(
     revokeUnsub = undefined;
   };
 
+  endSseStreamsOnShutdown(fastify);
   fastify.addHook("onClose", async () => close());
 
   const handleOf = (sub: Subscriber<TDoc, TCtx>): ReplaySubscription<TCtx> => ({
