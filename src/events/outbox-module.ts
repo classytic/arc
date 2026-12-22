@@ -491,7 +491,7 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
    * cached as unhealthy for the same window — retrying a failing store on
    * every probe is load on the thing that is already failing.
    */
-  let probeReading: { at: number; healthy: boolean } | undefined;
+  let probeReading: { at: number; healthy: boolean } | undefined; // `at`: monotonic
   /** After a logged boot failure, unhealthy until no row pending at that moment is still pending. */
   const readinessOf = (read: () => Promise<OutboxHealth>) => async (): Promise<OutboxHealth> => {
     // The lag is measured during `read()`; compare it with the time before it, never after.
@@ -507,7 +507,7 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
   };
   let probeInFlight: Promise<boolean> | undefined;
   const probeHealthy = (read: () => Promise<OutboxHealth>): Promise<boolean> => {
-    if (probeReading && Date.now() - probeReading.at < probeCacheMs) {
+    if (probeReading && performance.now() - probeReading.at < probeCacheMs) {
       return Promise.resolve(probeReading.healthy);
     }
     if (probeInFlight) return probeInFlight;
@@ -525,7 +525,7 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
       }
       // Only the current read records its answer and frees the slot.
       if (probeInFlight === flight) {
-        probeReading = { at: Date.now(), healthy };
+        probeReading = { at: performance.now(), healthy };
         probeInFlight = undefined;
       }
       return healthy;
@@ -586,8 +586,9 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
    * no longer logs it per row.
    */
   let leaseLossStreak = 0;
+  /** Monotonic: on the wall clock, a backward move would extend the pause by its size. */
   let backoffUntil = 0;
-  const backingOff = (): boolean => Date.now() < backoffUntil;
+  const backingOff = (): boolean => performance.now() < backoffUntil;
   const observeLeaseLoss = (r: RelayResult): boolean => {
     const lost = r.ownershipMismatches ?? 0;
     if (lost > 0) {
@@ -596,7 +597,7 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
         LEASE_LOSS_BACKOFF_BASE_MS * 2 ** (leaseLossStreak - 1),
         LEASE_LOSS_BACKOFF_MAX_MS,
       );
-      backoffUntil = Date.now() + backoffMs;
+      backoffUntil = performance.now() + backoffMs;
       log?.warn(
         {
           marker: "OUTBOX_LEASE_LOST",
@@ -627,7 +628,7 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
         armed.timer = false;
         void lane.request();
       },
-      Math.max(0, backoffUntil - Date.now()),
+      Math.max(0, Math.ceil(backoffUntil - performance.now())),
     );
     timer.unref?.();
     retryTimers.add(timer);
@@ -691,6 +692,20 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
               fastify.log.debug(
                 { kind: info.kind, eventId: info.event?.meta.id },
                 `outbox relay "${name}" lost a lease`,
+              );
+              return;
+            }
+            if (info.kind === "publish_overdue") {
+              fastify.log.warn(
+                {
+                  err: info.error,
+                  marker: "OUTBOX_DELIVERY_OVERDUE",
+                  outbox: name,
+                  ...(info.event
+                    ? { eventId: info.event.meta.id, eventType: info.event.type }
+                    : {}),
+                },
+                `outbox "${name}" is waiting on a delivery that outlasted its lease`,
               );
               return;
             }

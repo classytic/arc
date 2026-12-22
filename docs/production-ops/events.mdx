@@ -650,6 +650,36 @@ setInterval(() => outbox.relayBatch(), 1_000);
 `EventOutbox` automatically detects `claimPending` and uses it over `getPending`.
 Stores without it stay single-worker safe.
 
+### Set a timeout on every outside call
+
+**An event handler (or transport) that calls an outside service sets that call's
+timeout below the outbox lease** (`leaseMs`, 30 seconds by default): SMTP, HTTP,
+a payment or courier API. Count every retry the handler makes itself.
+
+The relay waits for a delivery to settle and never abandons one, because a second
+delivery could overlap a handler that is still running and send the email twice.
+A call that never returns therefore blocks its lane until restart. A call that
+times out fails the event normally, so `failurePolicy` back-off and dead letter apply.
+
+Client defaults are often far longer than the lease; nodemailer waits up to 2 minutes
+to connect and 10 minutes on a silent socket.
+
+```typescript
+nodemailer.createTransport({
+  url: SMTP_URL,
+  connectionTimeout: 5_000,
+  greetingTimeout: 5_000,
+  socketTimeout: 10_000,
+});
+
+await fetch(url, { signal: AbortSignal.timeout(10_000) });
+```
+
+A delivery still running after a whole lease logs one `OUTBOX_DELIVERY_OVERDUE`
+warning with the event type (`onError` kind `publish_overdue`). The readiness check
+`<name>.relay` turns red once the oldest pending event passes `relayLagUnhealthyMs`
+(5 minutes by default).
+
 ### Retry and dead-letter (fail hook)
 
 If your store implements `fail`, relay calls it on publish failure instead of

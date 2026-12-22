@@ -5,6 +5,7 @@ Recent decisions only — a **recency signal, not an archive**. This file loads 
 Full history: `git log -- wiki/` · release detail: [changelog/v2.md](../changelog/v2.md) · current contracts: the wiki page itself.
 
 ---
+- 2026-12-22 — events — outbox relay: monotonic estimate, first row always tried, claims double back; lease on both clocks.
 - 2026-12-17 — core — ⚠ route `rateLimit` keeps `keyGenerator`/`allowList`/`groupId`; other options refuse; `config.rateLimit` beats resource's.
 - 2026-12-16 — peers, utils — ⚠ fastify floor 5.12.9 (refused request ran its handler on disconnect); SSE pipe watches the response `close`.
 - 2026-12-09 — plugins — raw Mongo availability errors (primary lost) → 503 `arc.service_unavailable` + Retry-After, not 500.

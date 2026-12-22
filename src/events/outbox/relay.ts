@@ -28,6 +28,7 @@ import { evictToSize, touch } from "../../collections/boundedMap.js";
 import { warnDeprecated } from "../../logger/deprecation.js";
 import type { DeadLetteredEvent, DomainEvent, EventTransport } from "../EventTransport.js";
 import { repositoryAsOutboxStore } from "../repository-outbox-adapter.js";
+import { exponentialBackoff } from "./backoff.js";
 import { claimedAttempts } from "./claimed.js";
 
 /** Default outbox retention — delivered events older than this are eligible for purge */
@@ -52,6 +53,11 @@ const MAX_TRACKED_ATTEMPTS = 10_000;
 const LEASE_PUBLISH_FRACTION = 0.8;
 /** Share of the lease the adaptive claim sizes a batch to, from the measured per-event time. */
 const LEASE_CLAIM_FRACTION = 0.5;
+/**
+ * Most the per-event estimate falls per pass, so a claim at most doubles after a faster
+ * pass and a full batch is back within log2(batchSize) passes of the slowest reading.
+ */
+const ESTIMATE_DECAY = 0.5;
 
 // ============================================================================
 // EventOutbox
@@ -60,9 +66,11 @@ const LEASE_CLAIM_FRACTION = 0.5;
 /**
  * Reason codes passed to {@link EventOutboxOptions.onError}. `dead_lettered` is the event leaving
  * the relay for an operator's decision (the policy said dead-letter and the store recorded it).
+ * `publish_overdue` is a publish still running after a whole lease: nothing failed, but its lane waits.
  */
 export type OutboxRelayErrorKind =
   | "publish_failed"
+  | "publish_overdue"
   | "dead_lettered"
   | "acknowledge_failed"
   | "fail_failed"
@@ -88,7 +96,7 @@ export interface RelayBatchOptions {
 export interface RelayResult {
   /** Number of events successfully published AND acknowledged */
   readonly relayed: number;
-  /** Number of events claimed and attempted in this batch */
+  /** Number of events claimed in this batch, `leaseDeferred` ones included */
   readonly attempted: number;
   /** Number of publish failures (transport rejected the event) */
   readonly publishFailed: number;
@@ -109,12 +117,12 @@ export interface RelayResult {
   /** Whether `publishMany` was used (true) or per-event `publish` (false) */
   readonly usedPublishMany: boolean;
   /**
-   * Wall-clock ms spent claiming this batch from the store. With the
+   * Elapsed ms spent claiming this batch from the store. With the
    * portable repository adapter this is ~2 DB round trips; a persistently
    * high value under low batch sizes points at store latency, not volume.
    */
   readonly claimMs?: number;
-  /** Wall-clock ms spent publishing + acknowledging the batch. */
+  /** Elapsed ms spent publishing + acknowledging the batch. */
   readonly publishMs?: number;
   /**
    * Claimed rows NOT published because the lease budget ran out first. They
@@ -194,8 +202,9 @@ export interface EventOutboxOptions {
    * apps don't recompute `exponentialBackoff` + escalation thresholds on
    * every failure site.
    *
-   * Without a policy, `fail()` is called with `{}` (immediate re-visibility
-   * on next poll) — legacy behaviour, unchanged.
+   * Without a policy a failed event is visible again at once, except one whose
+   * publish took half the lease or more: it retries on {@link exponentialBackoff},
+   * or the oldest slow failure would be the only row every pass claims.
    */
   readonly failurePolicy?: OutboxFailurePolicy;
   /**
@@ -271,9 +280,11 @@ export class EventOutbox {
    */
   private readonly _attempts = new Map<string, number>();
   /**
-   * Measured ms per event (publish + ack), rising at once on a slower batch and
-   * decaying slowly. Undefined until a batch has published something.
+   * Claims of each event this relay deferred unpublished. The store counts an attempt
+   * per CLAIM, so these are subtracted before a failure policy sees the count.
    */
+  private readonly _deferrals = new Map<string, number>();
+  /** Estimated ms per event (publish + ack); see {@link _recordPerEventMs}. */
   private _perEventMs: number | undefined;
 
   constructor(opts: EventOutboxOptions) {
@@ -445,7 +456,8 @@ export class EventOutbox {
    *   the claim's lease has budget left, and acked right after its publish.
    *   Rows past the budget are not published (`leaseDeferred`); they are
    *   re-claimed after expiry. The claim size adapts to the measured per-event
-   *   time so a batch fits the lease. See wiki/delivery-guarantees.md.
+   *   time so a batch fits the lease; the first row is held to the lease alone,
+   *   never to that estimate. See wiki/delivery-guarantees.md.
    *
    * @returns Per-kind outcome counts for the batch
    */
@@ -464,7 +476,9 @@ export class EventOutbox {
     };
     if (!this._transport) return empty;
 
-    const claimStartedAt = Date.now();
+    // Started BEFORE the claim, so it never outlasts the store's own expiry.
+    const elapsedMs = leaseStopwatch();
+    const claimStartedAt = performance.now();
     const leased =
       typeof this._store.claimPendingFenced === "function" ||
       typeof this._store.claimPending === "function";
@@ -503,13 +517,12 @@ export class EventOutbox {
     } else {
       pending = await this._store.getPending(this.batchSize);
     }
-    const claimMs = Date.now() - claimStartedAt;
-    const publishStartedAt = Date.now();
-    // The ownership check before each publish. Measured from BEFORE the claim,
-    // so it is never later than the store's own expiry: until it passes, no
-    // other claimant can hold these rows. `getPending` has no lease to keep.
-    const leaseDeadline = leased
-      ? claimStartedAt + this._leaseMs * LEASE_PUBLISH_FRACTION
+    const publishStartedAt = performance.now();
+    const claimMs = publishStartedAt - claimStartedAt;
+    // The ownership check before each publish: while budget is left, no other
+    // claimant can hold these rows. `getPending` has no lease to keep.
+    const leaseBudgetMs = leased
+      ? this._leaseMs * LEASE_PUBLISH_FRACTION
       : Number.POSITIVE_INFINITY;
 
     // Split pending into malformed (abort-inducing) and valid events.
@@ -552,58 +565,81 @@ export class EventOutbox {
     let leaseDeferred = 0;
 
     if (canPublishMany && valid.length > 0) {
-      if (Date.now() >= leaseDeadline) {
+      const budgetMs = leaseBudgetMs - elapsedMs();
+      if (budgetMs <= 0) {
         leaseDeferred = valid.length;
       } else {
-        const startedAt = Date.now();
+        // A slow claim leaves less of the lease than the claim was sized for:
+        // send the rows that still fit, at least one.
+        const fit = this._perEventMs ? Math.floor(budgetMs / this._perEventMs) : valid.length;
+        const batch = valid.slice(0, Math.max(1, fit));
+        leaseDeferred = valid.length - batch.length;
+        const startedAt = performance.now();
         // Outcome map: eventId → null (success) or Error (failure)
         let publishOutcomes: Map<string, Error | null>;
         try {
-          const result = await this._transport.publishMany?.(valid);
-          publishOutcomes = batchOutcomes(valid, result);
+          const result = await this._watchOverdue(batch, async () =>
+            this._transport?.publishMany?.(batch),
+          );
+          publishOutcomes = batchOutcomes(batch, result);
         } catch (batchErr) {
           // Whole-batch failure — synthesize a uniform failure outcome so the
           // downstream fail/ack logic still runs per event.
           publishOutcomes = new Map();
           const err = batchErr instanceof Error ? batchErr : new Error(String(batchErr));
-          for (const ev of valid) publishOutcomes.set(ev.meta.id, err);
+          for (const ev of batch) publishOutcomes.set(ev.meta.id, err);
         }
-        for (const event of valid) {
+        const publishMs = performance.now() - startedAt;
+        for (const event of batch) {
           if (publishOutcomes.get(event.meta.id) === null) this._notifyPublished(event);
         }
-        for (const event of valid) {
-          if (await this._settle(event, publishOutcomes.get(event.meta.id) ?? null, settleCtx)) {
-            break;
-          }
+        for (const event of batch) {
+          const outcome = publishOutcomes.get(event.meta.id) ?? null;
+          if (await this._settle(event, outcome, publishMs / batch.length, settleCtx)) break;
         }
-        settled = valid.length;
-        settleMs = Date.now() - startedAt;
+        settled = batch.length;
+        settleMs = performance.now() - startedAt;
       }
     } else {
       // Per-event path: publish, then ack/fail AT ONCE, so each row is settled
       // inside its lease rather than after the whole batch. Without `fail()`
       // the batch stops at the first failure: later rows stay pending in order.
       for (const [index, event] of valid.entries()) {
-        const nextMs = Math.max(settled > 0 ? settleMs / settled : 0, this._perEventMs ?? 0);
-        if (Date.now() + nextMs > leaseDeadline) {
+        // The estimate never holds back the FIRST row: a pass that publishes nothing
+        // measures nothing, so a too-high estimate would stop every later pass.
+        const nextMs = settled > 0 ? Math.max(settleMs / settled, this._perEventMs ?? 0) : 0;
+        if (elapsedMs() + nextMs >= leaseBudgetMs) {
           leaseDeferred = valid.length - index;
           break;
         }
-        const startedAt = Date.now();
+        const startedAt = performance.now();
         let publishErr: Error | null = null;
         try {
-          await this._transport.publish(event);
+          await this._watchOverdue([event], async () => this._transport?.publish(event));
         } catch (err) {
           publishErr = err instanceof Error ? err : new Error(String(err));
         }
         if (publishErr === null) this._notifyPublished(event);
-        const stop = await this._settle(event, publishErr, settleCtx);
+        const stop = await this._settle(
+          event,
+          publishErr,
+          performance.now() - startedAt,
+          settleCtx,
+        );
         settled++;
-        settleMs += Date.now() - startedAt;
+        settleMs += performance.now() - startedAt;
         if (stop) break;
       }
     }
+    for (const event of valid.slice(valid.length - leaseDeferred)) {
+      touch(this._deferrals, event.meta.id, (this._deferrals.get(event.meta.id) ?? 0) + 1);
+    }
+    evictToSize(this._deferrals, MAX_TRACKED_ATTEMPTS);
     if (settled > 0) this._recordPerEventMs(settleMs / settled);
+    // The claim alone spent the budget: claim fewer rows next time, or no pass ever publishes.
+    else if (valid.length > 0 && claimMs >= leaseBudgetMs) {
+      this._recordPerEventMs(claimMs / valid.length);
+    }
 
     return {
       relayed: counts.relayed,
@@ -615,8 +651,8 @@ export class EventOutbox {
       failHookErrors: counts.failHookErrors,
       deadLettered: counts.deadLettered,
       usedPublishMany: canPublishMany && valid.length > 0 && leaseDeferred < valid.length,
-      claimMs,
-      publishMs: Date.now() - publishStartedAt,
+      claimMs: Math.round(claimMs),
+      publishMs: Math.round(performance.now() - publishStartedAt),
       ...(leaseDeferred > 0 ? { leaseDeferred } : {}),
     };
   }
@@ -632,9 +668,40 @@ export class EventOutbox {
     return Math.max(1, Math.min(batchSize, fit));
   }
 
+  /**
+   * Rises at once on a slower pass, falls by at most {@link ESTIMATE_DECAY} per pass.
+   * Capped where the claim is already one row: a larger reading adds only recovery time.
+   */
   private _recordPerEventMs(sample: number): void {
-    const prev = this._perEventMs;
-    this._perEventMs = prev === undefined ? sample : Math.max(sample, prev * 0.7 + sample * 0.3);
+    const capped = Math.min(sample, this._leaseMs * LEASE_CLAIM_FRACTION);
+    this._perEventMs = Math.max(capped, (this._perEventMs ?? 0) * ESTIMATE_DECAY);
+  }
+
+  /**
+   * Reports `publish_overdue` once when `publish` outlasts the lease, and keeps waiting:
+   * giving up would start a second delivery while an in-process handler still runs the first.
+   */
+  private async _watchOverdue<T>(
+    batch: readonly DomainEvent[],
+    publish: () => Promise<T>,
+  ): Promise<T> {
+    const timer = setTimeout(() => {
+      const types = [...new Set(batch.map((e) => e.type))].slice(0, 5).join(", ");
+      this._reportError(
+        "publish_overdue",
+        new Error(
+          `[arc outbox] publishing ${batch.length} event(s) (${types}) is still running after the ${this._leaseMs}ms lease; ` +
+            "its lane delivers nothing else until it settles. Give outside calls in the handler a timeout below the lease.",
+        ),
+        batch.length === 1 ? batch[0] : undefined,
+      );
+    }, this._leaseMs);
+    timer.unref?.();
+    try {
+      return await publish();
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private _notifyPublished(event: DomainEvent): void {
@@ -653,9 +720,11 @@ export class EventOutbox {
   private async _settle(
     event: DomainEvent,
     publishErr: Error | null,
+    publishMs: number,
     ctx: SettleContext,
   ): Promise<boolean> {
     const { canFail, counts, fenceTokens, durableAttempts } = ctx;
+    const deferrals = this._deferrals.get(event.meta.id) ?? 0;
     if (publishErr instanceof Error) {
       counts.publishFailed++;
       this._reportError("publish_failed", publishErr, event);
@@ -675,7 +744,8 @@ export class EventOutbox {
       // count on the fenced claim, that one wins; `max` covers a store whose
       // counter lags (e.g. one that only bumps it on `fail`).
       const localAttempts = (this._attempts.get(event.meta.id) ?? 0) + 1;
-      const attempts = Math.max(localAttempts, durableAttempts.get(event.meta.id) ?? 0);
+      const durable = (durableAttempts.get(event.meta.id) ?? 0) - deferrals;
+      const attempts = Math.max(localAttempts, durable);
       // delete-then-set keeps actively-failing ids at the tail of the
       // Map's insertion order, so the cap below evicts the STALEST entry
       // (most likely already acked by another worker after lease expiry).
@@ -699,6 +769,8 @@ export class EventOutbox {
           // Policy must not break the relay — fall back to default fail() call
           this._reportError("fail_failed", policyErr, event);
         }
+      } else if (publishMs >= this._leaseMs * LEASE_CLAIM_FRACTION) {
+        failOpts = { ...failOpts, retryAt: exponentialBackoff({ attempt: attempts }) };
       }
 
       try {
@@ -706,6 +778,7 @@ export class EventOutbox {
         if (failOpts.deadLetter) {
           counts.deadLettered++;
           this._attempts.delete(event.meta.id);
+          this._deferrals.delete(event.meta.id);
           this._reportError("dead_lettered", publishErr, event, attempts);
         }
       } catch (failErr) {
@@ -729,6 +802,7 @@ export class EventOutbox {
       });
       counts.relayed++;
       this._attempts.delete(event.meta.id);
+      this._deferrals.delete(event.meta.id);
     } catch (ackErr) {
       counts.ackFailed++;
       if (ackErr instanceof OutboxOwnershipError) {
@@ -767,6 +841,17 @@ export class EventOutbox {
   }
 }
 
+/**
+ * Time a lease has been running, by whichever clock says MORE. The monotonic clock alone
+ * misses a forward wall jump, after which other claimants sharing this clock see the
+ * persisted expiry as past; the wall clock alone misses a backward one.
+ */
+function leaseStopwatch(): () => number {
+  const monotonic = performance.now();
+  const wall = Date.now();
+  return () => Math.max(performance.now() - monotonic, Date.now() - wall);
+}
+
 /** Per-batch state {@link EventOutbox} threads into `_settle`. */
 interface SettleContext {
   readonly canFail: boolean;
@@ -785,6 +870,7 @@ interface SettleContext {
 /**
  * A `publishMany` result must name exactly the events it was given. A missing outcome would read as
  * success and be ACKNOWLEDGED unpublished, so any mismatch fails the whole batch — nothing is acked.
+ * An outcome that is neither `null` nor an `Error` is a mismatch too.
  */
 function batchOutcomes(
   events: readonly DomainEvent[],
@@ -804,7 +890,12 @@ function batchContractProblem(
 ): string | undefined {
   if (!(result instanceof Map)) return "returned no outcome map";
   const ids = new Set(events.map((e) => e.meta.id));
-  for (const id of ids) if (!result.has(id)) return `returned no outcome for event '${id}'`;
+  for (const id of ids) {
+    if (!result.has(id)) return `returned no outcome for event '${id}'`;
+    const outcome: unknown = result.get(id);
+    if (outcome !== null && !(outcome instanceof Error))
+      return `returned an outcome that is neither null nor an Error for event '${id}'`;
+  }
   for (const id of result.keys())
     if (!ids.has(id)) return `returned an outcome for unknown event '${id}'`;
   return undefined;

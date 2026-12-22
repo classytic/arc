@@ -663,6 +663,11 @@ describe("publishMany — mixed outcomes", () => {
           ["ghost", null],
         ]),
     ],
+    [
+      "gives an outcome that is neither null nor an Error",
+      (events: readonly DomainEvent[]) =>
+        new Map(events.map((e) => [e.meta.id, "timed out"])) as unknown as PublishManyResult,
+    ],
     ["returns nothing", () => undefined as unknown as PublishManyResult],
   ])("a publishMany result that %s fails the whole batch", async (_label, outcome) => {
     const store = new MemoryOutboxStore();

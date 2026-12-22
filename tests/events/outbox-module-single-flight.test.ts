@@ -108,6 +108,59 @@ describe("createOutboxModule — single-flight passes", () => {
   });
 });
 
+describe("createOutboxModule — a delivery that outlasts its lease", () => {
+  it.each([1, 3])(
+    "warns once while it still runs (%i event(s)), and acks it when it settles",
+    async (n) => {
+      const store = new MemoryOutboxStore();
+      await seed(store, n);
+      let finish: () => void = () => {};
+      const publish = () => new Promise<void>((r) => (finish = r));
+      const transport = {
+        name: "t",
+        publish,
+        ...(n > 1
+          ? {
+              publishMany: async (events: readonly { meta: { id: string } }[]) => {
+                await publish();
+                return new Map(events.map((e) => [e.meta.id, null]));
+              },
+            }
+          : {}),
+      } as unknown as EventTransport;
+      const h = await boot(store, async () => {}, { leaseMs: 30, transport });
+      const overdue = () =>
+        h.log.warn.mock.calls.filter(
+          ([f]) => (f as { marker?: string }).marker === "OUTBOX_DELIVERY_OVERDUE",
+        );
+
+      const pass = h.runTick();
+      await vi.waitFor(() => expect(overdue()).toHaveLength(1));
+      expect(overdue()[0]?.[0]).toMatchObject({ outbox: "outbox" });
+      expect((overdue()[0]?.[0] as { err: Error }).err.message).toMatch(
+        new RegExp(`publishing ${n} event\\(s\\) \\(order:created\\).*timeout below the lease`),
+      );
+      expect(await store.countByStatus("pending")).toBe(n);
+
+      finish();
+      await pass;
+      expect(await store.countByStatus("delivered")).toBe(n);
+      expect(overdue()).toHaveLength(1);
+      await h.close();
+    },
+  );
+
+  it("a delivery inside its lease warns nothing", async () => {
+    const store = new MemoryOutboxStore();
+    await seed(store, 3);
+    const h = await boot(store, async () => {}, { leaseMs: 30 });
+    await h.runTick();
+    await sleep(60);
+    expect(h.log.warn).not.toHaveBeenCalled();
+    await h.close();
+  });
+});
+
 describe("createOutboxModule — lease-loss back-off", () => {
   /** A store whose every ack reports a lost lease, as a re-claimed row would. */
   function lostLeaseStore(): MemoryOutboxStore {
@@ -158,6 +211,27 @@ describe("createOutboxModule — lease-loss back-off", () => {
         )[1]?.[0],
       ).toMatchObject({ backoffMs: 2_000 }),
     );
+    await h.close();
+  });
+
+  it("a wall clock moved back does not extend the back-off", async () => {
+    const h = await boot(lostLeaseStore(), async () => {});
+    await seed(h.exp.store as MemoryOutboxStore, 1);
+    const now = vi.spyOn(performance, "now").mockReturnValue(1_000);
+    try {
+      await h.runTick();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() - 8 * 24 * 60 * 60 * 1000);
+      now.mockReturnValue(1_999);
+      await h.runTick();
+      expect(h.relayBatch).toHaveBeenCalledTimes(1); // still inside the 1 s pause
+      now.mockReturnValue(2_000);
+      await h.runTick();
+      expect(h.relayBatch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      now.mockRestore();
+    }
     await h.close();
   });
 

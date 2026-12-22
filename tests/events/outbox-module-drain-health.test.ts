@@ -253,15 +253,34 @@ describe("createOutboxModule — relay health", () => {
     it("reads again once the window has passed — a stale answer does not stick", async () => {
       const { store, counts } = countingStore();
       const { mod } = boot(transport(), { health: { probeCacheMs: 1_000 } }, store);
+      const now = vi.spyOn(performance, "now").mockReturnValue(1_000);
+      try {
+        await probe(mod);
+        now.mockReturnValue(2_500);
+        await probe(mod);
+      } finally {
+        now.mockRestore();
+      }
+      expect(counts).toHaveBeenCalledTimes(4);
+    });
+
+    it("a wall clock moved back does not pin the reading", async () => {
+      const { store, counts } = countingStore();
+      const { mod } = boot(transport(), { health: { probeCacheMs: 20 } }, store);
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
         await probe(mod);
-        vi.setSystemTime(Date.now() + 1_500);
-        await probe(mod);
+        vi.setSystemTime(Date.now() - 8 * 24 * 60 * 60 * 1000);
+        await vi.waitFor(
+          async () => {
+            await probe(mod);
+            expect(counts).toHaveBeenCalledTimes(4);
+          },
+          { timeout: 2_000 },
+        );
       } finally {
         vi.useRealTimers();
       }
-      expect(counts).toHaveBeenCalledTimes(4);
     });
 
     it("probeCacheMs: 0 reads on every probe", async () => {

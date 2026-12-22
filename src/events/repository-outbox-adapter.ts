@@ -94,6 +94,13 @@ const DEFAULT_PURGE_BATCH = 500;
 /** Column this adapter reads/writes for the visibility timestamp. */
 const DEFAULT_VISIBLE_AT_FIELD = "visibleAt";
 
+/**
+ * "Claimable at once", as a fixed past instant and never the writer's clock: a row stamped
+ * `now` by a clock later corrected backward stays invisible until time catches up. One day
+ * after the epoch, because SQL `TIMESTAMP` columns refuse the epoch itself.
+ */
+const visibleAtOnce = (): Date => new Date(86_400_000);
+
 export interface RepositoryOutboxStoreOptions {
   /**
    * Column holding the "not claimable before" timestamp. Default
@@ -361,7 +368,7 @@ export function repositoryAsOutboxStore(
         type: event.type,
         status: "pending",
         attempts: 0,
-        [visibleAtField]: options?.visibleAt ?? now,
+        [visibleAtField]: options?.visibleAt ?? visibleAtOnce(),
         leaseOwner: null,
         leaseExpiresAt: null,
         deliveredAt: null,
@@ -484,7 +491,7 @@ export function repositoryAsOutboxStore(
     ): Promise<void> {
       const now = new Date();
       const targetStatus: OutboxDoc["status"] = options?.deadLetter ? "dead_letter" : "pending";
-      const visibleAt = options?.retryAt ?? now;
+      const visibleAt = options?.retryAt ?? visibleAtOnce();
       const baseFilter = eqFilter(idField, eventId);
       let filter = options?.consumerId
         ? and(baseFilter, eqFilter("leaseOwner", options.consumerId))
@@ -616,7 +623,7 @@ export function repositoryAsOutboxStore(
             attempts: 0,
             leaseOwner: null,
             leaseExpiresAt: null,
-            [visibleAtField]: new Date(),
+            [visibleAtField]: visibleAtOnce(),
             lastError: null,
           },
         }),

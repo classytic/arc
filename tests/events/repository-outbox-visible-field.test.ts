@@ -19,7 +19,7 @@
 import { batchOperationsPlugin, methodRegistryPlugin, Repository } from "@classytic/mongokit";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose, { Schema } from "mongoose";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { DomainEvent } from "../../src/events/EventTransport.js";
 import { repositoryAsOutboxStore } from "../../src/events/repository-outbox-adapter.js";
 import { runOutboxStoreContract } from "../../src/testing/outboxStoreContract.js";
@@ -94,6 +94,23 @@ describe("repositoryAsOutboxStore — configurable visibleAtField", () => {
     expect((row?.[VISIBLE_AT_FIELD] as Date).getTime()).toBeGreaterThan(Date.now());
     // And the deferral must actually take effect through the same column.
     expect(await store.claimPending?.({ consumerId: "c2", limit: 10 })).toEqual([]);
+  });
+
+  it("rows saved, failed or requeued by a clock later corrected backward are claimable at once", async () => {
+    await OutboxModel.deleteMany({});
+    const store = makeStore();
+    const boom = { message: "boom" };
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 8 * 24 * 60 * 60 * 1000 });
+    try {
+      for (const id of ["saved", "failed", "requeued"]) await store.save(event(id));
+      await store.fail("failed", boom);
+      await store.fail("requeued", boom, { deadLetter: true });
+      expect(await store.requeue("requeued")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    const claimed = await store.claimPending?.({ consumerId: "c1", limit: 10 });
+    expect(claimed?.map((e) => e.meta.id).sort()).toEqual(["failed", "requeued", "saved"]);
   });
 });
 

@@ -6,6 +6,7 @@ Release **index** — one line per minor, newest first. Full notes + migration s
 
 | Version | Headline |
 |---|---|
+| [2.63.0](changelog/v2.md#2630) | the outbox relay recovers by itself after a slow delivery, a slow claim or a clock move; `onError` kind `publish_overdue` |
 | [2.62.0](changelog/v2.md#2620) | ⚠ field rules follow dotted paths (`lines.cost`) and a path that cannot match refuses at boot; a public caller is not told a field it may not read; Better Auth peers `>=1.7.31` |
 | [2.61.0](changelog/v2.md#2610) | ⚠ cleanup recipes declare their `parameters` (closed JSON Schema subset) and the service refuses anything else, ⚠ `confirmationPhrase` moves from the plan draft to the recipe; retry of a run with excluded steps fixed |
 | [2.60.0](changelog/v2.md#2600) | ⚠ a refused request no longer runs its handler after a client disconnect (peer `fastify >=5.12.9`), ⚠ a route `rateLimit` keeps `keyGenerator`/`allowList`/`groupId` and refuses the rest; route priority classes for pressure shedding, `mongoPoolWaitSignal`; POST stream cut fixed |
