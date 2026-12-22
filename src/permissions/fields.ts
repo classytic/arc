@@ -242,7 +242,9 @@ function takeFromBody(
   let out = atPath(body, path, take);
   for (const key of Object.keys(body)) {
     if (!key.includes(".")) continue;
-    const named = key.split(".").filter((segment) => !/^\d+$/.test(segment) && !segment.startsWith("$"));
+    const named = key
+      .split(".")
+      .filter((segment) => !/^\d+$/.test(segment) && !segment.startsWith("$"));
     if (!named.every((segment, i) => segment === path[i])) continue;
     const rest = path.slice(named.length);
     if (rest.length === 0) {
@@ -276,7 +278,9 @@ export function assertFieldPathsMatch(
   const paths = Object.entries(declared ?? {});
   if (paths.length === 0) return;
   const malformed = paths
-    .filter(([path]) => path.split(".").some((segment) => !/^[^\s[\]$]+$/.test(segment) || /^\d+$/.test(segment)))
+    .filter(([path]) =>
+      path.split(".").some((segment) => !/^[^\s[\]$]+$/.test(segment) || /^\d+$/.test(segment)),
+    )
     .map(([path]) => path);
   if (malformed.length > 0) {
     throw bootError({
@@ -288,7 +292,8 @@ export function assertFieldPathsMatch(
     });
   }
   const probe = adapter as SchemaProbe | null | undefined;
-  const known = typeof probe?.getSchemaMetadata === "function" ? probe.getSchemaMetadata()?.fields : undefined;
+  const known =
+    typeof probe?.getSchemaMetadata === "function" ? probe.getSchemaMetadata()?.fields : undefined;
   if (!known || Object.keys(known).length === 0) return;
   const reaches = (path: string): boolean =>
     Object.entries(known).some(
@@ -296,7 +301,8 @@ export function assertFieldPathsMatch(
         name === path ||
         name.startsWith(`${path}.`) ||
         // Inside an object, an array or a reference the metadata does not list what it holds.
-        (path.startsWith(`${name}.`) && ["object", "array", "objectId"].includes(field?.type ?? "object")),
+        (path.startsWith(`${name}.`) &&
+          ["object", "array", "objectId"].includes(field?.type ?? "object")),
     );
   // `hidden()` is not judged against the schema: it guards a field an open schema never lists (a sign-in user's
   // password hash), and hiding what is not there answers nothing wrong.

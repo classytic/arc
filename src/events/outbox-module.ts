@@ -78,6 +78,8 @@ const DEFAULT_HEALTH_ALERT_EVERY_MS = 5 * 60_000;
 /** First pause after a pass that lost leases; doubles per consecutive losing pass. */
 const LEASE_LOSS_BACKOFF_BASE_MS = 1_000;
 const LEASE_LOSS_BACKOFF_MAX_MS = 30_000;
+/** Once the app begins to close, how long a queued relay pass may still START. */
+const CLOSE_PASS_WINDOW_MS = 5_000;
 
 /**
  * One relay identity per RELAY INSTANCE — `<name>:<hostname>:<pid>:<random>`.
@@ -568,6 +570,7 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
    * The price is one empty claim after the backlog clears.
    */
   const relayPasses = async (relay: EventOutbox, types?: readonly string[]): Promise<boolean> => {
+    if (!mayStartPass()) return true;
     if (backingOff()) return false;
     let passes = 0;
     for (;;) {
@@ -575,6 +578,7 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
       passes++;
       if (observeLeaseLoss(r)) return true;
       if (passes >= maxPassesPerTick || !(r.attempted > 0) || r.relayed === 0) return true;
+      if (!mayStartPass()) return true;
     }
   };
 
@@ -619,6 +623,14 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
   /** A requested pass that met the back-off reruns when it ends (one timer per lane). */
   const retryTimers = new Set<ReturnType<typeof setTimeout>>();
   let closed = false;
+  /** When the app began to close (monotonic); undefined while it serves. */
+  let closingAt: number | undefined;
+  /**
+   * Close awaits every nudged pass, so passes queued behind a slow delivery would hold it for one
+   * delivery each. The running pass settles; rows no pass took stay pending for the next relay.
+   */
+  const mayStartPass = (): boolean =>
+    !closed && (closingAt === undefined || performance.now() - closingAt < CLOSE_PASS_WINDOW_MS);
   const retryAfterBackoff = (lane: PassLane, armed: { timer: boolean }): void => {
     if (closed || armed.timer) return;
     armed.timer = true;
@@ -639,6 +651,9 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
 
     bootstrap: (fastify: FastifyInstance): OutboxModuleExports => {
       log = fastify.log;
+      fastify.addHook?.("preClose", async () => {
+        closingAt = performance.now();
+      });
       const store = typeof options.store === "function" ? options.store(fastify) : options.store;
       /**
        * The RAW transport, never `fastify.events`.
@@ -827,7 +842,10 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
             // this pass. Wait for it, or "nothing visible" is not "nothing pending".
             if (inFlightPasses.size > 0) await Promise.allSettled([...inFlightPasses]);
             // Through the backlog lane, so a nudge or tick never overlaps it.
-            const r = await backlog.exclusive(() => relay.relayBatch());
+            const r = await backlog.exclusive(async () =>
+              mayStartPass() ? relay.relayBatch() : undefined,
+            );
+            if (!r) break;
             observeLeaseLoss(r);
             total.passes++;
             total.relayed += r.relayed;
