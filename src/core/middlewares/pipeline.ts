@@ -3,7 +3,7 @@
  * with pipeline execution, and resolve `PipelineConfig` into per-op steps.
  */
 
-import type { RouteHandlerMethod } from "fastify";
+import type { FastifyReply, RouteHandlerMethod } from "fastify";
 
 import { executePipeline } from "../../pipeline/pipe.js";
 import type { PipelineConfig, PipelineContext, PipelineStep } from "../../pipeline/types.js";
@@ -34,7 +34,7 @@ export function buildPipelineHandler<T>(
   operation: string,
   resourceName: string,
 ): RouteHandlerMethod {
-  return async (req, reply): Promise<void> => {
+  return async (req, reply): Promise<FastifyReply> => {
     const reqCtx = createRequestContext(req);
     const pipeCtx: PipelineContext = { ...reqCtx, resource: resourceName, operation };
     const response = await executePipeline(
@@ -44,6 +44,8 @@ export function buildPipelineHandler<T>(
       operation,
     );
     sendControllerResponse(reply, response as IControllerResponse<T>, req);
+    // "Response owned", as in `createFastifyHandler`: `undefined` makes Fastify send again.
+    return reply;
   };
 }
 

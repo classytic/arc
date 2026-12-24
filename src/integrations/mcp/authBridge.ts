@@ -221,13 +221,13 @@ export async function registerOAuthDiscovery(
   // OAuth Authorization Server Metadata (RFC 8414)
   fastify.get("/.well-known/oauth-authorization-server", async (req, reply) => {
     const response = await auth.handler(toWebRequest(req));
-    await forwardResponse(reply, response);
+    return forwardResponse(reply, response);
   });
 
   // OAuth Protected Resource Metadata (RFC 9728)
   fastify.get("/.well-known/oauth-protected-resource", async (req, reply) => {
     const response = await auth.handler(toWebRequest(req));
-    await forwardResponse(reply, response);
+    return forwardResponse(reply, response);
   });
 }
 
@@ -240,10 +240,10 @@ export { isBetterAuth };
 // Helpers
 // ============================================================================
 
-async function forwardResponse(reply: FastifyReply, response: Response): Promise<void> {
+async function forwardResponse(reply: FastifyReply, response: Response): Promise<FastifyReply> {
   reply.status(response.status);
   response.headers.forEach((value, key) => {
     if (key.toLowerCase() !== "transfer-encoding") reply.header(key, value);
   });
-  reply.send(await response.text());
+  return reply.send(await response.text());
 }

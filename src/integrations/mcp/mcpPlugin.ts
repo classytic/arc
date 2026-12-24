@@ -277,7 +277,7 @@ const mcpPluginImpl: FastifyPluginAsync<McpPluginOptions> = async (fastify, opti
       ).catch(() => null);
       if (!authResult) return reply.send(liveness);
     }
-    reply.send({
+    return reply.send({
       ...liveness,
       tools: allTools.length,
       resources: enabledResources.length,

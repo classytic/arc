@@ -110,13 +110,13 @@ const scalarPlugin: FastifyPluginAsync<ScalarOptions> = async (
       }
     }
 
-    reply.type("text/html").send(html);
+    return reply.type("text/html").send(html);
   });
 
   // Redirect /docs/ to /docs
   if (!routePrefix.endsWith("/")) {
     fastify.get(`${routePrefix}/`, async (_, reply) => {
-      reply.redirect(routePrefix);
+      return reply.redirect(routePrefix);
     });
   }
 
