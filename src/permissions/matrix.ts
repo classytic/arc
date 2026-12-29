@@ -25,6 +25,8 @@
  * `authenticated` means "the server decides" — a custom or request-time check
  * (ownership, service scope) — never "any logged-in user". Membership and
  * role/membership disjunctions are `member`; only opaque branches remain here.
+ * An entry says what a PERSON needs: a gate that also takes an API key states its
+ * roles, and `describePermission` carries the key's scopes (`serviceScopes`).
  */
 
 import { describePermission } from "./explain.js";

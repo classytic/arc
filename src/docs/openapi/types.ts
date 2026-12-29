@@ -71,7 +71,12 @@ export interface Operation {
   responses: Record<string, Response>;
   security?: Array<Record<string, string[]>>;
   /** Arc permission metadata (OpenAPI extension) */
-  "x-arc-permission"?: { type: string; roles?: readonly string[] };
+  "x-arc-permission"?: {
+    type: string;
+    roles?: readonly string[];
+    /** An API key holding any of these scopes passes too. */
+    serviceScopes?: readonly string[];
+  };
   /** Arc pipeline steps (OpenAPI extension) */
   "x-arc-pipeline"?: Array<{ type: string; name: string }>;
   /** Filter fields, operators and sort fields the list route accepts (declared by the query parser). */

@@ -5,6 +5,7 @@ Recent decisions only — a **recency signal, not an archive**. This file loads 
 Full history: `git log -- wiki/` · release detail: [changelog/v2.md](../changelog/v2.md) · current contracts: the wiki page itself.
 
 ---
+- 2026-12-30 — permissions, mcp — `anyOf(role, service scope)` reports its roles plus `serviceScopes`, not `authenticated`.
 - 2026-12-29 — websocket, mcp, utils — ⚠ WS `Origin` check + 1 MiB frame cap; MCP host check per route; SSE follows the response.
 - 2026-12-29 — mcp — ⚠ create/update tools = adapter body + `fieldRules` layered on; rules no longer replace it. wiki/mcp.md.
 - 2026-12-22 — events — outbox relay: monotonic estimate, first row always tried, claims double back; lease on both clocks.
@@ -26,4 +27,3 @@ Full history: `git log -- wiki/` · release detail: [changelog/v2.md](../changel
 - 2026-12-07 — events — `OUTBOX_DEAD_LETTERED` alert; outbox-admin `POST /dead-letter/:id/discard` `{ reason }`; store `discard`.
 - 2026-12-03 — core — ⚠ 2.57: action handler throws go to the app error handler untouched (errorMappers, details, 500 masking).
 - 2026-11-21 — presets — preset routes never public by omission; multiTenant guards preset + custom handler routes. wiki/presets.md.
-- 2026-11-21 — presets — `routes(permissions, controller)`; arc presets use function handlers; host preset string dispatch warns. wiki/presets.md.

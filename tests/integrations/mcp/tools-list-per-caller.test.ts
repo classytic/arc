@@ -13,9 +13,12 @@ import { defineResource } from "../../../src/core/defineResource.js";
 import { mcpPlugin } from "../../../src/integrations/mcp/mcpPlugin.js";
 import type { McpAuthResult } from "../../../src/integrations/mcp/types.js";
 import {
+  allOf,
+  anyOf,
   requireOrgMembership,
   requireOrgRole,
   requireRoles,
+  requireServiceScope,
 } from "../../../src/permissions/index.js";
 import type { PermissionCheck } from "../../../src/permissions/types.js";
 
@@ -55,12 +58,24 @@ const database = defineResource({
       permissions: requireOrgRole(["owner", "admin"]),
       handler: async () => ({}),
     },
+    // The gate a storefront puts on its catalogue: staff by role, a program by its key's scope.
+    import: {
+      id: false,
+      permissions: allOf(
+        requireOrgMembership(),
+        anyOf(requireOrgRole("owner"), requireServiceScope("write:databases")),
+      ),
+      handler: async () => ({ imported: true }),
+    },
     claim: { id: false, permissions: ownerOfRecord, handler: async () => ({ claimed: true }) },
   },
 });
 
 const KEYS: Record<string, McpAuthResult> = {
   viewer: { userId: "v1", organizationId: "org-a", roles: [], orgRoles: ["viewer"] },
+  owner: { userId: "o1", organizationId: "org-a", roles: [], orgRoles: ["owner"] },
+  writeKey: { clientId: "k1", organizationId: "org-a", scopes: ["write:databases"] },
+  readKey: { clientId: "k2", organizationId: "org-a", scopes: ["read:databases"] },
   admin: { userId: "p1", roles: ["platform_admin"] },
 };
 
@@ -117,6 +132,20 @@ describe("tools/list per caller", () => {
   it("a platform admin sees the platform tools", async () => {
     const listed = await names("admin");
     expect(listed.filter(isCluster).length).toBe(4);
+  });
+
+  it("a gate that takes a role or a key lists its tool for the role and the right key only", async () => {
+    const offered = async (key: string) => (await names(key)).some((n) => n.includes("import"));
+    expect(await offered("owner")).toBe(true);
+    expect(await offered("writeKey")).toBe(true);
+    expect(await offered("viewer")).toBe(false);
+    expect(await offered("readKey")).toBe(false);
+  });
+
+  it("an API key sees what its organization's members may read", async () => {
+    const listed = await names("readKey");
+    expect(listed.some((n) => n.includes("database") && n.includes("list"))).toBe(true);
+    expect(listed.some((n) => n.includes("provision"))).toBe(false);
   });
 
   it("a tool left out of the list is refused if called by name, and never runs", async () => {

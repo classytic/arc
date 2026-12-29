@@ -817,7 +817,8 @@ function buildActionDescription(
   for (const action of Object.keys(actions)) {
     const perm = actionPermissions[action];
     const roles = (perm as PermissionCheck | undefined)?._roles;
-    const roleStr = roles?.length ? ` (requires: ${roles.join(" or ")})` : "";
+    const keys = (perm?._serviceScopes ?? []).map((s) => `an API key with ${s}`);
+    const roleStr = roles?.length ? ` (requires: ${[...roles, ...keys].join(" or ")})` : "";
     lines.push(`- \`${action}\`${roleStr}`);
   }
   return lines.join("\n");

@@ -1478,7 +1478,7 @@
       "openApiPlugin",
       "scalarPlugin"
     ],
-    "typesHash": "5936394ace018485"
+    "typesHash": "b597a526661fad1d"
   },
   "./encryption": {
     "stability": "stable",

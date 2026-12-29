@@ -80,7 +80,7 @@ permissions: {
 }
 ```
 
-- `requireOrgRole` DENIES service scopes. Compose with `anyOf` to accept both.
+- `requireOrgRole` DENIES service scopes. Compose with `anyOf` to accept both; the permission matrix then states the roles a person needs.
 - `requireServiceScope` denies `member` scopes.
 
 ## Audit and rate limits

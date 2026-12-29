@@ -226,7 +226,8 @@ export interface PermissionCheckMeta {
   /**
    * Set by requireServiceScope() — the OAuth-style scope strings the
    * caller's `service` identity must hold (any-match logic, parallels
-   * `_orgRoles`).
+   * `_orgRoles`). Beside roles or membership, on an `anyOf`: the scopes that
+   * ALSO admit an API key, while the roles say what a person needs.
    */
   _serviceScopes?: readonly string[];
   /**

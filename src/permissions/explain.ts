@@ -40,6 +40,9 @@ import type { PermissionCheck } from "./types.js";
  * - `authenticated` — the check reads request-time facts (custom auth, service
  *   scope, ownership, grants) that no static analysis can decide; the definitive
  *   answer is computed per request. Treat as "server decides".
+ *
+ * `roles`, `scoped` and `member` say what a PERSON needs. `serviceScopes` beside
+ * them: an API key holding any of those scopes passes too, without the roles.
  */
 export type PermissionRequirement =
   | {
@@ -56,6 +59,8 @@ export type PermissionRequirement =
   | {
       readonly kind: "roles";
       readonly roles: readonly string[];
+      /** An API key holding ANY of these scopes passes too (a service branch of an `anyOf`). */
+      readonly serviceScopes?: readonly string[];
       /**
        * `true` when these roles are NECESSARY but not SUFFICIENT — the gate is an
        * `allOf(...)` that also carries an opaque runtime branch (ownership /
@@ -70,6 +75,8 @@ export type PermissionRequirement =
       readonly scope: Readonly<Record<string, string | undefined>>;
       /** Roles ALSO required alongside the scope (union of platform + org roles), if any. */
       readonly roles?: readonly string[];
+      /** See `roles.serviceScopes`. */
+      readonly serviceScopes?: readonly string[];
       /** See `roles.conditional` — the composite also has an opaque/contradictory branch. */
       readonly conditional?: boolean;
     }
@@ -77,6 +84,8 @@ export type PermissionRequirement =
       readonly kind: "member";
       /** Roles that ALSO grant without membership (the role branches of an `anyOf`). */
       readonly roles?: readonly string[];
+      /** See `roles.serviceScopes`. */
+      readonly serviceScopes?: readonly string[];
     }
   | { readonly kind: "authenticated" }
   /**
@@ -103,15 +112,16 @@ export function describePermission(check: PermissionCheck): PermissionRequiremen
   const conditional = check._conditional === true;
   // `conditional` is present only when true, so a published requirement has one stable shape.
   const flag = conditional ? { conditional: true } : {};
+  const keys = check._serviceScopes?.length ? { serviceScopes: [...check._serviceScopes] } : {};
   if (scope && Object.keys(scope).length > 0) {
     return roles.length > 0
-      ? { kind: "scoped", scope, roles, ...flag }
-      : { kind: "scoped", scope, ...flag };
+      ? { kind: "scoped", scope, roles, ...keys, ...flag }
+      : { kind: "scoped", scope, ...keys, ...flag };
   }
   if (check._orgPermission === "membership" && !conditional) {
-    return roles.length > 0 ? { kind: "member", roles } : { kind: "member" };
+    return roles.length > 0 ? { kind: "member", roles, ...keys } : { kind: "member", ...keys };
   }
-  if (roles.length > 0) return { kind: "roles", roles, ...flag };
+  if (roles.length > 0) return { kind: "roles", roles, ...keys, ...flag };
   return { kind: "authenticated" };
 }
 
@@ -148,6 +158,8 @@ export function explainAccess(
     scope?: Readonly<Record<string, string | undefined>>;
     /** Whether the caller is a member of the active organization — supply to decide a `member` gate. */
     member?: boolean;
+    /** The scopes an API key was granted; `[]` = a person. Absent, a gate a key may also pass is never a definitive deny. */
+    serviceScopes?: readonly string[];
   },
 ): AccessExplanation {
   const requirement = describePermission(check);
@@ -178,6 +190,35 @@ export function explainAccess(
     };
   }
 
+  const keyScopes = requirement.serviceScopes;
+  if (keyScopes) {
+    const matched = keyScopes.filter((s) => principal?.serviceScopes?.includes(s));
+    if (matched.length > 0) {
+      const conditional = "conditional" in requirement && requirement.conditional === true;
+      return {
+        decision: conditional ? "conditional" : "allow",
+        reason: `API key scope(s) ${matched.join(", ")}${conditional ? "; additional runtime conditions apply" : ""}`,
+        requirement,
+      };
+    }
+    const forPerson = explainForPerson(requirement, principal);
+    // Nobody said whether the caller is an API key, and one with the scope would pass.
+    return forPerson.decision === "deny" && principal?.serviceScopes === undefined
+      ? {
+          ...forPerson,
+          decision: "conditional",
+          reason: `${forPerson.reason}; or an API key with ${keyScopes.join(", ")}`,
+        }
+      : forPerson;
+  }
+  return explainForPerson(requirement, principal);
+}
+
+/** The verdict from roles, membership and scope alone, for a requirement those can decide. */
+function explainForPerson(
+  requirement: Extract<PermissionRequirement, { kind: "roles" | "scoped" | "member" }>,
+  principal: Parameters<typeof explainAccess>[1],
+): AccessExplanation {
   const held = new Set([...(principal?.roles ?? []), ...(principal?.orgRoles ?? [])]);
 
   if (requirement.kind === "member") {

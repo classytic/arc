@@ -32,7 +32,7 @@ Arc emits a Mongo-style operator dialect (`$or`, `$in`, `$and`), normalized at t
 
 ## Static analysis (no request)
 
-`describePermission` / `describePermissionMap` / `explainAccess` / `collectPublicSurface` answer "who can do X" from metadata. `allow`/`deny` are definitive; `conditional` means the gate reads request-time state and must not be guessed. Use instead of hand-rolling a `/permissions/matrix` endpoint.
+`describePermission` / `describePermissionMap` / `explainAccess` / `collectPublicSurface` answer "who can do X" from metadata. `allow`/`deny` are definitive; `conditional` means the gate reads request-time state and must not be guessed. Roles say what a PERSON needs; an `anyOf` branch only an API key passes adds `serviceScopes` beside them and widens no role. Use instead of hand-rolling a `/permissions/matrix` endpoint.
 
 `runAuthorizationConformance` ([[testing]]) proves CRUD and aggregation enforce one permission identically.
 

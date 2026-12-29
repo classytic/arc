@@ -139,6 +139,8 @@ interface AggregationDescription {
 export interface PermissionDescription {
   type: "public" | "requireAuth" | "requireRoles" | "custom";
   roles?: readonly string[];
+  /** An API key holding any of these scopes passes too. */
+  serviceScopes?: readonly string[];
   /** `allowPublic({ policy })`: public, but a row policy narrows what anyone sees. */
   rowFiltered?: true;
 }
@@ -200,7 +202,11 @@ export function describePermission(check: unknown): PermissionDescription {
 
   // requireRoles() sets _roles = [...]
   if (Array.isArray(fn._roles)) {
-    return { type: "requireRoles", roles: fn._roles as string[] };
+    return {
+      type: "requireRoles",
+      roles: fn._roles as string[],
+      ...(fn._serviceScopes?.length ? { serviceScopes: fn._serviceScopes } : {}),
+    };
   }
 
   // requireAuth() — function that checks ctx.user

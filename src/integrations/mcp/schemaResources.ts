@@ -10,7 +10,7 @@ import { resolveActionPermission } from "../../core/actionPermissions.js";
 import type { ResourceDefinition } from "../../core/defineResource.js";
 import { explainAccess, type PermissionRequirement } from "../../permissions/explain.js";
 import type { PermissionCheck } from "../../permissions/types.js";
-import { getScopeContextMap, isMember } from "../../scope/types.js";
+import { getScopeContextMap, getServiceScopes, hasOrgAccess, isMember } from "../../scope/types.js";
 import type { ResourcePermissions } from "../../types/index.js";
 import { buildScope } from "./buildRequestContext.js";
 import type { AuthRef, McpServerInstance } from "./createMcpServer.js";
@@ -245,12 +245,13 @@ function callableFor(
 ): McpCallable {
   if (!check) return true;
   const scope = buildScope(session);
-  const member = isMember(scope);
   const { decision, reason, requirement } = explainAccess(check, {
     roles: session?.roles ?? [],
-    orgRoles: member ? scope.orgRoles : [],
+    orgRoles: isMember(scope) ? scope.orgRoles : [],
     scope: getScopeContextMap(scope) ?? {},
-    member,
+    // The predicate `requireOrgMembership()` enforces: an API key bound to an organization passes it.
+    member: hasOrgAccess(scope),
+    serviceScopes: getServiceScopes(scope),
   });
   if (decision === "allow") return true;
   const anonymousRefused =

@@ -127,7 +127,11 @@ export function createOperation(
             ? "Public (row-filtered: a policy narrows which records anyone can see)"
             : "Public"
           : permAnnotation.type === "requireRoles"
-            ? `Requires roles: ${(permAnnotation.roles ?? []).join(", ")}`
+            ? `Requires roles: ${(permAnnotation.roles ?? []).join(", ")}${
+                permAnnotation.serviceScopes
+                  ? `, or an API key with ${permAnnotation.serviceScopes.join(" or ")}`
+                  : ""
+              }`
             : "Requires authentication"
       }`,
     );
@@ -190,10 +194,14 @@ export function createOperation(
  * Extracts role, org role, and team permission metadata from permission
  * functions.
  */
-export function describePermissionForOpenApi(
-  check: unknown,
-):
-  | { type: string; roles?: readonly string[]; orgRoles?: readonly string[]; rowFiltered?: true }
+export function describePermissionForOpenApi(check: unknown):
+  | {
+      type: string;
+      roles?: readonly string[];
+      orgRoles?: readonly string[];
+      serviceScopes?: readonly string[];
+      rowFiltered?: true;
+    }
   | undefined {
   if (!check || typeof check !== "function") return undefined;
 
@@ -207,7 +215,12 @@ export function describePermissionForOpenApi(
     return fn._rowPolicy ? { type: "public", rowFiltered: true } : { type: "public" };
   }
 
-  const result: { type: string; roles?: readonly string[]; orgRoles?: readonly string[] } = {
+  const result: {
+    type: string;
+    roles?: readonly string[];
+    orgRoles?: readonly string[];
+    serviceScopes?: readonly string[];
+  } = {
     type: "requireAuth",
   };
 
@@ -218,6 +231,7 @@ export function describePermissionForOpenApi(
   if (Array.isArray(fn._orgRoles) && fn._orgRoles.length > 0) {
     result.orgRoles = fn._orgRoles;
   }
+  if (fn._serviceScopes?.length) result.serviceScopes = fn._serviceScopes;
 
   return result;
 }

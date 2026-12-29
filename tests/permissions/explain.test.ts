@@ -20,6 +20,7 @@ import {
   requireOwnership,
   requireRoles,
   requireScopeContext,
+  requireServiceScope,
 } from "../../src/permissions/index.js";
 import { introspectCheck } from "../../src/permissions/matrix.js";
 
@@ -286,6 +287,69 @@ describe("denyAll propagates through allOf / anyOf", () => {
     const gate = allOf(denyAll(), requireAuth());
     expect(explainAccess(gate, { roles: ["admin"] }).decision).toBe("deny");
     expect(introspectCheck(gate).type).toBe("denied");
+  });
+});
+
+describe("a gate that also takes an API key says what a person needs, and which key passes", () => {
+  const gate = anyOf(requireOrgRole("owner", "admin"), requireServiceScope("write:products"));
+  const roles = ["owner", "admin"];
+
+  it("states the person's roles beside the key's scopes; the wire carries the roles", () => {
+    expect(describePermission(gate)).toEqual({
+      kind: "roles",
+      roles,
+      serviceScopes: ["write:products"],
+    });
+    expect(introspectCheck(gate)).toEqual({ type: "roles", roles });
+    const inShop = allOf(requireOrgMembership(), gate);
+    expect(introspectCheck(inShop)).toEqual({ type: "roles", roles });
+    expect(describePermission(inShop)).toEqual({
+      kind: "roles",
+      roles,
+      serviceScopes: ["write:products"],
+      conditional: true,
+    });
+  });
+
+  it("decides for a person, for a key, and stays open when nobody said which the caller is", () => {
+    const decide = (p: Parameters<typeof explainAccess>[1]) => explainAccess(gate, p).decision;
+    expect(decide({ orgRoles: ["admin"], serviceScopes: [] })).toBe("allow");
+    expect(decide({ orgRoles: ["member"], serviceScopes: [] })).toBe("deny");
+    expect(decide({ serviceScopes: ["write:products"] })).toBe("allow");
+    expect(decide({ serviceScopes: ["read:products"] })).toBe("deny");
+    expect(decide({ orgRoles: ["member"] })).toBe("conditional");
+    expect(decide(undefined)).toBe("conditional");
+  });
+
+  it("another branch may still refuse the key: a composed gate never promises it", () => {
+    const signedIn = allOf(requireAuth(), gate);
+    expect(explainAccess(signedIn, { serviceScopes: ["write:products"] }).decision).toBe(
+      "conditional",
+    );
+    expect(explainAccess(signedIn, { orgRoles: ["member"], serviceScopes: [] }).decision).toBe(
+      "deny",
+    );
+  });
+
+  it("membership or a key is still membership for a person", () => {
+    const either = anyOf(requireOrgMembership(), requireServiceScope("read:orders"));
+    expect(introspectCheck(either)).toEqual({ type: "member", roles: [] });
+    expect(explainAccess(either, { member: false, serviceScopes: [] }).decision).toBe("deny");
+  });
+
+  it("a branch any signed-in person passes, or only keys pass, is not narrowed to roles", () => {
+    const signedInOrKey = anyOf(requireAuth(), requireServiceScope("x"));
+    expect(describePermission(signedInOrKey)).toEqual({ kind: "authenticated" });
+    expect(describePermission(anyOf(signedInOrKey, requireOrgRole("admin")))).toEqual({
+      kind: "authenticated",
+    });
+    const keys = anyOf(requireServiceScope("x"), requireServiceScope("y"));
+    expect(describePermission(keys)).toEqual({ kind: "authenticated" });
+    expect(describePermission(anyOf(keys, requireOrgRole("admin")))).toEqual({
+      kind: "roles",
+      roles: ["admin"],
+      serviceScopes: ["x", "y"],
+    });
   });
 });
 

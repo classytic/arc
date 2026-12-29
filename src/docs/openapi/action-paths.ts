@@ -92,7 +92,8 @@ function emitMount(
   for (const a of subsetActions) {
     const perm = a.permissions as PermissionCheck | undefined;
     const roles = perm?._roles;
-    const roleStr = roles?.length ? ` — requires: ${roles.join(" or ")}` : "";
+    const keys = (perm?._serviceScopes ?? []).map((s) => `an API key with ${s}`);
+    const roleStr = roles?.length ? ` — requires: ${[...roles, ...keys].join(" or ")}` : "";
     const descStr = a.description ? ` — ${a.description}` : "";
     descLines.push(`- \`${a.name}\`${roleStr}${descStr}`);
   }

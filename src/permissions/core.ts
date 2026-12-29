@@ -503,6 +503,7 @@ export function allOf(...checks: PermissionCheck[]): PermissionCheck {
     const [rb] = roleBranches;
     if (rb?._roles?.length) check._roles = [...rb._roles];
     if (rb?._orgRoles?.length) check._orgRoles = [...rb._orgRoles];
+    if (rb?._serviceScopes?.length) check._serviceScopes = [...rb._serviceScopes];
   }
 
   // Scope-context is CONJUNCTIVE under allOf — every branch's required scope
@@ -546,7 +547,9 @@ export function allOf(...checks: PermissionCheck[]): PermissionCheck {
   // necessary-not-sufficient. Without this, `allOf(inner, requireAuth())` would
   // drop `inner`'s conditionality and `explainAccess` could report a false allow.
   const childConditional = checks.some((c) => c._conditional);
-  if (opaqueBranch || scopeConflict || childConditional) check._conditional = true;
+  // The other branches may refuse an API key the role branch admits (`requireAuth()` does), and no meta says so.
+  const keyUndecided = Boolean(check._serviceScopes?.length) && checks.length > 1;
+  if (opaqueBranch || scopeConflict || childConditional || keyUndecided) check._conditional = true;
 
   return check;
 }
@@ -593,6 +596,13 @@ export function anyOf(...checks: PermissionCheck[]): PermissionCheck {
   // One `denyAll()` among granting branches contributes nothing and must not
   // describe the union as denied.
   const closed = (c: PermissionCheck): boolean => Boolean(c._isDenied || c._deniedWhen?.());
+  // A branch only an API key passes admits no person, so it widens nobody's roles: the union states what a PERSON
+  // needs from the other branches, and the key scopes beside it (`_serviceScopes`).
+  const personal = checks.filter((c) => !isServiceOnly(c));
+  const describeKeys = (): void => {
+    const scopes = [...new Set(checks.flatMap((c) => c._serviceScopes ?? []))];
+    if (scopes.length > 0) check._serviceScopes = scopes;
+  };
   if (checks.length > 0 && checks.every((c) => c._isDenied)) {
     check._isDenied = true;
   } else if (checks.length > 0 && checks.every((c) => c._isDenied || c._deniedWhen)) {
@@ -604,10 +614,13 @@ export function anyOf(...checks: PermissionCheck[]): PermissionCheck {
     // everyone). So the public surface is row-filtered exactly when that
     // branch is — a later unfiltered public branch is never reached.
     if (checks.find((c) => c._isPublic)?._rowPolicy) check._rowPolicy = true;
-  } else if (checks.every((c) => (c._roles?.length ?? 0) > 0 || (c._orgRoles?.length ?? 0) > 0)) {
+  } else if (personal.length === 0) {
+    describeKeys();
+  } else if (personal.every((c) => (c._roles?.length ?? 0) > 0 || (c._orgRoles?.length ?? 0) > 0)) {
+    describeKeys();
     const roles = new Set<string>();
     const orgRoles = new Set<string>();
-    for (const c of checks) {
+    for (const c of personal) {
       for (const r of c._roles ?? []) roles.add(r);
       for (const r of c._orgRoles ?? []) orgRoles.add(r);
     }
@@ -620,10 +633,10 @@ export function anyOf(...checks: PermissionCheck[]): PermissionCheck {
     // can't report a false `allow`. Conservative by design: it also downgrades an
     // unconditional sibling branch to conditional (a single boolean can't say
     // "admin→allow, editor→conditional"); the precise fix is an expression AST.
-    if (checks.some((c) => c._conditional)) check._conditional = true;
+    if (personal.some((c) => c._conditional)) check._conditional = true;
     // Scope survives the union only when EVERY branch demands the same scope; a branch
     // that is scoped differently (or not at all) leaves a union no flat meta can state.
-    const scopes = checks.map((c) => c._scopeContext ?? {});
+    const scopes = personal.map((c) => c._scopeContext ?? {});
     const key = (s: Record<string, string | undefined>) =>
       JSON.stringify(Object.entries(s).sort(([a], [b]) => a.localeCompare(b)));
     const first = scopes[0] ?? {};
@@ -633,14 +646,15 @@ export function anyOf(...checks: PermissionCheck[]): PermissionCheck {
       check._conditional = true;
     }
   } else if (
-    checks.some(isMembershipGate) &&
-    checks.every((c) => isMembershipGate(c) || isPlainRoleGate(c))
+    personal.some(isMembershipGate) &&
+    personal.every((c) => isMembershipGate(c) || isPlainRoleGate(c))
   ) {
+    describeKeys();
     // "a member of the active org, OR one of these roles" — e.g. platform admin or branch staff.
     check._orgPermission = "membership";
     const roles = new Set<string>();
     const orgRoles = new Set<string>();
-    for (const c of checks) {
+    for (const c of personal) {
       for (const r of c._roles ?? []) roles.add(r);
       for (const r of c._orgRoles ?? []) orgRoles.add(r);
     }
@@ -650,6 +664,13 @@ export function anyOf(...checks: PermissionCheck[]): PermissionCheck {
 
   return check;
 }
+
+/** Only an API key / service identity passes: `requireServiceScope(...)`, or a union of nothing else. */
+const isServiceOnly = (c: PermissionCheck): boolean =>
+  (c._serviceScopes?.length ?? 0) > 0 &&
+  !c._roles?.length &&
+  !c._orgRoles?.length &&
+  !c._orgPermission;
 
 const isMembershipGate = (c: PermissionCheck): boolean =>
   c._orgPermission === "membership" && !c._conditional && !c._scopeContext;
