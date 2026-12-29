@@ -16,13 +16,17 @@
  *     bounded behind a slow client / L7 proxy. Writers that can pace
  *     themselves read `needsDrain` and await `drain()`.
  *   - heartbeat comments to keep intermediaries from idling the socket
- *   - single idempotent cleanup wired to client disconnect
+ *   - single idempotent cleanup wired to client disconnect, read from the
+ *     RESPONSE: a request emits `close` once its body has been read, so on a
+ *     POST it says nothing about the client
+ *   - line breaks in `data` become further `data:` lines (`sseFrame.ts`)
  *
  * Callers get `{ write, close }` and register teardown via `onCleanup` —
  * every other concern (auth, filtering, what to write) stays theirs.
  */
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { sseData, sseFieldValue } from "./sseFrame.js";
 import { forwardedStreamHeaders } from "./streaming.js";
 
 export interface SseStreamOptions {
@@ -64,6 +68,8 @@ export interface SseStream {
    * exceeded the backpressure budget (the connection was destroyed and the
    * stream is already cleaned up; stop writing). `true` means the frame was
    * accepted, possibly into the buffer: check {@link needsDrain} to pace a burst.
+   * `data` may hold line breaks: each line is its own `data:` field, which the
+   * client joins back. In `eventName` and `id` a line break becomes a space.
    */
   write(eventName: string, data: string, id?: string): boolean;
   /**
@@ -209,7 +215,7 @@ export function openSseStream(
 
   /** Ends the connection too: a keep-alive socket left idle would hold the server open. */
   const endForShutdown = (): void => {
-    if (needDrain) request.raw.destroy();
+    if (needDrain) reply.raw.destroy();
     else if (request.raw.httpVersionMajor < 2) {
       reply.raw.once("finish", () => request.raw.socket.end());
     }
@@ -218,8 +224,9 @@ export function openSseStream(
 
   const destroyOnBackpressure = (context: string): void => {
     // TCP backpressure / slow client past the budget: terminate instead of
-    // buffering unbounded memory behind L7 proxies.
-    request.raw.destroy(new Error(`SSE connection terminated: ${context} backpressure`));
+    // buffering unbounded memory behind L7 proxies. The response, not the request:
+    // destroying a request whose body was read leaves the connection open.
+    reply.raw.destroy(new Error(`SSE connection terminated: ${context} backpressure`));
     close();
   };
 
@@ -261,7 +268,9 @@ export function openSseStream(
   }, heartbeatMs);
 
   // Cleanup on client disconnect
-  request.raw.on("close", close);
+  reply.raw.on?.("close", close);
+  // The client left before this call: `close` has fired already. Later, so the caller's cleanups run.
+  if (reply.raw.destroyed) queueMicrotask(close);
 
   open?.closes.add(endForShutdown);
   // Shutdown already began: end once the caller has registered its cleanups.
@@ -269,11 +278,12 @@ export function openSseStream(
 
   return {
     write(eventName, data, id) {
-      const idField = id !== undefined ? `id: ${id}\n` : "";
-      return send(`${idField}event: ${eventName}\ndata: ${data}\n\n`, "slow client");
+      const idField = id !== undefined ? `id: ${sseFieldValue(id)}\n` : "";
+      const eventField = `event: ${sseFieldValue(eventName)}\n`;
+      return send(`${idField}${eventField}${sseData(data)}\n`, "slow client");
     },
     writeId(id) {
-      return send(`id: ${id}\n\n`, "slow client");
+      return send(`id: ${sseFieldValue(id)}\n\n`, "slow client");
     },
     get needsDrain() {
       return needDrain && !closed;

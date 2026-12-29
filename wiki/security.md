@@ -2,7 +2,7 @@
 
 **Summary**: Run through this list whenever you touch auth, permissions, MCP, events, or data handling.
 **Sources**: AGENTS.md §12.
-**Last updated**: 2026-04-21.
+**Last updated**: 2026-12-29.
 
 ---
 
@@ -14,6 +14,8 @@
 - [ ] MCP auth: tools enforce same permissions as REST endpoints. See [[mcp]].
 - [ ] Session ownership: validate session belongs to requesting user. See [[auth]].
 - [ ] Body sanitization: immutable fields stripped on update. See [[core]].
+- [ ] No decision from `request.url`: it is raw (`/%61dmin` routes to `/admin`). Use a route hook or `request.routeOptions.url`.
+- [ ] WebSocket: `Origin` checked before the upgrade, frames capped by `maxPayload`. See [[plugins]].
 - [ ] Rate limiting: scoped per tenant when multi-tenant. See [[plugins]].
 - [ ] Idempotency: body hash prevents replay with different payloads. See [[plugins]].
 - [ ] Webhook signatures: verify against `req.rawBody`, not parsed `req.body`. See [[gotchas]] #14.

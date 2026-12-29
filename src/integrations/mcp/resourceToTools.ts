@@ -54,7 +54,7 @@ import {
   idempotencyStoreOf,
   rateLimitedResult,
 } from "./http-parity.js";
-import { buildInputSchema, deriveFieldRulesFromAdapter, getAdapterBodies } from "./input-schema.js";
+import { buildInputSchema, getAdapterBodies } from "./input-schema.js";
 import { buildRouteInputSchema, routeActionArms } from "./route-input-schema.js";
 import {
   createCustomRouteHandler,
@@ -126,19 +126,14 @@ export function resourceToTools(
   const hideFields =
     storeHidden.length > 0 ? [...(config.hideFields ?? []), ...storeHidden] : config.hideFields;
 
-  const explicitFieldRules = resource.schemaOptions?.fieldRules as
+  const fieldRules = resource.schemaOptions?.fieldRules as
     | Record<string, FieldRuleEntry>
     | undefined;
   const hiddenFields = resource.schemaOptions?.hiddenFields;
   const readonlyFields = resource.schemaOptions?.readonlyFields;
 
-  // DX fallback chain when the user didn't supply explicit fieldRules:
-  //   1. Pull the adapter's generated body schemas once, used two ways:
-  //      a) `jsonSchemaToZodShape` for create/update (high-fidelity)
-  //      b) `deriveFieldRulesFromAdapter` for the list/filter path
-  //   2. If the user DID supply fieldRules, those win.
-  const adapterBodies = explicitFieldRules ? undefined : getAdapterBodies(resource);
-  const fieldRules = explicitFieldRules ?? deriveFieldRulesFromAdapter(resource);
+  // The schemas HTTP validates with; `fieldRules` are layered on them, never a replacement.
+  const adapterBodies = getAdapterBodies(resource);
 
   const filterableFields =
     resource.schemaOptions?.filterableFields ?? resource.queryParser?.allowedFilterFields;

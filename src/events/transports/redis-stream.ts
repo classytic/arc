@@ -8,7 +8,7 @@
  *
  * @example
  * ```typescript
- * import { RedisStreamTransport } from '@classytic/arc/events';
+ * import { RedisStreamTransport } from '@classytic/arc/events/redis-stream';
  * import Redis from 'ioredis';
  *
  * const transport = new RedisStreamTransport(new Redis(), {

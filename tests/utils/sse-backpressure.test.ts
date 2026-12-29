@@ -27,6 +27,7 @@ import { openSseStream, type SseStream } from "../../src/utils/sseStream.js";
 
 /** A `reply.raw` stand-in whose buffer the test fills and drains by hand. */
 function fakeReply() {
+  const destroyed: Error[] = [];
   const raw = Object.assign(new EventEmitter(), {
     chunks: [] as string[],
     accept: true,
@@ -41,14 +42,9 @@ function fakeReply() {
     end() {
       raw.writableEnded = true;
     },
+    destroy: (err: Error) => destroyed.push(err),
   });
-  const destroyed: Error[] = [];
-  const request = {
-    raw: {
-      on: () => {},
-      destroy: (err: Error) => destroyed.push(err),
-    },
-  };
+  const request = { raw: {} };
   const reply = { hijack() {}, getHeaders: () => ({}), raw };
   return { raw, reply, request, destroyed };
 }

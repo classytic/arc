@@ -105,6 +105,15 @@ export interface WebSocketPluginOptions {
   heartbeatInterval?: number;
   /** Custom authentication function for WebSocket upgrade */
   authenticate?: (request: unknown) => Promise<AuthResult | null>;
+  /**
+   * Web origins that may open a socket, e.g. `['https://app.example.com']`. A browser lets any page
+   * connect and sends the user's cookies along, so another site's page is refused with 403 before
+   * the upgrade. Clients that send no `Origin` header and pages on the server's own host always pass.
+   *
+   * Default: the origins the app's CORS policy allows. A policy that accepts any origin without
+   * `credentials: true` admits only connections that carry no cookie. `'*'` turns the check off.
+   */
+  allowedOrigins?: readonly string[] | "*";
   /** Max clients per resource subscription (default: 10000) */
   maxClientsPerRoom?: number;
   /**
@@ -119,7 +128,11 @@ export interface WebSocketPluginOptions {
    * Called before every subscribe. If not provided, all rooms are allowed.
    */
   roomPolicy?: (client: WebSocketClient, room: string) => boolean | Promise<boolean>;
-  /** Maximum message size in bytes from client (default: 16384 = 16KB). Messages exceeding this are dropped. */
+  /**
+   * Maximum message size in bytes from client (default: 16384 = 16KB). Messages exceeding this are
+   * dropped. A frame over 1 MiB (or over this limit, when it is higher) closes the connection unread;
+   * if you register `@fastify/websocket` yourself, set its `options.maxPayload` for that.
+   */
   maxMessageBytes?: number;
   /** Maximum subscriptions per client (default: 100). Prevents resource exhaustion. */
   maxSubscriptionsPerClient?: number;

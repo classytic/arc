@@ -19,6 +19,7 @@
 import { Readable } from "node:stream";
 import { finished } from "node:stream/promises";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { sseData } from "./sseFrame.js";
 
 /**
  * Canonical SSE headers for AI-SDK-style UI message streams.
@@ -64,7 +65,8 @@ export interface PipeUIMessageStreamOptions {
  *
  * - Sets {@link UI_MESSAGE_STREAM_HEADERS} (or the caller's override)
  *   before the first chunk.
- * - Writes each chunk as `data: ${JSON.stringify(chunk)}\n\n`.
+ * - Writes each chunk as `data: ${JSON.stringify(chunk)}\n\n`; a string chunk goes out
+ *   as is, each of its lines on a `data:` line of its own.
  * - Cancels the source and closes the reply when the client disconnects.
  * - Resolves once the stream is fully written, or once the client disconnects,
  *   so cleanup placed after the call always runs.
@@ -133,7 +135,7 @@ export async function pipeUIMessageStreamToReply(
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
-        yield `data: ${serialize(value)}\n\n`;
+        yield `${sseData(serialize(value))}\n`;
       }
     } catch (err) {
       // Surface as a final SSE error frame so the client sees a structured

@@ -10,7 +10,7 @@
  * app instances (e.g., in tests) would share state.
  *
  * @example
- * import { arcCorePlugin } from '@classytic/arc';
+ * import { arcCorePlugin } from '@classytic/arc/plugins';
  *
  * const app = Fastify();
  * await app.register(arcCorePlugin);

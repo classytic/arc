@@ -20,7 +20,7 @@
  */
 
 import { z } from "zod";
-import { compilePattern } from "../../core/schemaIRZod.js";
+import { compilePattern, jsonSchemaNodeToZod } from "../../core/schemaIRZod.js";
 
 // ============================================================================
 // Types
@@ -53,8 +53,11 @@ export interface FieldRulesToZodOptions {
 /** Single field rule entry from Arc's schemaOptions.fieldRules */
 export interface FieldRuleEntry {
   type?: string;
+  /** Element JSON Schema of a `type: "array"` field. */
+  items?: Record<string, unknown>;
   required?: boolean;
   systemManaged?: boolean;
+  readonly?: boolean;
   hidden?: boolean;
   immutable?: boolean;
   immutableAfterCreate?: boolean;
@@ -134,7 +137,7 @@ export function fieldRulesToZod(
   fieldRules: Record<string, FieldRuleEntry> | undefined,
   options: FieldRulesToZodOptions = {},
 ): Record<string, z.ZodType> {
-  const { mode = "create", hiddenFields = [], readonlyFields = [], extraHideFields = [] } = options;
+  const { mode = "create" } = options;
 
   if (mode === "list") {
     return buildListShape(fieldRules, options);
@@ -142,14 +145,11 @@ export function fieldRulesToZod(
 
   if (!fieldRules) return {};
 
-  const allHidden = new Set([...hiddenFields, ...extraHideFields]);
-  const allReadonly = new Set(readonlyFields);
+  const refused = bodyFieldsNotOffered(fieldRules, mode, options);
   const shape: Record<string, z.ZodType> = {};
 
   for (const [name, rule] of Object.entries(fieldRules)) {
-    if (rule.systemManaged || rule.hidden || allHidden.has(name)) continue;
-    if (allReadonly.has(name)) continue;
-    if (mode === "update" && rule.immutable) continue;
+    if (refused.has(name)) continue;
 
     if (mode === "update") {
       shape[name] = buildFieldSchema(rule, name).optional();
@@ -163,6 +163,27 @@ export function fieldRulesToZod(
   return shape;
 }
 
+/**
+ * Fields a create / update tool never offers: hidden from the caller, or stripped from the body by
+ * `BodySanitizer` (`systemManaged`, `readonly`, and on update `immutable` / `immutableAfterCreate`).
+ */
+export function bodyFieldsNotOffered(
+  fieldRules: Record<string, FieldRuleEntry> | undefined,
+  mode: "create" | "update",
+  options: Pick<FieldRulesToZodOptions, "hiddenFields" | "readonlyFields" | "extraHideFields">,
+): Set<string> {
+  const refused = new Set([
+    ...(options.hiddenFields ?? []),
+    ...(options.extraHideFields ?? []),
+    ...(options.readonlyFields ?? []),
+  ]);
+  for (const [name, rule] of Object.entries(fieldRules ?? {})) {
+    const immutable = mode === "update" && (rule.immutable || rule.immutableAfterCreate);
+    if (rule.hidden || rule.systemManaged || rule.readonly || immutable) refused.add(name);
+  }
+  return refused;
+}
+
 // ============================================================================
 // Internal
 // ============================================================================
@@ -173,7 +194,9 @@ export function fieldRulesToZod(
  */
 function buildFieldSchema(rule: FieldRuleEntry, name: string, applyDefault = false): z.ZodType {
   let schema: z.ZodType;
-  if (rule.enum?.length) {
+  if (rule.type === "array") {
+    schema = z.array(arrayElement(rule, name));
+  } else if (rule.enum?.length) {
     schema = z.enum(rule.enum as [string, ...string[]]);
   } else if (rule.type === "number" || rule.type === "integer") {
     let n: z.ZodNumber | z.ZodNumberFormat = rule.type === "integer" ? z.int() : z.number();
@@ -193,6 +216,26 @@ function buildFieldSchema(rule: FieldRuleEntry, name: string, applyDefault = fal
   return rule.description ? schema.describe(rule.description) : schema;
 }
 
+/**
+ * What each element of an array field must be: the rule's `items`, narrowed by its value
+ * constraints (`enum`, `pattern`, `min`…), which on a list describe an element, as in repo-core.
+ */
+function arrayElement(rule: FieldRuleEntry, name: string): z.ZodType {
+  const constraints = {
+    enum: rule.enum,
+    pattern: rule.pattern,
+    minLength: rule.minLength,
+    maxLength: rule.maxLength,
+    minimum: rule.min,
+    maximum: rule.max,
+  };
+  const declared = Object.fromEntries(Object.entries(constraints).filter(([, v]) => v != null));
+  return jsonSchemaNodeToZod(
+    { ...declared, ...rule.items },
+    { path: `${name}[]`, applyDefault: false },
+  );
+}
+
 /** Map an Arc field type with no constraints of its own to its base Zod type. */
 function typeToZod(type: string | undefined): z.ZodType {
   switch (type) {
@@ -206,8 +249,6 @@ function typeToZod(type: string | undefined): z.ZodType {
       return z.boolean();
     case "date":
       return z.string().describe("ISO 8601 date string");
-    case "array":
-      return z.array(z.any());
     case "object":
       return z.record(z.string(), z.any());
     default:

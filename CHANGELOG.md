@@ -6,6 +6,7 @@ Release **index** — one line per minor, newest first. Full notes + migration s
 
 | Version | Headline |
 |---|---|
+| [2.64.0](changelog/v2.md#2640) | ⚠ WebSocket refuses pages from other sites (`allowedOrigins`, default = the CORS policy) and frames over 1 MiB, ⚠ MCP create/update tools take the body HTTP takes; MCP host check covers encoded paths; POST SSE, stream shutdown and MCP CORS fixed |
 | [2.63.0](changelog/v2.md#2630) | the outbox relay recovers by itself after a slow delivery, a slow claim or a clock move; `onError` kind `publish_overdue` |
 | [2.62.0](changelog/v2.md#2620) | ⚠ field rules follow dotted paths (`lines.cost`) and a path that cannot match refuses at boot; a public caller is not told a field it may not read; Better Auth peers `>=1.7.31` |
 | [2.61.0](changelog/v2.md#2610) | ⚠ cleanup recipes declare their `parameters` (closed JSON Schema subset) and the service refuses anything else, ⚠ `confirmationPhrase` moves from the plan draft to the recipe; retry of a run with excluded steps fixed |

@@ -2,7 +2,7 @@
 
 **Status**: PROPOSED (2026-12-07). Research note, plan only. Read-only study of arc 2.57.0
 (working tree), its consumer `D:/projects/ecom/commerce`, and five reference trees:
-vercel-labs UI SDK (`E:/repos/ui`), Next.js (`E:/work/learning-resources/next.js`, HEAD
+vercel-labs UI SDK (`E:/repos/dev/ui/vercel-ui`), Next.js (`E:/repos/dev/web/next.js`, HEAD
 `0057522a088`), Fastify, Hono and FastAPI (`E:/work/learning-resources/*`).
 
 **Thesis**: arc already prevents more wrong code at boot than any of the five references.

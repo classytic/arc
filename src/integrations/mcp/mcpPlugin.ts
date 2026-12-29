@@ -24,7 +24,13 @@
  * ```
  */
 
-import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
+import type {
+  FastifyInstance,
+  FastifyPluginAsync,
+  FastifyReply,
+  FastifyRequest,
+  onRequestAsyncHookHandler,
+} from "fastify";
 import fp from "fastify-plugin";
 import {
   createMemoryResourceRateLimiter,
@@ -33,6 +39,7 @@ import {
 } from "../../permissions/resourceRateLimit.js";
 import { clientAddress } from "../../scope/clientAddress.js";
 import { declareRuntimeCapability } from "../../utils/runtimeCapabilities.js";
+import { forwardedStreamHeaders } from "../../utils/streaming.js";
 import {
   fromSdkAuthInfo,
   isBetterAuth,
@@ -205,16 +212,10 @@ const mcpPluginImpl: FastifyPluginAsync<McpPluginOptions> = async (fastify, opti
   // every tool, from any website. A `Host` the server does not expect is the
   // signal, so checking it is what breaks the chain.
   //
-  // The URL check below is LOAD-BEARING, not defensive. This plugin is wrapped
-  // in `fp()`, which skips encapsulation — so `addHook` here registers on the
-  // PARENT scope and fires for every route in the app, including ones arc does
-  // not own. Verified, not assumed: a probe app with an unrelated `/unrelated`
-  // route saw this hook fire on it. Delete the prefix test and every route in
-  // the host application inherits MCP's Host policy.
-  //
-  // `request.url` is the right thing to test because `fp()` also discards the
-  // register prefix — `app.register(mcpPlugin, { prefix: '/api' })` still mounts
-  // at `/mcp`, so the plugin-local `prefix` IS the live path.
+  // Attached to the MCP routes themselves, never app-wide: `fp()` skips
+  // encapsulation, so `fastify.addHook` here would give every route in the host
+  // app MCP's Host policy, and telling the routes apart by `request.url` lets
+  // `/%6dcp` through, which the router serves as `/mcp`.
   //
   // `${prefix}/health` is deliberately EXEMPT. It is the liveness surface, and
   // probes (k8s, load balancers) send a `Host` nobody can enumerate in advance —
@@ -231,6 +232,7 @@ const mcpPluginImpl: FastifyPluginAsync<McpPluginOptions> = async (fastify, opti
   const rebindOption = options.dnsRebindingProtection;
   const rebindEnabled =
     rebindOption === undefined ? options.auth === false : rebindOption !== false;
+  let hostGuard: onRequestAsyncHookHandler | undefined;
   if (rebindEnabled) {
     const { validateHostHeader, validateOriginHeader, localhostAllowedHostnames } = await import(
       "@modelcontextprotocol/server"
@@ -239,10 +241,7 @@ const mcpPluginImpl: FastifyPluginAsync<McpPluginOptions> = async (fastify, opti
     const allowedHosts = cfg.allowedHosts ?? localhostAllowedHostnames();
     const allowedOrigins = cfg.allowedOrigins ?? allowedHosts;
 
-    const healthPath = `${prefix}/health`;
-    fastify.addHook("onRequest", async (request, reply) => {
-      if (!request.url.startsWith(prefix)) return;
-      if (request.url.split("?")[0] === healthPath) return;
+    hostGuard = async (request, reply) => {
       const host = validateHostHeader(request.headers.host, allowedHosts);
       if (!host.ok) {
         // 403 with the JSON-RPC error envelope MCP clients parse, matching the
@@ -258,7 +257,7 @@ const mcpPluginImpl: FastifyPluginAsync<McpPluginOptions> = async (fastify, opti
           .code(403)
           .send({ jsonrpc: "2.0", error: { code: -32000, message: origin.message }, id: null });
       }
-    });
+    };
   }
 
   // ── Health endpoint — no MCP protocol needed ──
@@ -289,14 +288,10 @@ const mcpPluginImpl: FastifyPluginAsync<McpPluginOptions> = async (fastify, opti
     options.auth && options.authCacheTtlMs !== 0
       ? new McpAuthCache({ ttlMs: options.authCacheTtlMs })
       : undefined;
-  await registerRoutes(
-    fastify,
-    prefix,
-    options,
-    createServerInstance,
-    nodeSdk.toNodeHandler,
+  await registerRoutes(fastify, prefix, options, createServerInstance, nodeSdk.toNodeHandler, {
     authCache,
-  );
+    hostGuard,
+  });
 
   // ── 8. Decorate ──
   // A single fastify instance can register mcpPlugin multiple times (e.g.
@@ -344,27 +339,41 @@ async function registerRoutes(
   options: McpPluginOptions,
   createServer: (authRef: AuthRef) => Promise<McpServerInstance>,
   toNodeHandler: NodeModule["toNodeHandler"],
-  authCache?: McpAuthCache,
+  guards: {
+    authCache: McpAuthCache | undefined;
+    hostGuard: onRequestAsyncHookHandler | undefined;
+  },
 ): Promise<void> {
+  const { authCache, hostGuard } = guards;
+  const routeOptions = hostGuard ? { onRequest: hostGuard } : {};
   const { createMcpHandler } = await import("@modelcontextprotocol/server");
   const onerror = (err: Error) => fastify.log.error({ err }, "mcpPlugin: MCP request failed");
   // A 2025 client (the SDK client's default handshake) is served by the same factory, statelessly.
   // The factory runs once per request; arc's identity reaches it through the
   // SDK's `authInfo` pass-through rather than a shared mutable ref.
-  const handler = createMcpHandler(
-    ({ authInfo, requestInfo }) => {
-      const clientAddress = requestInfo?.headers.get(MCP_CLIENT_ADDRESS_HEADER) ?? undefined;
-      return createServer({
-        current: fromSdkAuthInfo(authInfo),
-        ...(clientAddress ? { clientAddress } : {}),
-      });
-    },
-    { legacy: "stateless", onerror, logger: toSdkLogger(fastify.log) },
-  );
-  const serve = toNodeHandler(handler, { onerror });
-  fastify.addHook("onClose", async () => handler.close());
+  const createHandler = () =>
+    createMcpHandler(
+      ({ authInfo, requestInfo }) => {
+        const clientAddress = requestInfo?.headers.get(MCP_CLIENT_ADDRESS_HEADER) ?? undefined;
+        return createServer({
+          current: fromSdkAuthInfo(authInfo),
+          ...(clientAddress ? { clientAddress } : {}),
+        });
+      },
+      { legacy: "stateless", onerror, logger: toSdkLogger(fastify.log) },
+    );
+  // A subscription stream never ends by itself, and Fastify waits for open connections before any
+  // `onClose` hook, so it must end in `preClose`. The SDK's `close()` also aborts running calls;
+  // on a handler of their own, subscriptions end there while the calls finish.
+  // Test: tests/integrations/mcp/mcp-shutdown.test.ts.
+  const calls = createHandler();
+  const subscriptions = createHandler();
+  const serveCall = toNodeHandler(calls, { onerror });
+  const serveSubscription = toNodeHandler(subscriptions, { onerror });
+  fastify.addHook("preClose", async () => subscriptions.close());
+  fastify.addHook("onClose", async () => calls.close());
 
-  fastify.post(prefix, async (request, reply) => {
+  fastify.post(prefix, routeOptions, async (request, reply) => {
     const headers = request.headers as Record<string, string | undefined>;
     const authResult = await resolveMcpAuth(headers, options.auth ?? false, authCache);
     if (!authResult && options.auth) return sendUnauthorized(fastify, options, request, reply);
@@ -375,7 +384,17 @@ async function registerRoutes(
     const raw = authResult
       ? Object.assign(request.raw, { auth: toSdkAuthInfo(authResult, headers) })
       : request.raw;
-    await serve(raw, reply.raw, request.body);
+    // The SDK writes to the raw response, past Fastify's own header step: without
+    // these a browser client on an allowed origin cannot read the answer.
+    for (const [name, value] of Object.entries(forwardedStreamHeaders(reply))) {
+      reply.raw.setHeader(name, value);
+    }
+    const subscription = isSubscription(request.body);
+    // Ends the connection with the stream: left idle on keep-alive it would hold a shutdown too.
+    if (subscription && request.raw.httpVersionMajor < 2) {
+      reply.raw.once("finish", () => request.raw.socket.end());
+    }
+    await (subscription ? serveSubscription : serveCall)(raw, reply.raw, request.body);
   });
 
   // Stateless on every revision: POST only.
@@ -391,8 +410,13 @@ async function registerRoutes(
         },
         id: null,
       });
-  fastify.get(prefix, methodNotAllowed);
-  fastify.delete(prefix, methodNotAllowed);
+  fastify.get(prefix, routeOptions, methodNotAllowed);
+  fastify.delete(prefix, routeOptions, methodNotAllowed);
+}
+
+/** `subscriptions/listen`: the one MCP request whose answer is a stream that stays open. */
+function isSubscription(body: unknown): boolean {
+  return (body as { method?: unknown } | null | undefined)?.method === "subscriptions/listen";
 }
 
 /** 401 in the JSON-RPC envelope; Better Auth adds the RFC 9728 challenge. */

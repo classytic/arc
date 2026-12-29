@@ -25,7 +25,8 @@ import { ARC_ERROR_CODES } from "@classytic/repo-core/errors";
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
 import { createError, ForbiddenError, NotFoundError } from "../utils/errors.js";
-import { forwardedStreamHeaders, promoteStreamTokenToHeader } from "../utils/streaming.js";
+import { endSseStreamsOnShutdown, openSseStream } from "../utils/sseStream.js";
+import { promoteStreamTokenToHeader } from "../utils/streaming.js";
 
 // ============================================================================
 // Types (structural, so the subpath imports without streamline installed)
@@ -311,6 +312,9 @@ export function isStreamTerminal(
 // Plugin Implementation
 // ============================================================================
 
+/** SSE comment interval on a run stream; below the idle timeout of common proxies. */
+const STREAM_HEARTBEAT_MS = 15_000;
+
 const streamlinePluginImpl: FastifyPluginAsync<StreamlinePluginOptions> = async (
   fastify: FastifyInstance,
   options: StreamlinePluginOptions,
@@ -327,6 +331,8 @@ const streamlinePluginImpl: FastifyPluginAsync<StreamlinePluginOptions> = async 
     permissions: perms,
     idempotency,
   } = options;
+
+  if (enableStreaming) endSseStreamsOnShutdown(fastify);
 
   // fp-wrapped, so Fastify does not apply `prefix` itself — routes add it here.
   const routeScope = prefix;
@@ -824,72 +830,25 @@ const streamlinePluginImpl: FastifyPluginAsync<StreamlinePluginOptions> = async 
             throw new NotFoundError("Workflow run", runId);
           }
 
-          reply.raw.writeHead(200, {
-            "Content-Type": "text/event-stream",
-            "Cache-Control": "no-cache",
-            Connection: "keep-alive",
-            // Defeat proxy buffering (nginx) so events aren't held back.
-            "X-Accel-Buffering": "no",
-            // Carry over CORS / Vary headers @fastify/cors set on the reply — the
-            // raw writeHead bypasses Fastify's onSend chain, so a cross-origin
-            // EventSource would otherwise get no Access-Control-Allow-Origin.
-            ...forwardedStreamHeaders(reply),
-          });
-          // Node holds the head until the first body write; without a flush a
-          // client connecting during a long step never sees `onopen`.
-          reply.raw.flushHeaders();
-
           const compensates = hasCompensation(wf);
           const listeners: Array<{ event: string; fn: (...args: unknown[]) => void }> = [];
-          let closed = false;
-          let heartbeat: ReturnType<typeof setInterval> | undefined;
-
-          const send = (event: string, data: unknown) => {
-            if (closed) return;
-            try {
-              reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-            } catch {
-              // Client disconnected
-              cleanup();
-            }
-          };
-
-          const cleanup = () => {
-            if (closed) return;
-            closed = true;
-            if (heartbeat) clearInterval(heartbeat);
-            for (const { event, fn } of listeners) {
-              wf.container?.eventBus.off(event, fn);
-            }
+          const snapshot = JSON.stringify(run);
+          const stream = openSseStream(request, reply, { heartbeatMs: STREAM_HEARTBEAT_MS });
+          stream.onCleanup(() => {
+            for (const { event, fn } of listeners) wf.container?.eventBus.off(event, fn);
             listeners.length = 0;
-            try {
-              reply.raw.end();
-            } catch {
-              // Already ended
-            }
-          };
+          });
 
           // Snapshot first, so a mid-run subscriber sees current state without
           // waiting for the next transition.
-          send("workflow:snapshot", run);
+          if (!stream.write("workflow:snapshot", snapshot)) return;
 
           // Already terminal: no more events will fire — close after the snapshot.
           const runStatus = (run as { status?: string }).status;
           if (runStatus && isStreamTerminal(runStatus, compensates, "status")) {
-            cleanup();
+            stream.close();
             return;
           }
-
-          // SSE comment heartbeat: survives idle-timeout proxies, invisible to EventSource.
-          heartbeat = setInterval(() => {
-            if (closed) return;
-            try {
-              reply.raw.write(`: ping\n\n`);
-            } catch {
-              cleanup();
-            }
-          }, 15_000);
-          (heartbeat as { unref?: () => void }).unref?.();
 
           for (const eventName of [...STREAMLINE_BUS_EVENTS, ...STREAMLINE_STREAM_EVENTS]) {
             const fn = (payload: unknown) => {
@@ -897,17 +856,21 @@ const streamlinePluginImpl: FastifyPluginAsync<StreamlinePluginOptions> = async 
               // Engine telemetry has no runId — deliver it on every stream of the workflow.
               const isRunEvent = typeof p?.runId === "string";
               if (isRunEvent && p.runId !== runId) return;
-              send(eventName, p);
+              try {
+                stream.write(eventName, JSON.stringify(p));
+              } catch {
+                // Not serializable: end this stream, never throw into the engine that emitted it.
+                stream.close();
+                return;
+              }
 
               if (p?.runId === runId && isStreamTerminal(eventName, compensates, "event")) {
-                cleanup();
+                stream.close();
               }
             };
             wf.container?.eventBus.on(eventName, fn);
             listeners.push({ event: eventName, fn });
           }
-
-          request.raw.on("close", cleanup);
         },
       );
     }

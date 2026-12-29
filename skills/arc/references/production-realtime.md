@@ -74,6 +74,12 @@ await hub.attach(openSseStream(req, reply), ctx, lastEventIdOf(req));
 - Gap over `maxReplay` (500) → `gap_too_large`; `CursorExpiredError` → `cursor_expired`; invalid or ahead → `cursor_invalid`. Other store errors close with no frame.
 - mongokit `compactSuperseded` keeps only the latest entry per doc, so replay yields latest state; a foreign cursor throws there, so set `isValidCursor`.
 
+## WebSocket: origins and frame size
+
+- `websocketPlugin` answers 403 to a page from another site (browsers send cookies with the upgrade and CORS does not apply). No `Origin` and the same host always pass; otherwise the app's `cors` policy decides, or `allowedOrigins: ['https://app.example.com']` in its place (`'*'` = off). Event gateway: `ws: { allowedOrigins }`.
+- A front end that gets 403: add its origin to `cors.origin` or `allowedOrigins`; behind a proxy that rewrites `Host`, set `trustProxy`.
+- Over `maxMessageBytes` (16 KiB) → an error message; over 1 MiB (or `maxMessageBytes`, when higher) → the socket closes unread. Registering `@fastify/websocket` yourself: set `options.maxPayload`.
+
 ## Streaming custom routes
 
 ```typescript
@@ -92,5 +98,5 @@ routes: [{
 ```
 
 - `preAuth` handlers run before authentication; use them to promote `?token=` because `EventSource` cannot set headers. `promoteStreamTokenToHeader(request, 'token')` from `@classytic/arc/utils` does this safely (no-op when `Authorization` exists, token still fully authenticated).
-- `openSseStream` (utils) takes over the socket after every gate has passed; no JSON error can be sent afterwards.
+- `openSseStream` (utils) takes over the socket after every gate has passed; no JSON error can be sent afterwards. It works on any method, POST included; line breaks in `data` are safe.
 - Edge `toFetchHandler` cannot stream.

@@ -6,6 +6,8 @@
  * connection to `handleConnection`. The real logic lives in the submodules:
  *
  *   - `room-manager.ts` — subscription bookkeeping + broadcast
+ *   - `server.ts`       — the `ws` server and its frame cap
+ *   - `origin.ts`       — which web pages may connect (checked before the upgrade)
  *   - `auth.ts`         — single auth boundary for handshake + re-auth
  *   - `connection.ts`   — per-socket lifecycle
  *   - `event-bridge.ts` — bus → rooms + stats route
@@ -15,17 +17,19 @@
  * keeps each unit focused, typed, and individually testable.
  */
 
-import type { FastifyInstance, FastifyPluginAsync } from "fastify";
+import type { FastifyInstance, FastifyPluginAsync, preHandlerAsyncHookHandler } from "fastify";
 import fp from "fastify-plugin";
 import { declareRuntimeCapability } from "../../utils/runtimeCapabilities.js";
 import { LocalWebSocketAdapter } from "./adapter.js";
 import type { ConnectionContext } from "./connection.js";
 import { handleConnection } from "./connection.js";
 import { registerStatsRoute, wireResourceEvents } from "./event-bridge.js";
+import { createOriginGuard } from "./origin.js";
 import { createTruncator, DEFAULT_MAX_OUTBOUND_BYTES } from "./outbound-truncate.js";
 import { PushRefRegistry } from "./pushref-registry.js";
 import { RoomManager } from "./room-manager.js";
 import { safeAsync } from "./safe-async.js";
+import { ensureWebSocketServer } from "./server.js";
 import type { WebSocketPluginOptions } from "./types.js";
 
 // Minimal socket/request shape that @fastify/websocket hands to the route
@@ -53,6 +57,7 @@ const websocketPluginImpl: FastifyPluginAsync<WebSocketPluginOptions> = async (
     resources = [],
     heartbeatInterval = 30000,
     authenticate: customAuth,
+    allowedOrigins,
     maxClientsPerRoom = 10000,
     roomPolicy,
     maxMessageBytes = 16384,
@@ -75,19 +80,9 @@ const websocketPluginImpl: FastifyPluginAsync<WebSocketPluginOptions> = async (
   // truncator; no module state is shared between them.
   const truncate = createTruncator(maxOutboundBytes);
 
-  // Auto-register @fastify/websocket if the host hasn't done it yet, so
-  // websocketPlugin works standalone (same as event-gateway does).
-  if (!fastify.hasDecorator("websocketServer")) {
-    try {
-      const wsPlugin = await import("@fastify/websocket");
-      await fastify.register(wsPlugin.default ?? wsPlugin);
-    } catch {
-      throw new Error(
-        "[arc-websocket] WebSocket support requires @fastify/websocket.\n" +
-          "Install it: npm install @fastify/websocket",
-      );
-    }
-  }
+  const originGuard = createOriginGuard(fastify, allowedOrigins);
+  // Registers @fastify/websocket if the host hasn't, so websocketPlugin works standalone.
+  await ensureWebSocketServer(fastify, maxMessageBytes);
 
   // Fail-closed: throw early if auth required but no authenticator available.
   // This is the ONLY place this check belongs — `connection.ts` trusts that
@@ -315,12 +310,16 @@ const websocketPluginImpl: FastifyPluginAsync<WebSocketPluginOptions> = async (
   // the handler shape leaks `any` outward.
   type WsRouteRegistrar = (
     path: string,
-    opts: { websocket: true },
+    opts: { websocket: true; preHandler: preHandlerAsyncHookHandler },
     handler: (socket: WsSocketLike, request: unknown) => unknown,
   ) => void;
-  (fastify.get as WsRouteRegistrar)(path, { websocket: true }, async (socket, request) => {
-    await handleConnection(ctx, socket, request);
-  });
+  (fastify.get as WsRouteRegistrar)(
+    path,
+    { websocket: true, preHandler: originGuard },
+    async (socket, request) => {
+      await handleConnection(ctx, socket, request);
+    },
+  );
 
   // Register the optional stats endpoint.
   registerStatsRoute(fastify, rooms, path, exposeStats);

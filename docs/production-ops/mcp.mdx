@@ -25,8 +25,8 @@ This auto-generates up to 5 CRUD tools per resource. Tool handlers call `BaseCon
 |------|-------|-------------|
 | `{name}_list` | Pagination + filterable fields | read-only |
 | `{name}_get` | `{ id }` | read-only |
-| `{name}_create` | Required + optional fields from `fieldRules` | not destructive, not idempotent |
-| `{name}_update` | `{ id }` + optional fields | destructive, idempotent |
+| `{name}_create` | The create body: the adapter's schema with `fieldRules` applied | not destructive, not idempotent |
+| `{name}_update` | `{ id }` + the update body, every field optional | destructive, idempotent |
 | `{name}_delete` | `{ id }` | destructive, idempotent |
 
 Actions are `{name}_{action}`, custom routes `{name}_{operation}`, aggregations `{name}_aggregation_{aggregation}`. `defineResource({ mcp: { name } })` renames the `{name}` segment; `mcp: { name, title }` on an action, route or aggregation names that tool and sets its display name.

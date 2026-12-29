@@ -12,7 +12,7 @@
  * Essential for Kubernetes deployments.
  *
  * @example
- * import { gracefulShutdownPlugin } from '@classytic/arc';
+ * import { gracefulShutdownPlugin } from '@classytic/arc/plugins';
  *
  * // Production, behind a load balancer
  * await fastify.register(gracefulShutdownPlugin, {

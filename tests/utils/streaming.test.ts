@@ -83,6 +83,22 @@ describe("pipeUIMessageStreamToReply", () => {
     expect(res.body).toBe("data: one\n\ndata: two\n\n");
   });
 
+  it("a string chunk with line breaks stays one event", async () => {
+    app = Fastify({ logger: false });
+    app.get("/s", async (_req, reply) => {
+      const stream = new ReadableStream<string>({
+        start(c) {
+          c.enqueue("one\n\nevent: forged");
+          c.close();
+        },
+      });
+      await pipeUIMessageStreamToReply(reply, stream);
+    });
+    await app.ready();
+    const res = await app.inject({ method: "GET", url: "/s" });
+    expect(res.body).toBe("data: one\ndata: \ndata: event: forged\n\n");
+  });
+
   it("removes the abort listener from a caller-supplied signal once the stream completes", async () => {
     // Regression: previously the helper only removed the `close` listener
     // on `request.raw` in `finally`. The `options.signal` listener was

@@ -87,6 +87,33 @@ rules as data on the record, or accept that only the REST list reflects them.
 Do **not** expose row-permissioned resources through the websocket CRUD
 bridge — its broadcast is org-coarse by design.
 
+### Which web pages may open a socket
+
+A browser lets any page connect to any WebSocket server and sends the user's
+cookies along; CORS does not apply. So `websocketPlugin` checks the `Origin`
+header and answers 403 to another site's page. These connect:
+
+- clients that send no `Origin` (native apps, servers);
+- pages on the same host as the API;
+- the origins your `cors` policy allows. A policy open to any origin without
+  `credentials: true` admits only connections that carry no cookie.
+
+To set the list for sockets alone, use `allowedOrigins`. It replaces the CORS policy:
+
+```typescript
+await app.register(websocketPlugin, {
+  allowedOrigins: ['https://app.example.com'], // '*' turns the check off
+  maxMessageBytes: 16_384,                     // larger messages are answered with an error
+});
+```
+
+If your own front end gets a 403, its origin is missing from both lists, or a proxy
+rewrites `Host` and `trustProxy` is not set. The server log names the origin.
+
+A frame over 1 MiB (or over `maxMessageBytes`, when that is higher) closes the
+connection before it is read into memory. If you register `@fastify/websocket`
+yourself, set `options.maxPayload`; arc warns at boot when it is missing.
+
 ## Resumable custom streams — `createReplayHub`
 
 When a missed frame matters (alarms, inboxes, work queues), serve a custom

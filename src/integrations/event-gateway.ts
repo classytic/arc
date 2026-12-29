@@ -66,6 +66,8 @@ export interface EventGatewayOptions {
         heartbeatInterval?: number;
         maxClientsPerRoom?: number;
         exposeStats?: boolean | "authenticated";
+        /** Web origins that may open a socket. Default: this host and the app's CORS origins. */
+        allowedOrigins?: readonly string[] | "*";
         onMessage?: (client: WebSocketClient, message: WebSocketMessage) => void | Promise<void>;
         onConnect?: (client: WebSocketClient) => void | Promise<void>;
         onDisconnect?: (client: WebSocketClient) => void | Promise<void>;
@@ -113,19 +115,6 @@ const eventGatewayPluginImpl: FastifyPluginAsync<EventGatewayOptions> = async (
 
   // Register WebSocket if not disabled
   if (opts.ws !== false) {
-    // Auto-register @fastify/websocket if not already registered
-    if (!fastify.hasDecorator("websocketServer")) {
-      try {
-        const wsPlugin = await import("@fastify/websocket");
-        await fastify.register(wsPlugin.default ?? wsPlugin);
-      } catch {
-        throw new Error(
-          "[arc-event-gateway] WebSocket support requires @fastify/websocket.\n" +
-            "Install it: npm install @fastify/websocket\n" +
-            "Or disable WebSocket: eventGateway({ ws: false })",
-        );
-      }
-    }
     const { websocketPlugin } = await import("./websocket.js");
     await fastify.register(websocketPlugin, {
       path: opts.ws?.path ?? "/ws",
@@ -138,6 +127,7 @@ const eventGatewayPluginImpl: FastifyPluginAsync<EventGatewayOptions> = async (
       maxMessageBytes,
       maxSubscriptionsPerClient,
       exposeStats: opts.ws?.exposeStats,
+      allowedOrigins: opts.ws?.allowedOrigins,
       onMessage: opts.ws?.onMessage,
       onConnect: opts.ws?.onConnect,
       onDisconnect: opts.ws?.onDisconnect,

@@ -18,7 +18,7 @@
  * `genReqId: createRequestIdGenerator()` to `Fastify()` to fix that.
  *
  * @example
- * import { requestIdPlugin, createRequestIdGenerator } from '@classytic/arc';
+ * import { requestIdPlugin, createRequestIdGenerator } from '@classytic/arc/plugins';
  *
  * const fastify = Fastify({ genReqId: createRequestIdGenerator() });
  * await fastify.register(requestIdPlugin);

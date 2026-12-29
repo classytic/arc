@@ -908,7 +908,6 @@ describe("openSseStream.writeId", () => {
   it("writes an id-only frame (no data) and honours backpressure (fail-fast budget)", () => {
     const chunks: string[] = [];
     let accept = true;
-    const listeners: Array<() => void> = [];
     const reply = {
       hijack() {},
       getHeaders: () => ({}),
@@ -923,11 +922,10 @@ describe("openSseStream.writeId", () => {
         end() {
           reply.raw.writableEnded = true;
         },
+        destroy() {},
       },
     };
-    const request = {
-      raw: { on: (_e: string, fn: () => void) => listeners.push(fn), destroy() {} },
-    };
+    const request = { raw: {} };
     const stream = openSseStream(request as never, reply as never, {
       heartbeatMs: 60_000,
       maxBufferedBytes: 0,

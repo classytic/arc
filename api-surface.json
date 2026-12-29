@@ -1087,7 +1087,7 @@
       "renderErrorReference",
       "renderRemovals"
     ],
-    "typesHash": "52bd87d8057646b9"
+    "typesHash": "0b288e4b36329e53"
   },
   "./utils": {
     "stability": "stable",
@@ -1321,6 +1321,7 @@
       "healthPlugin",
       "installProcessExitReport",
       "metricsPlugin",
+      "mongoPoolWaitSignal",
       "pressurePlugin",
       "realtimePlugin",
       "recordExitCause",
@@ -1349,6 +1350,7 @@
       "DailyLedger",
       "DailyRunOutcome",
       "DailyScheduleOptions",
+      "DetachableSignal",
       "ErrorHandlerOptions",
       "ErrorMapper",
       "GracefulShutdownOptions",
@@ -1358,10 +1360,13 @@
       "MetricEntry",
       "MetricsCollector",
       "MetricsOptions",
+      "MongoPoolWaitOptions",
       "PluginMeta",
       "PluginResourceResult",
+      "PoolEventSource",
       "PressureApi",
       "PressureOptions",
+      "PressurePriority",
       "PressureSignal",
       "PressureSnapshot",
       "PressureState",
@@ -1394,6 +1399,7 @@
       "healthPlugin",
       "installProcessExitReport",
       "metricsPlugin",
+      "mongoPoolWaitSignal",
       "pressurePlugin",
       "realtimePlugin",
       "recordExitCause",
@@ -1406,7 +1412,7 @@
       "ssePlugin",
       "versioningPlugin"
     ],
-    "typesHash": "52c7a045e5f1a517"
+    "typesHash": "d382d27f7a661675"
   },
   "./plugins/tracing": {
     "stability": "stable",
@@ -1751,6 +1757,7 @@
       "ModuleBootsAloneResult",
       "ModuleTestApp",
       "OrgResponse",
+      "RequestSpec",
       "RoleConfig",
       "RouteBudget",
       "RouteMeasurement",
@@ -1805,7 +1812,7 @@
       "testActorHeaders",
       "waitFor"
     ],
-    "typesHash": "96124dcbeb2a9a57"
+    "typesHash": "7ea3e3636af836fa"
   },
   "./testing/storage": {
     "stability": "stable",
@@ -2228,7 +2235,7 @@
       "EventGatewayOptions",
       "eventGatewayPlugin"
     ],
-    "typesHash": "7f412bde4ee1762e"
+    "typesHash": "11b0ea8ce45f84bf"
   },
   "./integrations/webhooks": {
     "stability": "stable",
@@ -2619,7 +2626,7 @@
       "toSdkAuthInfo",
       "toolInputShape"
     ],
-    "typesHash": "1e17903b2c8eacd7"
+    "typesHash": "e9cb6c13dc4c7628"
   },
   "./mcp/testing": {
     "stability": "stable",
@@ -2749,17 +2756,22 @@
       "MemoryCleanupEvidenceStore",
       "MemoryCleanupJobQueue",
       "MemoryCleanupRunStore",
+      "NO_CLEANUP_PARAMETERS",
+      "assertCleanupParameterSchema",
       "computeManifestDigest",
       "computePlanDigest",
       "createCleanupRegistry",
       "createCleanupService",
       "createDataCleanupModule",
-      "recipeFromSteps"
+      "recipeFromSteps",
+      "validateCleanupParameters"
     ],
     "types": [
       "Availability",
       "CLEANUP_TERMINAL_STATUSES",
       "CancelInput",
+      "CleanupArrayParameter",
+      "CleanupBooleanParameter",
       "CleanupCancelRequest",
       "CleanupCancelled",
       "CleanupContext",
@@ -2776,7 +2788,11 @@
       "CleanupLimits",
       "CleanupLogger",
       "CleanupManifest",
+      "CleanupNumberParameter",
       "CleanupOutcomeStatus",
+      "CleanupParameter",
+      "CleanupParameterIssue",
+      "CleanupParameterSchema",
       "CleanupPermissionCheck",
       "CleanupPermissions",
       "CleanupPlan",
@@ -2797,6 +2813,7 @@
       "CleanupStepProgress",
       "CleanupStepResult",
       "CleanupStepRunStatus",
+      "CleanupStringParameter",
       "CleanupWriteFence",
       "DEFAULT_CLEANUP_LIMITS",
       "DataCleanupModuleDeps",
@@ -2804,6 +2821,7 @@
       "MemoryCleanupEvidenceStore",
       "MemoryCleanupJobQueue",
       "MemoryCleanupRunStore",
+      "NO_CLEANUP_PARAMETERS",
       "PreviewInput",
       "PurgeActor",
       "PurgeEvidence",
@@ -2813,14 +2831,16 @@
       "RecipeFromStepsInput",
       "VerificationCheck",
       "VerificationResult",
+      "assertCleanupParameterSchema",
       "computeManifestDigest",
       "computePlanDigest",
       "createCleanupRegistry",
       "createCleanupService",
       "createDataCleanupModule",
-      "recipeFromSteps"
+      "recipeFromSteps",
+      "validateCleanupParameters"
     ],
-    "typesHash": "1b66cf4eba60ef4f"
+    "typesHash": "596f3662bf6394d6"
   },
   "./outbox-admin": {
     "stability": "experimental",

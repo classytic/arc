@@ -3,8 +3,8 @@ You are reviewing a proposed release plan for @classytic/arc-ai, a TypeScript ag
 ## Where things are
 
 - arc-ai (the package under review): D:\projects\classytic\arc-ai. Read CLAUDE.md first; it has the repo rules.
-- AI SDK source, current: E:\repos\ai\ai (packages/ai, packages/harness, packages/harness-claude-code, packages/mcp, packages/provider-utils). arc-ai's installed versions are in arc-ai/node_modules: ai 7.1.x, @ai-sdk/mcp 2.0.110, @ai-sdk/harness 1.0.202, @ai-sdk/harness-claude-code 1.0.206, @ai-sdk/provider-utils 5.0.88.
-- MCP SDK source: E:\Work\learning-resources\typescript-sdk
+- AI SDK source, current: E:\repos\ai\sdks\ai (packages/ai, packages/harness, packages/harness-claude-code, packages/mcp, packages/provider-utils). arc-ai's installed versions are in arc-ai/node_modules: ai 7.1.x, @ai-sdk/mcp 2.0.110, @ai-sdk/harness 1.0.202, @ai-sdk/harness-claude-code 1.0.206, @ai-sdk/provider-utils 5.0.88.
+- MCP SDK source: E:\repos\ai\sdks\mcp-typescript-sdk
 - Sibling packages arc-ai builds on: @classytic/arc (D:\projects\classytic\arc, Fastify framework), @classytic/primitives (D:\projects\ecom\commerce\packages\primitives), @classytic/repo-core (D:\projects\packages\repo-core).
 - To run arc-ai's tests, use the uppercase drive path D:\projects\classytic\arc-ai. A lowercase d: makes vitest fail every file.
 

@@ -6,90 +6,126 @@
  * body schemas into the Zod shapes MCP tools expect.
  *
  * Exports:
- * - `buildInputSchema` — the switch on CRUD op that picks between the
- *   fieldRules path and the high-fidelity adapter-body path.
- * - `getAdapterBodies` — pulls `createBody` / `updateBody` from the
- *   adapter once so callers can reuse them for both paths.
- * - `deriveFieldRulesFromAdapter` — fallback FieldRules derivation for
- *   the list/filter path when the host didn't supply explicit rules.
+ * - `buildInputSchema` — the shape of one CRUD op. A create / update body is the
+ *   adapter's schema with `fieldRules` layered on it, the body HTTP validates.
+ * - `getAdapterBodies` — pulls `createBody` / `updateBody` from the adapter once.
+ * - `listFieldRules` — the filter fields' types: the adapter's, under the host's rules.
  */
 
+import { mergeFieldRuleConstraints } from "@classytic/repo-core/schema";
 import { z } from "zod";
 import type { ResourceDefinition } from "../../core/defineResource.js";
-import { type FieldRuleEntry, fieldRulesToZod, PROJECTION_FIELD } from "./fieldRulesToZod.js";
+import {
+  bodyFieldsNotOffered,
+  type FieldRuleEntry,
+  fieldRulesToZod,
+  PROJECTION_FIELD,
+} from "./fieldRulesToZod.js";
 import { jsonSchemaToZodShape } from "./jsonSchemaToZod.js";
 import type { CrudOperation } from "./types.js";
+
+type FieldRuleMap = Record<string, FieldRuleEntry>;
 
 export interface AdapterBodies {
   createBody?: Record<string, unknown>;
   updateBody?: Record<string, unknown>;
 }
 
+interface InputSchemaOptions {
+  hiddenFields?: string[];
+  readonlyFields?: string[];
+  extraHideFields?: string[];
+  filterableFields?: readonly string[];
+  allowedOperators?: readonly string[];
+  /** The resource's page cap, so the list tool advertises it rather than a literal. */
+  maxLimit?: number;
+  /** The adapter's generated JSON Schema bodies: the base of create / update inputs and filter types. */
+  adapterBodies?: AdapterBodies;
+}
+
+/** @param fieldRules the host's `schemaOptions.fieldRules`, layered on the adapter's schemas. */
 export function buildInputSchema(
   op: CrudOperation,
-  fieldRules: Record<string, FieldRuleEntry> | undefined,
-  opts: {
-    hiddenFields?: string[];
-    readonlyFields?: string[];
-    extraHideFields?: string[];
-    filterableFields?: readonly string[];
-    allowedOperators?: readonly string[];
-    /** The resource's page cap, so the list tool advertises it rather than a literal. */
-    maxLimit?: number;
-    /**
-     * Raw JSON Schema body shapes from the adapter, used as a high-fidelity
-     * source for create/update tool input schemas when no explicit fieldRules
-     * are present. Bypassing the flat FieldRuleEntry intermediate layer
-     * preserves nested objects, arrays, refs, and composition.
-     */
-    adapterBodies?: AdapterBodies;
-  },
+  fieldRules: FieldRuleMap | undefined,
+  opts: InputSchemaOptions,
 ): Record<string, z.ZodType> {
   switch (op) {
     case "list":
-      return fieldRulesToZod(fieldRules, { mode: "list", ...opts });
+      return fieldRulesToZod(listFieldRules(fieldRules, opts.adapterBodies), {
+        mode: "list",
+        ...opts,
+      });
     case "get":
       // `select` projection — the controller's `getById` honors it exactly as
       // list does (both resolve through QueryResolver). `delete` deliberately
       // stays id-only (nothing to project).
       return { ...getIdShape(), select: PROJECTION_FIELD };
-    case "create": {
-      if (!fieldRules && opts.adapterBodies?.createBody) {
-        const shape = jsonSchemaToZodShape(
-          opts.adapterBodies.createBody as Parameters<typeof jsonSchemaToZodShape>[0],
-          "create",
-        );
-        if (shape) return withoutHidden(shape, opts);
-      }
-      return fieldRulesToZod(fieldRules, { mode: "create", ...opts });
-    }
-    case "update": {
-      const idShape = getIdShape();
-      if (!fieldRules && opts.adapterBodies?.updateBody) {
-        const shape = jsonSchemaToZodShape(
-          opts.adapterBodies.updateBody as Parameters<typeof jsonSchemaToZodShape>[0],
-          "update",
-        );
-        if (shape) return { ...idShape, ...withoutHidden(shape, opts) };
-      }
-      return {
-        ...idShape,
-        ...fieldRulesToZod(fieldRules, { mode: "update", ...opts }),
-      };
-    }
+    case "create":
+      return bodyShape("create", fieldRules, opts);
+    case "update":
+      return { ...getIdShape(), ...bodyShape("update", fieldRules, opts) };
     case "delete":
       return getIdShape();
   }
 }
 
-/** An adapter-generated body never offers a field the resource hides (`hiddenFields`, store-hidden paths). */
-function withoutHidden(
-  shape: Record<string, z.ZodType>,
-  opts: { hiddenFields?: string[]; extraHideFields?: string[] },
+/**
+ * A create / update body: the adapter's schema with the host's rules layered on it, as over HTTP.
+ * A rule never replaces the schema — arc injects one itself for the tenant field, and a body built
+ * from the rules alone would lose every field they do not mention. The rules alone describe the
+ * body only for fields the adapter does not generate.
+ */
+function bodyShape(
+  mode: "create" | "update",
+  fieldRules: FieldRuleMap | undefined,
+  opts: InputSchemaOptions,
 ): Record<string, z.ZodType> {
-  const hidden = new Set([...(opts.hiddenFields ?? []), ...(opts.extraHideFields ?? [])]);
-  if (hidden.size === 0) return shape;
-  return Object.fromEntries(Object.entries(shape).filter(([name]) => !hidden.has(name)));
+  const { createBody, updateBody } = opts.adapterBodies ?? {};
+  const generated = mode === "create" ? (createBody ?? updateBody) : (updateBody ?? createBody);
+  const fromRules = fieldRulesToZod(fieldRules, { mode, ...opts });
+  const body = generated && withFieldRules(generated as JsonBody, fieldRules);
+  const fromAdapter = jsonSchemaToZodShape(body, mode);
+  if (!body || !fromAdapter) return fromRules;
+
+  const shape = { ...fromRules };
+  const refused = bodyFieldsNotOffered(fieldRules, mode, opts);
+  for (const [name, schema] of Object.entries(fromAdapter)) {
+    if (refused.has(name)) continue;
+    // An adapter node that says nothing (a Mixed path) leaves the field to a typed rule.
+    if (isUntyped(body.properties?.[name]) && fieldRules?.[name]?.type) continue;
+    shape[name] = schema;
+  }
+  return shape;
+}
+
+interface JsonBody {
+  properties?: Record<string, unknown>;
+  required?: string[];
+}
+
+/** `body` with the rules' constraints, `default` and required-ness; the adapter's own schema is untouched. */
+function withFieldRules(body: JsonBody, fieldRules: FieldRuleMap | undefined): JsonBody {
+  if (!fieldRules || !body.properties) return body;
+  const properties = { ...body.properties };
+  const required = new Set(body.required ?? []);
+  for (const [name, rule] of Object.entries(fieldRules)) {
+    const declared = properties[name];
+    if (!declared || typeof declared !== "object") continue;
+    const node = structuredClone(declared) as Record<string, unknown>;
+    if (rule.default !== undefined && node.default === undefined) node.default = rule.default;
+    properties[name] = node;
+    if (rule.optional) required.delete(name);
+    else if (rule.required) required.add(name);
+  }
+  const merged = { ...body, properties, required: [...required] };
+  mergeFieldRuleConstraints({ createBody: merged }, { fieldRules });
+  return merged;
+}
+
+const TYPING_KEYWORDS = ["type", "enum", "const", "anyOf", "oneOf", "allOf", "$ref"];
+
+function isUntyped(node: unknown): boolean {
+  return !!node && typeof node === "object" && !TYPING_KEYWORDS.some((k) => k in node);
 }
 
 function getIdShape(): Record<string, z.ZodType> {
@@ -120,45 +156,32 @@ export function getAdapterBodies(resource: ResourceDefinition): AdapterBodies | 
 }
 
 /**
- * Derive a fieldRules-shaped object from the adapter's auto-generated body
- * schemas. Used as a fallback when the resource doesn't supply explicit
- * fieldRules — this lets MCP create/update tools accept the same body fields
- * that the REST routes already accept.
- *
- * Returns `undefined` if no usable schema can be extracted, in which case
- * `fieldRulesToZod` falls back to its own behavior (empty shape).
+ * The rules the list tool types its filters from: the adapter's field types with the host's rules
+ * on top, field by field, so a rule without a `type` does not turn a number filter into a string.
  */
-export function deriveFieldRulesFromAdapter(
-  resource: ResourceDefinition,
-): Record<string, FieldRuleEntry> | undefined {
-  const adapter = resource.adapter;
-  if (!adapter || typeof adapter.generateSchemas !== "function") return undefined;
-
-  let generated: unknown;
-  try {
-    generated = adapter.generateSchemas(resource.schemaOptions, {
-      idField: resource.idField,
-      resourceName: resource.name,
-    });
-  } catch {
-    return undefined;
+function listFieldRules(
+  fieldRules: FieldRuleMap | undefined,
+  adapterBodies: AdapterBodies | undefined,
+): FieldRuleMap | undefined {
+  const derived = deriveFieldRules(adapterBodies);
+  if (!derived || !fieldRules) return fieldRules ?? derived;
+  const merged = { ...derived };
+  for (const [name, rule] of Object.entries(fieldRules)) {
+    merged[name] = { ...derived[name], ...rule };
   }
-  if (!generated || typeof generated !== "object") return undefined;
+  return merged;
+}
 
-  const schemas = generated as Record<string, unknown>;
+/** The adapter's body properties as flat rules; `undefined` when it generates none. */
+function deriveFieldRules(bodies: AdapterBodies | undefined): FieldRuleMap | undefined {
   // Prefer createBody (it has required fields), fall back to updateBody.
-  const createBody = schemas.createBody as
-    | { properties?: Record<string, unknown>; required?: string[] }
-    | undefined;
-  const updateBody = schemas.updateBody as
-    | { properties?: Record<string, unknown>; required?: string[] }
-    | undefined;
-
-  const properties = createBody?.properties ?? updateBody?.properties;
+  const createBody = bodies?.createBody as JsonBody | undefined;
+  const properties =
+    createBody?.properties ?? (bodies?.updateBody as JsonBody | undefined)?.properties;
   if (!properties || typeof properties !== "object") return undefined;
 
   const requiredSet = new Set<string>(createBody?.required ?? []);
-  const rules: Record<string, FieldRuleEntry> = {};
+  const rules: FieldRuleMap = {};
 
   for (const [name, propSchema] of Object.entries(properties)) {
     if (!propSchema || typeof propSchema !== "object") continue;

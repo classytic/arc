@@ -22,8 +22,7 @@
  *
  * @example
  * ```ts
- * import { CircuitBreaker } from '@classytic/arc/utils';
- * import { RedisCircuitBreakerState } from '@classytic/arc/utils/circuit-breaker-redis';
+ * import { CircuitBreaker, RedisCircuitBreakerState } from '@classytic/arc/utils';
  * import Redis from 'ioredis';
  *
  * const shared = new RedisCircuitBreakerState({ redis: new Redis(process.env.REDIS_URL) });

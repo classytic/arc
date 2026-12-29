@@ -454,7 +454,7 @@ async function tracingPlugin(fastify: FastifyInstance, options: TracingOptions =
  * Utility to create custom spans in your code
  *
  * @example
- * import { createSpan } from '@classytic/arc/plugins';
+ * import { createSpan } from '@classytic/arc/plugins/tracing';
  *
  * async function expensiveOperation(req) {
  *   return createSpan(req, 'expensiveOperation', async (span) => {

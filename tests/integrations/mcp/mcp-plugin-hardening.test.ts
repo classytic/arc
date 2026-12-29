@@ -176,6 +176,20 @@ describe("MCP hardening — DNS-rebinding protection", () => {
     expect((await post(app, { host: "127.0.0.1:9000" })).statusCode).toBeLessThan(400);
   });
 
+  it("an encoded path is refused like the plain one", async () => {
+    // The router decodes `/%6dcp` to `/mcp`; a check on `request.url` did not.
+    app = await build({ auth: false });
+    for (const url of ["/%6dcp", "/m%63p?x=1", "/mcp"]) {
+      const res = await app.inject({
+        method: "POST",
+        url,
+        headers: { host: "evil.example.com", "content-type": "application/json" },
+        payload: DISCOVER,
+      });
+      expect(res.statusCode, url).toBe(403);
+    }
+  });
+
   it("a present but unlisted Origin is refused; an absent Origin passes", async () => {
     // Non-browser MCP clients send no Origin — rejecting those would break
     // every CLI client. Only a PRESENT, unlisted Origin is an attack signal.
@@ -226,20 +240,66 @@ describe("MCP hardening — DNS-rebinding protection", () => {
   });
 
   it("does NOT apply to routes the plugin does not own", async () => {
-    // `fp()` skips encapsulation, so this hook registers on the PARENT scope and
-    // fires for every route in the host app. The URL guard is what keeps arc's
-    // MCP policy off the host's own routes — assert it, or a future edit that
-    // drops the guard silently imposes Host validation app-wide.
+    // `fp()` skips encapsulation, so an app-wide hook would impose Host validation
+    // on every route in the host app. The guard is a hook of the MCP routes only.
     const mcpPlugin = await loadMcpPlugin();
     app = Fastify({ logger: false });
     await app.register(mcpPlugin, { resources: [], auth: false });
     app.get("/unrelated", async () => ({ ok: true }));
+    app.get("/mcp-docs", async () => ({ ok: true }));
     await app.ready();
-    const res = await app.inject({
-      method: "GET",
-      url: "/unrelated",
-      headers: { host: "evil.example.com" },
+    for (const url of ["/unrelated", "/mcp-docs"]) {
+      const res = await app.inject({
+        method: "GET",
+        url,
+        headers: { host: "evil.example.com" },
+      });
+      expect(res.statusCode, url).toBe(200);
+    }
+  });
+});
+
+// ============================================================================
+// CORS — a browser client must be able to read the answer
+// ============================================================================
+
+describe("MCP hardening — CORS headers reach the raw response", () => {
+  let app: FastifyInstance;
+  afterEach(async () => {
+    await app?.close().catch(() => {});
+  });
+
+  it("answers an allowed origin with the app's CORS headers, and no other", async () => {
+    const { createApp } = await import("../../../src/factory/index.js");
+    const mcpPlugin = await loadMcpPlugin();
+    app = await createApp({
+      logger: false,
+      preset: "testing",
+      auth: false,
+      cors: { origin: ["https://app.example.com"], credentials: true },
+      plugins: async (f) => {
+        await f.register(mcpPlugin, { resources: [], auth: false, dnsRebindingProtection: false });
+      },
     });
-    expect(res.statusCode).toBe(200);
+    const call = (origin: string) =>
+      app.inject({
+        method: "POST",
+        url: "/mcp",
+        headers: {
+          origin,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        payload: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      });
+
+    const allowed = await call("https://app.example.com");
+    expect(allowed.statusCode).toBe(200);
+    expect(allowed.headers["access-control-allow-origin"]).toBe("https://app.example.com");
+    expect(allowed.headers["access-control-allow-credentials"]).toBe("true");
+    expect(allowed.headers.vary).toContain("Origin");
+
+    const other = await call("https://evil.example.com");
+    expect(other.headers["access-control-allow-origin"]).toBeUndefined();
   });
 });

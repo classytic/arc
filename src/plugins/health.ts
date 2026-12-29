@@ -8,7 +8,7 @@
  * - /health/metrics - Prometheus metrics (optional)
  *
  * @example
- * import { healthPlugin } from '@classytic/arc';
+ * import { healthPlugin } from '@classytic/arc/plugins';
  *
  * await fastify.register(healthPlugin, {
  *   prefix: '/_health',

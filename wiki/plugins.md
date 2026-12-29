@@ -2,7 +2,7 @@
 
 **Summary**: Built-in Fastify plugins that augment arc apps. All opt-in via `createApp({ plugins })` except a few that auto-register.
 **Sources**: src/plugins/.
-**Last updated**: 2026-10-17 (SSE keyed audience routing).
+**Last updated**: 2026-12-29 (WebSocket origin check and frame cap).
 
 ---
 
@@ -78,6 +78,10 @@ Three server-push surfaces, three jobs — NOT redundant, but pick deliberately:
 | `realtime` plugin | server→client (SSE) | **Per-subscriber**: list-permission gate + row filters + field masking per event | Live dashboards/lists/detail views of RESOURCES — the default choice for "keep this screen fresh" |
 | `integrations/websocket` | **bidirectional** + rooms | Handshake auth + org-room broadcast (its CRUD bridge does NOT row-filter or field-mask per subscriber) | Client→server messages (commands, typing), GeoRoom tracking, push-ref targeting; org-visible resources only on the CRUD bridge |
 | `sse` plugin | server→client (SSE) | Pattern + org scoping + custom filter fn; optional keyed `audience` routing | Raw domain-event firehose for internal tools / event debugging; per-user notifications with `audience` |
+
+WebSocket upgrades are checked by `Origin` before the handshake (`websocket/origin.ts`: same host, then `allowedOrigins` or the CORS answer already on the reply), and `ws` frames are capped by `maxPayload` (`websocket/server.ts`): `maxMessageBytes` runs only on a whole frame.
+
+A custom stream watches `reply.raw` for `close`, never `request.raw`: a request closes once its body is read.
 
 Rule of thumb: resource data with per-user visibility → `realtime`; interactivity or geo → `websocket`; event plumbing → `sse`. If a resource has row-level permissions, do NOT expose it through the websocket CRUD bridge — that bridge is org-coarse by design.
 

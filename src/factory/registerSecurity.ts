@@ -20,6 +20,7 @@ import {
  */
 
 import type { FastifyInstance } from "fastify";
+import { markExplicitCorsOrigins } from "../utils/corsOrigins.js";
 import { corsMissingRouteMethods, resolveCorsOptions } from "./security/cors.js";
 import { loadPlugin, preflightPlugins } from "./security/pluginLoader.js";
 import { buildRateLimitOpts, installIpCeiling, resolveIpCeiling } from "./security/rateLimit.js";
@@ -59,7 +60,13 @@ export async function registerSecurityPlugins(
   // preflight max-age default) lives in security/cors.ts as a pure function.
   if (config.cors !== false) {
     const cors = await loadPlugin("cors");
-    const { options: corsOptions, warnings, methodsWarned } = resolveCorsOptions(config);
+    const {
+      options: corsOptions,
+      warnings,
+      methodsWarned,
+      explicitOrigins,
+    } = resolveCorsOptions(config);
+    if (explicitOrigins) markExplicitCorsOrigins(fastify);
     for (const warning of warnings) {
       fastify.log.warn(warning);
     }

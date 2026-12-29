@@ -97,6 +97,8 @@ export interface CorsResolution {
    * its own warning then, so the host sees one message, not two.
    */
   methodsWarned?: boolean;
+  /** `origin` is an explicit allow-list (string, array, RegExp), not `true` or a function. */
+  explicitOrigins: boolean;
 }
 
 /**
@@ -222,11 +224,11 @@ export function resolveCorsOptions(
   // `origin: true` or a function reflects origins arc cannot see, and with
   // `credentials: true` the wider list would let any website send credentialed
   // updates and deletes. Those keep @fastify/cors's `GET,HEAD,POST`.
+  const { origin } = corsOptions;
+  const explicitOrigins =
+    typeof origin === "string" || Array.isArray(origin) || origin instanceof RegExp;
   if (corsOptions.methods === undefined) {
-    const origin = corsOptions.origin;
-    const explicitAllowList =
-      typeof origin === "string" || Array.isArray(origin) || origin instanceof RegExp;
-    if (explicitAllowList) {
+    if (explicitOrigins) {
       corsOptions.methods = [...ARC_DEFAULT_CORS_METHODS];
     } else if (
       corsOptions.credentials === true &&
@@ -248,5 +250,5 @@ export function resolveCorsOptions(
     corsOptions.maxAge = DEFAULT_CORS_MAX_AGE;
   }
 
-  return { options: corsOptions, warnings, methodsWarned };
+  return { options: corsOptions, warnings, methodsWarned, explicitOrigins };
 }
