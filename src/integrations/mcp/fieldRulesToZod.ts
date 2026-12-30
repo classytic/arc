@@ -20,6 +20,7 @@
  */
 
 import { z } from "zod";
+import { pathTouchesBlocked } from "../../core/fieldRulePredicates.js";
 import { compilePattern, jsonSchemaNodeToZod } from "../../core/schemaIRZod.js";
 
 // ============================================================================
@@ -294,7 +295,12 @@ function buildListShape(
     allowedOperators,
     maxLimit = DEFAULT_MCP_MAX_LIMIT,
   } = options;
-  const allHidden = new Set([...hiddenFields, ...extraHideFields]);
+  // Respect rule-level exclusions the same way create/update modes do, or a tenant key or an
+  // internal field listed in `filterableFields` would reach the agent-facing schema.
+  const blocked = new Set([...hiddenFields, ...extraHideFields]);
+  for (const [name, rule] of Object.entries(fieldRules ?? {})) {
+    if (rule.hidden || rule.systemManaged) blocked.add(name);
+  }
 
   // Start with pagination fields
   const shape: Record<string, z.ZodType> = {
@@ -325,16 +331,10 @@ function buildListShape(
   if (!fieldRules) return shape;
 
   for (const name of filterableFields) {
-    if (allHidden.has(name)) continue;
+    // A blocked parent blocks the filter on its child: `secret` covers `secret.value`.
+    if (pathTouchesBlocked(name, blocked)) continue;
     const rule = fieldRules[name];
     if (!rule) continue;
-
-    // Respect rule-level exclusions the same way create/update modes do.
-    // Without this, a field marked `hidden: true` or `systemManaged: true`
-    // would still appear in the MCP list tool schema if it was also listed
-    // in `filterableFields` — leaking tenant keys, internal scoring fields,
-    // or other sensitive columns into the agent-facing schema.
-    if (rule.hidden || rule.systemManaged) continue;
 
     // Exact-match field (always present)
     const filterField = buildFieldSchema(rule, name);

@@ -51,7 +51,7 @@ export function buildInputSchema(
 ): Record<string, z.ZodType> {
   switch (op) {
     case "list":
-      return fieldRulesToZod(listFieldRules(fieldRules, opts.adapterBodies), {
+      return fieldRulesToZod(listFieldRules(fieldRules, opts), {
         mode: "list",
         ...opts,
       });
@@ -96,6 +96,11 @@ function bodyShape(
     shape[name] = schema;
   }
   return shape;
+}
+
+interface JsonNode {
+  properties?: Record<string, unknown>;
+  items?: JsonNode;
 }
 
 interface JsonBody {
@@ -161,9 +166,9 @@ export function getAdapterBodies(resource: ResourceDefinition): AdapterBodies | 
  */
 function listFieldRules(
   fieldRules: FieldRuleMap | undefined,
-  adapterBodies: AdapterBodies | undefined,
+  { adapterBodies, filterableFields = [] }: InputSchemaOptions,
 ): FieldRuleMap | undefined {
-  const derived = deriveFieldRules(adapterBodies);
+  const derived = deriveFieldRules(adapterBodies, filterableFields);
   if (!derived || !fieldRules) return fieldRules ?? derived;
   const merged = { ...derived };
   for (const [name, rule] of Object.entries(fieldRules)) {
@@ -172,8 +177,14 @@ function listFieldRules(
   return merged;
 }
 
-/** The adapter's body properties as flat rules; `undefined` when it generates none. */
-function deriveFieldRules(bodies: AdapterBodies | undefined): FieldRuleMap | undefined {
+/**
+ * The adapter's body properties as flat rules; `undefined` when it generates none. A declared
+ * filter on a nested path (`variant.of`, `lines.sku`) gets a rule under that path.
+ */
+function deriveFieldRules(
+  bodies: AdapterBodies | undefined,
+  filterableFields: readonly string[],
+): FieldRuleMap | undefined {
   // Prefer createBody (it has required fields), fall back to updateBody.
   const createBody = bodies?.createBody as JsonBody | undefined;
   const properties =
@@ -183,7 +194,11 @@ function deriveFieldRules(bodies: AdapterBodies | undefined): FieldRuleMap | und
   const requiredSet = new Set<string>(createBody?.required ?? []);
   const rules: FieldRuleMap = {};
 
-  for (const [name, propSchema] of Object.entries(properties)) {
+  const nested = filterableFields
+    .filter((path) => path.includes(".") && !(path in properties))
+    .map((path) => [path, schemaAtPath(properties, path)] as const);
+
+  for (const [name, propSchema] of [...Object.entries(properties), ...nested]) {
     if (!propSchema || typeof propSchema !== "object") continue;
     const prop = propSchema as Record<string, unknown>;
     const rawType = prop.type;
@@ -209,6 +224,18 @@ function deriveFieldRules(bodies: AdapterBodies | undefined): FieldRuleMap | und
   }
 
   return Object.keys(rules).length > 0 ? rules : undefined;
+}
+
+/** The node a dotted path names, looking through arrays into their items; `undefined` when there is none. */
+function schemaAtPath(properties: Record<string, unknown>, path: string): unknown {
+  let node: JsonNode | undefined = { properties };
+  for (const segment of path.split(".")) {
+    while (node?.items && !node.properties) node = node.items;
+    const children: Record<string, unknown> | undefined = node?.properties;
+    node =
+      children && Object.hasOwn(children, segment) ? (children[segment] as JsonNode) : undefined;
+  }
+  return node;
 }
 
 function mapJsonSchemaTypeToArcType(jsonType: string | undefined): string {
