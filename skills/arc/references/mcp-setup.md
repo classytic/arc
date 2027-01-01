@@ -50,7 +50,7 @@ Names read resource first, so one resource's tools sort together (`database_list
 |---|---|---|
 | `resources` | required | |
 | `auth` | `false` | `false`, Better Auth instance, or `McpAuthResolver` (see mcp-auth.md) |
-| `expose` | none | Default-deny allowlist of resource names. Preferred |
+| `expose` | none | Default-deny allowlist of resource names. Preferred. `extraTools` are always registered |
 | `exclude` | none | Default-allow blocklist. Mutually exclusive with `expose` (throws) |
 | `prefix` | `/mcp` | Endpoint path |
 | `serverName`, `serverVersion` | `arc-mcp`, `1.0.0` | |

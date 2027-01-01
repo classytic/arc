@@ -315,32 +315,16 @@ function validatePermissionKeys(
   _errors: ConfigError[],
   warnings: ConfigError[],
 ): void {
-  const validKeys = new Set([...CRUD_OPERATIONS, ...(options.additionalPermissionKeys ?? [])]);
+  const validKeys = new Set([
+    ...CRUD_OPERATIONS,
+    "hardDelete",
+    ...(options.additionalPermissionKeys ?? []),
+  ]);
 
   // Add keys from custom routes
   for (const route of config.routes ?? []) {
     if (typeof route.handler === "string") validKeys.add(route.handler);
     if (typeof route.rawHandler === "string") validKeys.add(route.rawHandler);
-  }
-
-  // Add preset-specific keys
-  for (const preset of config.presets ?? []) {
-    const presetName = typeof preset === "string" ? preset : (preset as { name: string }).name;
-    if (presetName === "softDelete") {
-      validKeys.add("deleted");
-      validKeys.add("restore");
-    }
-    if (presetName === "slugLookup") {
-      validKeys.add("getBySlug");
-    }
-    if (presetName === "tree") {
-      // Semantic keys (intuitive)
-      validKeys.add("tree");
-      validKeys.add("children");
-      // Handler names (exact match)
-      validKeys.add("getTree");
-      validKeys.add("getChildren");
-    }
   }
 
   for (const key of Object.keys(config.permissions ?? {})) {

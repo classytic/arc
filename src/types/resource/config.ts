@@ -45,6 +45,11 @@ export interface ResourcePermissions {
   create?: PermissionCheck;
   update?: PermissionCheck;
   delete?: PermissionCheck;
+  /**
+   * Who may erase a record for good (`DELETE ?hard=true`, or `{ mode: "hard" }` in the body, bulk
+   * included), beside `delete`. Unset: nobody, and such a call is a 403.
+   */
+  hardDelete?: PermissionCheck;
 }
 
 /** A resource's MCP settings beyond on/off. */

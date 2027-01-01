@@ -27,27 +27,33 @@ export function softDeletePreset(): PresetResult {
     routes: (
       permissions: ResourcePermissions,
       controller: PresetController<"getDeleted" | "restore">,
-    ): RouteDefinition[] => [
-      {
-        method: "GET",
-        path: "/deleted",
-        handler: controller.getDeleted,
-        summary: "Get soft-deleted items",
-        permissions: permissions.list ?? requireRoles(["admin"]),
-        operation: "listDeleted",
-        _tenantSlot: "list",
-        _presetSource: "softDelete",
-      },
-      {
-        method: "POST",
-        path: "/:id/restore",
-        handler: controller.restore,
-        summary: "Restore soft-deleted item",
-        permissions: permissions.update ?? requireRoles(["admin"]),
-        operation: "restore",
-        _tenantSlot: "update",
-        _presetSource: "softDelete",
-      },
-    ],
+    ): RouteDefinition[] => {
+      const adminOnly = requireRoles(["admin"]);
+      const restore = permissions.update ?? adminOnly;
+      // A public list says the LIVE records are public; what was deleted is for whoever may restore it.
+      const deleted = permissions.list?._isPublic ? restore : (permissions.list ?? adminOnly);
+      return [
+        {
+          method: "GET",
+          path: "/deleted",
+          handler: controller.getDeleted,
+          summary: "Get soft-deleted items",
+          permissions: deleted,
+          operation: "listDeleted",
+          _tenantSlot: "list",
+          _presetSource: "softDelete",
+        },
+        {
+          method: "POST",
+          path: "/:id/restore",
+          handler: controller.restore,
+          summary: "Restore soft-deleted item",
+          permissions: restore,
+          operation: "restore",
+          _tenantSlot: "update",
+          _presetSource: "softDelete",
+        },
+      ];
+    },
   };
 }

@@ -37,7 +37,7 @@ it('POST /products as admin', async () => {
 
 - `TestAppContext`: `{ app, auth, fixtures, dbUri, close }`. `auth` is `undefined` when `authMode: 'none'`.
 - Other `createApp` options pass through (`plugins`, `auth`, `ports` ...). Defaults: `preset: 'testing'`, no logger, helmet, cors, rate limit.
-- `db: 'in-memory'` needs `mongodb-memory-server` (dev dependency). `dbUri` is NOT wired into your adapters: connect them yourself.
+- `db: 'in-memory'` needs `mongodb-memory-server` (dev dependency). `dbUri` is NOT wired into your adapters: connect them yourself. An app that opens its own database (SQLite, Postgres) passes `db: false`.
 - `authMode: 'better-auth'` requires you to pass `auth: { type: 'better-auth', ... }`; it throws otherwise.
 - `ok()` defaults to 200, so pass the exact status (`ok(201)`).
 
@@ -47,10 +47,10 @@ it('POST /products as admin', async () => {
 
 ```typescript
 import { createJwtAuthProvider, createBetterAuthProvider, createCustomAuthProvider } from '@classytic/arc/testing';
-const auth = createJwtAuthProvider(app, { defaultOrgId: 'org-1' }); // signs via app.jwt.sign
+const auth = createJwtAuthProvider(app, { defaultOrgId: 'org-1' }); // signs `user` as an access token
 ```
 
-`user` is signed by the JWT provider; Better Auth and custom providers need a pre-minted `token`.
+`user` is signed by the JWT provider. A token you sign yourself needs `type: "access"`: use `app.auth.issueTokens(user).accessToken`, since `app.jwt.sign(user)` alone is a 401 (`app.auth` is typed once a file has `import '@classytic/arc/auth'`). Better Auth and custom providers need a pre-minted `token`.
 
 ## expectArc
 
@@ -60,7 +60,7 @@ Success bodies have no envelope, failures are `{ code, message, status }`.
 expectArc(res).ok(201);
 expectArc(res).forbidden();                 // also unauthorized(), notFound(), validationError(), conflict(), failed(status?)
 expectArc(res).notFound().hasError(/not exist/);
-expectArc(res).paginated({ total: 10 });    // docs[] plus pagination fields
+expectArc(res).paginated({ total: 10 });    // data[] plus pagination fields
 expectArc(res).hidesField('password');      // also showsField, hasData(), hasMeta(key, value?)
 ```
 

@@ -10,7 +10,8 @@ import { evaluateAndApplyPermission } from "../../permissions/authorizationDecis
 import type { PermissionCheck, PermissionContext } from "../../permissions/types.js";
 import { getRequestScope } from "../../scope/types.js";
 import type { RequestWithExtras, UserLike } from "../../types/index.js";
-import { createError } from "../../utils/errors.js";
+import { createError, ForbiddenError } from "../../utils/errors.js";
+import { asksHardDelete } from "../entityHelpers.js";
 
 /**
  * Build a PermissionContext from a Fastify request. Extracted so the CRUD
@@ -62,6 +63,34 @@ export function buildCrudPermissionMw(
     // preSerialization/onSend hooks defer the write (`reply.sent` is still false then, and
     // Fastify would otherwise run the handler).
     return allowed ? undefined : reply;
+  };
+}
+
+/**
+ * The gate of arc's own delete routes: the `delete` check, then `permissions.hardDelete` when the
+ * call asks to erase. Without one the call is refused, never quietly turned into a soft delete.
+ */
+export function buildDeletePermissionMw(
+  deleteCheck: PermissionCheck | undefined,
+  hardDeleteCheck: PermissionCheck | undefined,
+  resourceName: string,
+  action: string,
+): RouteHandlerMethod {
+  return async (req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | undefined> => {
+    const pass = async (check: PermissionCheck, name: string) =>
+      evaluateAndApplyPermission(
+        check,
+        buildPermissionContext(req, { resource: resourceName, action: name }),
+        req,
+        reply,
+      );
+    if (deleteCheck && !(await pass(deleteCheck, action))) return reply;
+    if (!asksHardDelete(req)) return undefined;
+    if (!hardDeleteCheck)
+      throw new ForbiddenError(
+        `Permanent delete is not allowed on '${resourceName}': it declares no permissions.hardDelete.`,
+      );
+    return (await pass(hardDeleteCheck, "hardDelete")) ? undefined : reply;
   };
 }
 

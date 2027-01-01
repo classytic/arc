@@ -146,7 +146,7 @@ export const productResource = defineResource({
     create: requireRoles(['admin']),
     update: requireRoles(['admin']),
     delete: requireRoles(['admin']),
-    // softDelete: GET /deleted inherits list, POST /:id/restore inherits update
+    // softDelete: POST /:id/restore inherits update; so does GET /deleted, because list is public
     // slugLookup: GET /slug/:slug inherits get
   },
 });

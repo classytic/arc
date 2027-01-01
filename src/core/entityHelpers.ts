@@ -89,3 +89,16 @@ export function getActionTarget<TDoc = Record<string, unknown>>(req: {
 }): TDoc | undefined {
   return req.arc?.actionTarget as TDoc | undefined;
 }
+
+/** Does this delete ask to erase the record for good, past the repository's soft delete? */
+export function asksHardDelete(req: {
+  readonly query?: unknown;
+  readonly body?: unknown;
+}): boolean {
+  const hard = (req.query as { hard?: unknown } | undefined)?.hard;
+  return (
+    hard === "true" ||
+    hard === true ||
+    (req.body as { mode?: unknown } | null | undefined)?.mode === "hard"
+  );
+}

@@ -39,6 +39,8 @@ Auto-generated: `GET /`, `GET /:id`, `POST /`, `PATCH /:id`, `DELETE /:id`. Pres
 | `handler` | `(ctx: IRequestContext)` | arc pipeline: envelope, field-write permissions, MCP tool. The normal form |
 | `rawHandler` | `(request, reply)` | Fastify-native: owns the response, no pipeline, no MCP unless `mcpHandler`. Streams, raw-body webhooks, files, redirects |
 
+A `handler` returns `{ data, status?, headers? }`: `{ status: 201, data: created }` for a create (default 200).
+
 To reach a controller method, call it: `handler: (ctx) => controller.getStats(ctx)`; set `operation` to keep a stable MCP tool and pipeline name. Both on one route throws at boot. `streamResponse: true` needs `rawHandler`. Custom endpoints belong in `routes:` / `actions:` (they inherit auth, OpenAPI, MCP); a bare `fastify.get()` bypasses all of it. Declare the schema with `routeInput` (see `references/validation.md`).
 
 Actions share one `POST /:id/action` mount (`id: false` mounts `POST /action`); throttle one by making it a route with `rateLimit`. An action with no permission and no `permissions.update` fallback throws at boot (`allowPublic()` to opt out).
@@ -71,7 +73,7 @@ Model constraints win; `fieldRules` supplements what the model lacks.
 
 | Preset | Adds | Config |
 |---|---|---|
-| `softDelete` | `GET /deleted`, `POST /:id/restore` | `{ deletedField }` |
+| `softDelete` | `GET /deleted`, `POST /:id/restore` | none; the kit's plugin names the column |
 | `slugLookup` | `GET /slug/:slug` | `{ slugField }` |
 | `tree` | `GET /tree`, `GET /:parent/children` | `{ parentField }` |
 | `ownedByUser` | middleware | `{ ownerField }` |
@@ -82,6 +84,7 @@ Model constraints win; `fieldRules` supplements what the model lacks.
 | `search` | `POST /search`, `/search-similar`, `/embed` | `{ repository?, search?, similar?, embed? }` |
 
 - Preset read routes inherit the CRUD key (`slugLookup`, `filesUpload` read → `get`; `tree`, `search` → `list`); with none they fail boot under `strictPermissions` (`preset-route-public-by-omission`). Public is `allowPublic()`.
+- `softDelete`: `/:id/restore` inherits `update`; `/deleted` inherits `list`, or `update` when `list` is public. `DELETE ?hard=true` (or body `{ mode: 'hard' }`, bulk too) erases for good and is a 403 unless `permissions.hardDelete` allows the caller.
 - `multiTenant` guards every route: preset routes get their CRUD route's tenant guard, custom `handler` routes the filter; `tenantScope: true` adds body injection (and covers `rawHandler`), `false` opts out.
 - `tenantField: false` disables the org filter (lookup tables, platform settings).
 - `idField` picks the `:id` lookup column (default `_id`). A 404 on `PATCH` when `GET` works is usually a permission `filters` clause, not `idField`.
@@ -91,7 +94,8 @@ Model constraints win; `fieldRules` supplements what the model lacks.
 
 | Behaviour | Default | Switch |
 |---|---|---|
-| non-writable field in body | 403 with the denied list | `onFieldWriteDenied: 'strip'` |
+| field the caller may not write (`fields.writableBy`, `hidden`) | 403 with the denied list | `onFieldWriteDenied: 'strip'` |
+| `systemManaged` field in body | dropped, no error | none |
 | write to an `immutable` field | 403 | `onImmutableWrite: 'strip'` or `ARC_STRICT_IMMUTABLE_WRITES=false` |
 | ungated CRUD write | fatal at define time | `strictPermissions: false` (not recommended) |
 | multiTenant on update | body org overwritten with caller's scope | none |

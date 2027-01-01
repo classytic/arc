@@ -260,3 +260,38 @@ describe("custom route tools", () => {
     expect(calls).toBe(1);
   });
 });
+
+describe("a rule on a trimmed value", () => {
+  it("judges the trimmed value on every kind of tool", async () => {
+    const schema = z.strictObject({ title: z.string().trim().min(3).max(5) });
+    const { tools, call } = setup({
+      customSchemas: { create: { body: schema } },
+      actions: {
+        go: { permissions: allowPublic(), schema, handler: async () => ({ ok: true }) },
+      },
+      routes: [
+        {
+          method: "POST",
+          path: "/quick",
+          operation: "quick",
+          permissions: allowPublic(),
+          schema: { body: schema },
+          handler: async () => ({ data: { ok: true } }),
+        },
+      ],
+    });
+    const names = [...tools.keys()].filter((name) => /create|go|quick/.test(name));
+    expect(names).toHaveLength(3);
+    for (const name of names) {
+      const tool = tools.get(name);
+      const id = "id" in inputJson(tool).properties ? { id: "1" } : {};
+      // The SDK validates with `inputSchema` before the handler sees the call.
+      const declared = tool?.inputSchema as z.ZodType | z.ZodRawShape;
+      const input =
+        "~standard" in declared ? (declared as z.ZodType) : z.object(declared as z.ZodRawShape);
+      expect(input.safeParse({ ...id, title: "  five5  " }).success, name).toBe(true);
+      expect((await call(name, { ...id, title: "  five5  " })).isError, name).toBe(false);
+      expect((await call(name, { ...id, title: "  toolong  " })).isError, name).toBe(true);
+    }
+  });
+});

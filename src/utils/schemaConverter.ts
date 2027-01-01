@@ -227,6 +227,40 @@ function unconvertible(
   return { type: "object" };
 }
 
+/** What a string, number or array states about the value AFTER a trim or a case change. */
+const VALUE_RULES = [
+  "minLength",
+  "maxLength",
+  "pattern",
+  "format",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+  "minItems",
+  "maxItems",
+] as const;
+
+/**
+ * `z.string().trim().max(5)` measures the trimmed value, but its JSON Schema says `maxLength: 5`
+ * of the raw one, so AJV would refuse `" five5 "`. Such a node keeps its type only; the zod schema
+ * itself judges the value (`core/inputRules.ts`).
+ */
+function leaveChangedValuesToZod(node: {
+  zodSchema: unknown;
+  jsonSchema: Record<string, unknown>;
+}): void {
+  const { def } = (node.zodSchema as { _zod: { def: { type: string; checks?: unknown[] } } })._zod;
+  const changesValue = def.checks?.some(
+    (check) => (check as { _zod: { def: { check?: string } } })._zod.def.check === "overwrite",
+  );
+  if (!changesValue) return;
+  for (const rule of VALUE_RULES) delete node.jsonSchema[rule];
+  // Two patterns on one string are an `allOf`.
+  if (def.type === "string") delete node.jsonSchema.allOf;
+}
+
 /**
  * Convert any schema input to JSON Schema.
  *
@@ -245,12 +279,15 @@ function unconvertible(
  * @param io     Which shape to emit — see {@link SchemaIo} and the module
  *               docblock. Defaults to `'output'`, matching Zod's own default;
  *               arc's request-side call sites pass `'input'` explicitly.
+ * @param zodJudgesToo Whether the zod schema itself also runs on the value, as it does on every
+ *               validated slot except `headers`. Rules on a trimmed value are then left to it.
  */
 export function toJsonSchema(
   input: unknown,
   target: JsonSchemaTarget = DEFAULT_FASTIFY_TARGET,
   mode: UnconvertibleMode = "warn",
   io: SchemaIo = "output",
+  zodJudgesToo = target === DEFAULT_FASTIFY_TARGET && mode === "throw",
 ): Record<string, unknown> | undefined {
   if (input == null) return undefined;
   if (typeof input !== "object") return undefined;
@@ -302,6 +339,9 @@ export function toJsonSchema(
         target: zodTarget(target),
         io,
         unrepresentable: mode === "throw" ? "throw" : "any",
+        ...(zodJudgesToo && typeof (input as { safeParse?: unknown }).safeParse === "function"
+          ? { override: leaveChangedValuesToZod }
+          : {}),
       });
       // Strip `$schema` meta — Fastify's AJV warns about unknown draft URIs under
       // strictSchema when the bundled AJV draft doesn't match. Harmless for OpenAPI too.
@@ -468,7 +508,9 @@ export function convertRouteSchema(
   // property the client was never supposed to send.
   for (const field of ["body", "querystring", "params", "headers"] as const) {
     if (result[field] !== undefined) {
-      result[field] = toJsonSchema(result[field], target, mode, "input") ?? result[field];
+      // AJV alone judges headers, so their rules all stay.
+      const judged = field === "headers" ? false : undefined;
+      result[field] = toJsonSchema(result[field], target, mode, "input", judged) ?? result[field];
     }
   }
 
@@ -483,7 +525,7 @@ export function convertRouteSchema(
     const convertedResponse: Record<string, unknown> = {};
     for (const [statusCode, responseSchema] of Object.entries(responseObj)) {
       convertedResponse[statusCode] =
-        toJsonSchema(responseSchema, target, mode, "output") ?? responseSchema;
+        toJsonSchema(responseSchema, target, mode, "output", false) ?? responseSchema;
     }
     result.response = convertedResponse;
   }

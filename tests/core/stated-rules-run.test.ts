@@ -14,6 +14,7 @@ import { createApp } from "../../src/factory/createApp.js";
 import { allowPublic } from "../../src/permissions/index.js";
 import { multiTenantPreset } from "../../src/presets/multiTenant.js";
 import { ArcError } from "../../src/utils/errors.js";
+import { convertRouteSchema } from "../../src/utils/schemaConverter.js";
 
 let app: FastifyInstance | undefined;
 let stored: Record<string, unknown>[] = [];
@@ -77,7 +78,13 @@ async function boot(extra: Record<string, unknown>, plugins?: typeof member) {
     tenantField: false,
     ...extra,
   } as never);
-  app = await createApp({ logger: false, preset: "testing", auth: false, resources: [resource], ...(plugins ? { plugins } : {}) });
+  app = await createApp({
+    logger: false,
+    preset: "testing",
+    auth: false,
+    resources: [resource],
+    ...(plugins ? { plugins } : {}),
+  });
   return app;
 }
 
@@ -353,6 +360,96 @@ describe("an action", () => {
     expect((await act({ action: "close", note: "x" }))?.statusCode).toBe(200);
     expect(seen[0]).toMatchObject({ reason: " late " });
     expect(seen[1]).toEqual({ note: "x" });
+  });
+});
+
+describe("a rule on a trimmed or lower-cased value", () => {
+  const padded = z.strictObject({
+    title: z.string().trim().min(3).max(5),
+    email: z.string().trim().toLowerCase().pipe(z.email()).optional(),
+    contact: z.string().trim().email().optional(),
+    slug: z
+      .string()
+      .toLowerCase()
+      .regex(/^[a-z]+$/)
+      .regex(/^a/)
+      .optional(),
+    tags: z.array(z.string().trim().max(2)).optional(),
+  });
+  const fits = { title: "  five5  ", contact: " a@b.co ", slug: "ABC", tags: [" ab "] };
+  const refused = [
+    { title: "  toolong  " },
+    { title: "  a  " },
+    { ...fits, contact: " nope " },
+    { ...fits, slug: "BCD" },
+    { ...fits, tags: [" abc "] },
+  ];
+
+  const surfaces = {
+    route: {
+      extra: {
+        routes: [
+          {
+            method: "POST",
+            path: "/go",
+            permissions: allowPublic(),
+            schema: { body: padded },
+            handler: async () => ({ data: { ok: true } }),
+          },
+        ],
+      },
+      url: "/notes/go",
+      wrap: (v: object) => v,
+    },
+    create: {
+      extra: { customSchemas: { create: { body: padded } } },
+      url: "/notes",
+      wrap: (v: object) => v,
+    },
+    action: {
+      extra: {
+        actions: {
+          go: { permissions: allowPublic(), schema: padded, handler: async () => ({ ok: true }) },
+        },
+      },
+      url: "/notes/1/action",
+      wrap: (v: object) => ({ action: "go", ...v }),
+    },
+  };
+
+  it.each(Object.entries(surfaces))(
+    "judges the changed value, not the raw one (%s)",
+    async (_n, s) => {
+      await boot(s.extra);
+      const send = (v: object) => app?.inject({ method: "POST", url: s.url, payload: s.wrap(v) });
+      const ok = await send(fits);
+      expect(ok?.json()).not.toHaveProperty("details");
+      expect(ok?.statusCode).toBeLessThan(300);
+      for (const body of refused) expect((await send(body))?.statusCode).toBe(400);
+    },
+  );
+
+  it("still refuses on a header, which zod does not judge", async () => {
+    await boot({
+      routes: [
+        {
+          method: "GET",
+          path: "/h",
+          permissions: allowPublic(),
+          schema: { headers: z.object({ "x-code": z.string().trim().max(3) }) },
+          handler: async () => ({ data: { ok: true } }),
+        },
+      ],
+    });
+    const send = (code: string) =>
+      app?.inject({ method: "GET", url: "/notes/h", headers: { "x-code": code } });
+    expect((await send("abc"))?.statusCode).toBe(200);
+    expect((await send("abcd"))?.statusCode).toBe(400);
+  });
+
+  it("stays in the OpenAPI document", () => {
+    const body = convertRouteSchema({ body: padded }, "openapi-3.0").body;
+    expect(body).toMatchObject({ properties: { title: { minLength: 3, maxLength: 5 } } });
   });
 });
 

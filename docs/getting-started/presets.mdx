@@ -22,20 +22,30 @@ defineResource({
 
 ### softDelete
 
-Soft-delete instead of hard-delete. Adds `deletedAt` field and restoration routes.
+Adds the routes that list deleted records and restore them. The soft delete itself, its `deletedAt` column included, comes from the repository's plugin (`softDeletePlugin()` in the kits).
 
 ```typescript
 presets: ['softDelete']
-// Or with custom field:
-presets: [{ name: 'softDelete', deletedField: 'archivedAt' }]
 ```
 
 **Added Routes:**
 
-| Route | Permission Key | Handler Method |
-|-------|----------------|----------------|
-| GET /deleted | `deleted` | `getDeleted` |
-| POST /:id/restore | `restore` | `restore` |
+| Route | Permission | Handler Method |
+|-------|------------|----------------|
+| GET /deleted | `list`; `update` when `list` is public | `getDeleted` |
+| POST /:id/restore | `update` | `restore` |
+
+Where nothing is declared to inherit, both are for the `admin` role.
+
+**Erasing for good.** `DELETE /:id?hard=true` (or `{ "mode": "hard" }` in the body, `DELETE /bulk` included) removes the record past the soft delete. It is refused with a 403 until you say who may:
+
+```typescript
+permissions: {
+  // ...
+  delete: requireRoles(['editor', 'admin']),
+  hardDelete: requireRoles(['admin']),
+}
+```
 
 **Controller Implementation:**
 
@@ -254,7 +264,7 @@ defineResource({
 
 ## Permission Keys
 
-Preset routes reuse the CRUD keys: `slugLookup` and `filesUpload` read inherit `get`; `tree`, `search` and `similar` inherit `list`; `softDelete` uses `list` (`/deleted`) and `update` (`/:id/restore`); `bulk` uses `create`/`update`/`delete`. A read route with nothing to inherit fails boot under `strictPermissions`.
+Preset routes reuse the CRUD keys: `slugLookup` and `filesUpload` read inherit `get`; `tree`, `search` and `similar` inherit `list`; `softDelete` uses `update` for `/:id/restore`, and for `/deleted` uses `list`, or `update` when `list` is public, so a public list never shows deleted records; `bulk` uses `create`/`update`/`delete`. A read route with nothing to inherit fails boot under `strictPermissions`.
 
 ```typescript
 defineResource({
@@ -264,7 +274,7 @@ defineResource({
     list: allowPublic(),   // also GET /tree and /:parent/children
     get: allowPublic(),
     create: requireRoles(['admin']),
-    update: requireRoles(['admin']), // also POST /:id/restore
+    update: requireRoles(['admin']), // also POST /:id/restore and, as `list` is public, GET /deleted
     delete: requireRoles(['admin']),
   },
 });

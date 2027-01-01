@@ -33,7 +33,7 @@ export interface ArcAssertion {
   readonly response: ArcResponseLike;
   /** Parsed body (JSON). Cached. */
   readonly body: Record<string, unknown>;
-  /** `body.data` — undefined for failed responses. */
+  /** `body.data`: a list's rows. Undefined on a failure and on one document, which is the `body` itself. */
   readonly data: unknown;
   /** Full fluent chain below — every method returns `this`. */
   ok(status?: number): ArcAssertion;
@@ -48,8 +48,7 @@ export interface ArcAssertion {
   hidesField(field: string): ArcAssertion;
   showsField(field: string): ArcAssertion;
   /**
-   * Asserts the arc paginated-list envelope: `success`, `docs[]`, and at
-   * least one of `page`/`limit`/`total`/`hasNext`/`hasPrev`. `expected`
+   * Asserts arc's paginated list: `data[]` and at least one of `page`/`limit`/`total`/`hasNext`/`hasPrev`. `expected`
    * optionally pins specific fields.
    */
   paginated(expected?: {
@@ -89,6 +88,13 @@ export function expectArc(response: ArcResponseLike): ArcAssertion {
     return cachedBody;
   };
 
+  /** Every status failure shows the body: it says why. */
+  const expectStatus = (expected: string) =>
+    expect(
+      response.statusCode,
+      `expected ${expected} but got ${response.statusCode}. Body: ${response.body.slice(0, 200)}`,
+    );
+
   const assertion: ArcAssertion = {
     response,
     get body() {
@@ -99,10 +105,7 @@ export function expectArc(response: ArcResponseLike): ArcAssertion {
     },
 
     ok(status = 200) {
-      expect(
-        response.statusCode,
-        `expected 2xx (${status}) but got ${response.statusCode}. Body: ${response.body.slice(0, 200)}`,
-      ).toBe(status);
+      expectStatus(`2xx (${status})`).toBe(status);
       // No envelope: HTTP status discriminates success vs error. Body must parse
       // (handled by getBody throwing on invalid JSON) and may carry any shape.
       getBody();
@@ -111,9 +114,9 @@ export function expectArc(response: ArcResponseLike): ArcAssertion {
 
     failed(status) {
       if (status !== undefined) {
-        expect(response.statusCode).toBe(status);
+        expectStatus(String(status)).toBe(status);
       } else {
-        expect(response.statusCode).toBeGreaterThanOrEqual(400);
+        expectStatus("a failure").toBeGreaterThanOrEqual(400);
       }
       // No envelope: failure shape is the canonical ErrorContract (`code`, `message`, `status`).
       const body = getBody();
@@ -152,7 +155,7 @@ export function expectArc(response: ArcResponseLike): ArcAssertion {
     },
 
     hasStatus(status) {
-      expect(response.statusCode).toBe(status);
+      expectStatus(String(status)).toBe(status);
       return assertion;
     },
 

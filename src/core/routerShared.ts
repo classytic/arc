@@ -56,6 +56,7 @@ export { buildFieldWritePreHandler, methodCarriesBody } from "./middlewares/fiel
 export {
   buildActionPermissionMw,
   buildCrudPermissionMw,
+  buildDeletePermissionMw,
   buildPermissionContext,
 } from "./middlewares/permissions.js";
 export {

@@ -16,7 +16,7 @@ Input direction keeps `.default()` optional on the wire and keeps `.transform()`
 
 ## Every stated rule runs
 
-JSON Schema has no form for `.trim()`, `.refine()`, `.superRefine()`, `.transform()` or a code-only format. When a zod slot states one, at any depth, arc also runs the zod schema itself: after AJV, before any `preHandler` or middleware, on routes, CRUD, actions and the matching MCP tools. A failure is the same `400 arc.validation_error`. Async refinements are awaited.
+JSON Schema has no form for `.trim()`, `.refine()`, `.superRefine()`, `.transform()` or a code-only format. When a zod slot states one, at any depth, arc also runs the zod schema itself: after AJV, before any `preHandler` or middleware, on routes, CRUD, actions and the matching MCP tools. A failure is the same `400 arc.validation_error`. Async refinements are awaited. Lengths and patterns after a `.trim()` or `.toLowerCase()` judge the changed value.
 
 This is a CHECK: the handler still reads what the caller sent (`"  a  "` untrimmed, no nested default), so a default never lands in a PATCH. To read the zod OUTPUT use `routeInput` / `parse: true` below; such a slot runs once, there. A handler that parses its own body to throw its own code now sees only valid input: give the schema that code with `mapIssues`.
 

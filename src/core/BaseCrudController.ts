@@ -65,7 +65,7 @@ import {
   runDistinctVerb,
   runExistsVerb,
 } from "./crud/resourceVerbs.js";
-import type { ActionTargetCheck } from "./entityHelpers.js";
+import { type ActionTargetCheck, asksHardDelete } from "./entityHelpers.js";
 import {
   FACETS_FIELDS_PARAM,
   type FacetsResponse,
@@ -1224,14 +1224,9 @@ export class BaseCrudController<
     const { id, existing, repoId } = await this.loadMutableTarget(req);
     const hookMeta = { id };
 
-    // Hard-delete opt-in: `?hard=true` query or `{ mode: 'hard' }` body.
-    // SECURITY: delete permission has already run; gate separately in your
-    // PermissionCheck if hard-delete needs stricter rules.
-    const hardHint =
-      req.query?.hard === "true" ||
-      req.query?.hard === true ||
-      (req.body as { mode?: string } | undefined)?.mode === "hard";
-    const deleteMode: "hard" | undefined = hardHint ? "hard" : undefined;
+    // Arc's delete routes have run `permissions.hardDelete` by now. A route of your own that calls
+    // this method gates it itself.
+    const deleteMode: "hard" | undefined = asksHardDelete(req) ? "hard" : undefined;
 
     // Hooks see `existing`, not a payload: `pipeProcessedData: false` keeps around-hooks
     // on `existing` even if a before-hook returns a transform; after-hooks get `existing` too.

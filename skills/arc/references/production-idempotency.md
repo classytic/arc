@@ -27,8 +27,13 @@ await fastify.register(idempotencyPlugin, {
 | Key required but missing | 400 `arc.idempotency_key_required` |
 
 ```typescript
+// A user's click: one random key per attempt, reused by the client's own retries.
 fetch('/api/orders', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body });
+// A job that may run again from the start: a key named after the work, never a new random one.
+fetch('/api/charges', { method: 'POST', headers: { 'Idempotency-Key': `charge-${invoice.id}` }, body });
 ```
+
+Stored results expire (`ttlMs`), and the memory store forgets them on a restart. Where a repeat must never happen, back the key with a unique constraint.
 
 ## Require a key
 

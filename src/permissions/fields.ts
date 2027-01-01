@@ -83,8 +83,8 @@ export const fields = {
 
   /**
    * Field is only writable by users with specified roles.
-   * All users can still read the field. Users without the role
-   * have the field silently stripped from write operations.
+   * All users can still read the field. A write that carries it from anyone else is a 403;
+   * `onFieldWriteDenied: 'strip'` drops the field instead.
    *
    * @example
    * ```typescript

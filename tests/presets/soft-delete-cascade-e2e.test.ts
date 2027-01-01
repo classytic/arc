@@ -131,6 +131,7 @@ function buildApp(orderRepo: Repository<IOrder>, orderItemRepo: Repository<IOrde
       create: allowPublic(),
       update: allowPublic(),
       delete: allowPublic(),
+      hardDelete: allowPublic(),
     },
   });
 
@@ -152,6 +153,7 @@ function buildApp(orderRepo: Repository<IOrder>, orderItemRepo: Repository<IOrde
       create: allowPublic(),
       update: allowPublic(),
       delete: allowPublic(),
+      hardDelete: allowPublic(),
     },
   });
 

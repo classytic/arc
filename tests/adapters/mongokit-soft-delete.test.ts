@@ -81,6 +81,7 @@ async function buildApp(
       create: allowPublic(),
       update: allowPublic(),
       delete: allowPublic(),
+      hardDelete: allowPublic(),
     },
     // Preset adds GET /articles/deleted + POST /articles/:id/restore;
     // it inherits `list` (allowPublic) and `update` (allowPublic) above.

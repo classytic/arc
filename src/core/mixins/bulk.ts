@@ -28,6 +28,7 @@ import { createError } from "../../utils/errors.js";
 import { withRepoFeatures } from "../../utils/repoFeature.js";
 import type { BaseCrudController } from "../BaseCrudController.js";
 import type { MixinConstructor } from "../controllerTypes.js";
+import { asksHardDelete } from "../entityHelpers.js";
 import { resolveTenancy } from "../tenancy.js";
 
 /** Public surface contributed by BulkMixin. */
@@ -346,18 +347,14 @@ export function BulkMixin<TBase extends MixinConstructor<BaseCrudController<obje
         });
       }
 
-      // Hard-delete opt-in: `?hard=true` query or `{ mode: 'hard' }` body.
-      // SECURITY: delete permission has already run; gate separately in your
-      // PermissionCheck if hard-delete needs stricter rules.
-      const hardHint =
-        req.query?.hard === "true" || req.query?.hard === true || body.mode === "hard";
       const arcContext = this.meta(req);
       const user = req.user as UserLike | undefined;
       const options: { mode?: "hard"; user?: UserLike; context?: ArcInternalMetadata } = {
         user,
         context: arcContext,
       };
-      if (hardHint) options.mode = "hard";
+      // `permissions.hardDelete` ran on the route, as for `delete`.
+      if (asksHardDelete(req)) options.mode = "hard";
       const result = await repo.deleteMany(scopedFilter, options);
       return { data: result, status: 200 };
     }

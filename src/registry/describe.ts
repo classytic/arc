@@ -226,7 +226,7 @@ function describePermissions(perms?: ResourcePermissions): Record<string, Permis
   if (!perms) return {};
 
   const result: Record<string, PermissionDescription> = {};
-  for (const op of CRUD_OPERATIONS) {
+  for (const op of [...CRUD_OPERATIONS, "hardDelete"] as const) {
     const check = perms[op];
     if (check) {
       result[op] = describePermission(check);

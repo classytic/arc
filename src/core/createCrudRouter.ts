@@ -39,6 +39,7 @@ import {
   buildArcDecorator,
   buildAuthMiddleware,
   buildCrudPermissionMw,
+  buildDeletePermissionMw,
   buildFieldWritePreHandler,
   buildPipelineHandler,
   buildRateLimitConfig,
@@ -156,6 +157,8 @@ function createCustomRoutes<TDoc = unknown>(
     fieldPermissions?: import("../permissions/fields.js").FieldPermissionMap;
     /** Resource-level `onFieldWriteDenied` policy (default: 'reject'). */
     onFieldWriteDenied?: "reject" | "strip";
+    /** `permissions.hardDelete`, for the bulk delete route. */
+    hardDelete?: PermissionCheck;
     /** Stamped onto each route's `config.arcExtensions` for request-time plugins. */
     extensions?: ResourceExtensions;
   },
@@ -171,6 +174,7 @@ function createCustomRoutes<TDoc = unknown>(
     middlewares,
     fieldPermissions,
     onFieldWriteDenied,
+    hardDelete,
     extensions,
   } = options;
 
@@ -347,7 +351,10 @@ function createCustomRoutes<TDoc = unknown>(
       preAuth: preAuthHandlers,
       arcDecorator,
       authMw: buildAuthMiddleware(fastify, route.permissions),
-      permissionMw: buildCrudPermissionMw(route.permissions, resourceName, opName),
+      permissionMw:
+        opName === "bulkDelete"
+          ? buildDeletePermissionMw(route.permissions, hardDelete, resourceName, opName)
+          : buildCrudPermissionMw(route.permissions, resourceName, opName),
       pluginMw: selectPluginMw(route.method, pluginMw),
       routeGuards,
       customMws: customPreHandlers,
@@ -573,7 +580,10 @@ export function createCrudRouter<TDoc = unknown>(
       const hooks = buildRouteHooks({
         arcDecorator,
         authMw: buildAuthMiddleware(fastify, permission),
-        permissionMw: buildCrudPermissionMw(permission, resourceName, spec.op),
+        permissionMw:
+          spec.op === "delete"
+            ? buildDeletePermissionMw(permission, permissions.hardDelete, resourceName, spec.op)
+            : buildCrudPermissionMw(permission, resourceName, spec.op),
         pluginMw: selectPluginMw(spec.method, pluginMw),
         routeGuards,
         customMws: [
@@ -695,6 +705,7 @@ export function createCrudRouter<TDoc = unknown>(
       fieldPermissions,
       onFieldWriteDenied,
       extensions,
+      hardDelete: permissions.hardDelete,
     });
   }
 }

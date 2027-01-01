@@ -118,8 +118,8 @@ export const ARC_WIRE_ERRORS = {
   ),
   "arc.auth.invalid_token_type": w(
     401,
-    "A refresh token was used as an access token, or the reverse.",
-    "Send the access token.",
+    "A refresh token was used as an access token, or the reverse, or the token has no `type` claim (one signed with `app.jwt.sign()`).",
+    'Send the access token; sign one with `app.auth.issueTokens()`, which stamps `type: "access"`.',
   ),
   "arc.auth.token_revoked": w(401, "The token was revoked.", "Sign in again."),
   "arc.auth.revocation_check_failed": w(

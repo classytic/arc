@@ -246,7 +246,9 @@ const authPlugin: FastifyPluginAsync<AuthPluginOptions> = async (
           if (strictTokenType && decoded.type !== "access") {
             throw createDomainError(
               "arc.auth.invalid_token_type",
-              "Invalid token type: expected access token",
+              decoded.type === undefined
+                ? 'The token has no `type: "access"` claim. Sign it with app.auth.issueTokens(), or set auth.strictTokenType: false for an issuer that stamps none.'
+                : "Invalid token type: expected access token",
               401,
             );
           }

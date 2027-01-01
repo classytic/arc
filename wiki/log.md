@@ -5,6 +5,7 @@ Recent decisions only — a **recency signal, not an archive**. This file loads 
 Full history: `git log -- wiki/` · release detail: [changelog/v2.md](../changelog/v2.md) · current contracts: the wiki page itself.
 
 ---
+- 2027-01-01 — presets, core — ⚠ `/deleted` is not public with the list; ⚠ `?hard=true` needs `permissions.hardDelete`; rules after a trim are zod's.
 - 2027-01-01 — factory, utils — ⚠ shed on waiting (1 s delay), not a busy CPU; memory limits from the process; production refusals have no stack.
 - 2027-01-01 — collections — `ExpiringMap` (bounded, no timer, one scan a second) + `Clock`: use it for any expiring in-process table.
 - 2026-12-31 — core, mcp — ⚠ every rule a zod slot states runs (check only), MCP too; create/update tools take `customSchemas`.
@@ -14,4 +15,3 @@ Full history: `git log -- wiki/` · release detail: [changelog/v2.md](../changel
 - 2026-12-30 — permissions, mcp — `anyOf(role, service scope)` reports its roles plus `serviceScopes`, not `authenticated`.
 - 2026-12-29 — websocket, mcp, utils — ⚠ WS `Origin` check + 1 MiB frame cap; MCP host check per route; SSE follows the response.
 - 2026-12-29 — mcp — ⚠ create/update tools = adapter body + `fieldRules` layered on; rules no longer replace it. wiki/mcp.md.
-- 2026-12-22 — events — outbox relay: monotonic estimate, first row always tried, claims double back; lease on both clocks.
