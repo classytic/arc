@@ -5,6 +5,9 @@
 
 const LINE_BREAK = /\r\n|\r|\n/;
 
+/** `no-transform`: a proxy that compresses (Next.js, nginx, a CDN) would hold each event back to fill its buffer. */
+export const SSE_CACHE_CONTROL = "no-cache, no-transform";
+
 /** `text` as `data:` lines, one per line; the client joins them with `\n`, so it reads the same text. */
 export function sseData(text: string): string {
   if (!LINE_BREAK.test(text)) return `data: ${text}\n`;

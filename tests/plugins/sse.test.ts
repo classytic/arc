@@ -146,7 +146,8 @@ describe("SSE Plugin", () => {
 
       expect(result.statusCode).toBe(200);
       expect(result.headers["content-type"]).toBe("text/event-stream");
-      expect(result.headers["cache-control"]).toBe("no-cache");
+      // A compressing proxy in front holds events back without `no-transform`.
+      expect(result.headers["cache-control"]).toBe("no-cache, no-transform");
       expect(result.headers.connection).toBe("keep-alive");
     });
 

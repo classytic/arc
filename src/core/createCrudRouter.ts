@@ -26,6 +26,7 @@ import type {
 import { bootError } from "../utils/bootError.js";
 import { getDefaultCrudSchemas } from "../utils/responseSchemas.js";
 import { convertRouteSchema } from "../utils/schemaConverter.js";
+import { SSE_CACHE_CONTROL } from "../utils/sseFrame.js";
 import { isReadableStream, pipeUIMessageStreamToReply } from "../utils/streaming.js";
 import {
   FACETS_FIELDS_PARAM,
@@ -386,7 +387,7 @@ function createCustomRoutes<TDoc = unknown>(
           ? async function streamRoute(this: FastifyInstance, request, reply) {
               // Pre-set on `reply.raw` for handlers that write there directly.
               reply.raw.setHeader("Content-Type", "text/event-stream");
-              reply.raw.setHeader("Cache-Control", "no-cache");
+              reply.raw.setHeader("Cache-Control", SSE_CACHE_CONTROL);
               reply.raw.setHeader("Connection", "keep-alive");
               // `.call(this, …)` preserves Fastify's `this` binding so `this.myDecorator`
               // works the same with `streamResponse` on as off.

@@ -127,8 +127,8 @@ Arc's boot order is **fixed** (do not reorder; do not skip slots):
 | Peer | Min | Required? |
 |------|-----|-----------|
 | fastify | >=5.12.9 | **Yes** |
-| @classytic/primitives | >=0.41.0 | **Yes** |
-| @classytic/repo-core | >=0.41.0 | **Yes** |
+| @classytic/primitives | >=0.46.0 | **Yes** |
+| @classytic/repo-core | >=0.43.0 | **Yes** |
 | better-auth | >=1.7.31 | No |
 | ioredis | >=6.1.1 | No |
 | bullmq | >=6.7.13 | No |

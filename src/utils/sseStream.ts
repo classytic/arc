@@ -27,7 +27,7 @@
  */
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { sseData, sseFieldValue } from "./sseFrame.js";
+import { SSE_CACHE_CONTROL, sseData, sseFieldValue } from "./sseFrame.js";
 import { forwardedStreamHeaders } from "./streaming.js";
 
 export interface SseStreamOptions {
@@ -157,7 +157,7 @@ export function openSseStream(
   // Set SSE headers and flush immediately so clients detect the connection.
   reply.raw.writeHead(200, {
     "content-type": "text/event-stream",
-    "cache-control": "no-cache",
+    "cache-control": SSE_CACHE_CONTROL,
     connection: "keep-alive",
     "x-accel-buffering": "no", // Disable nginx buffering
     ...forwardedStreamHeaders(reply),

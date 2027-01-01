@@ -19,7 +19,7 @@
 import { Readable } from "node:stream";
 import { finished } from "node:stream/promises";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { sseData } from "./sseFrame.js";
+import { SSE_CACHE_CONTROL, sseData } from "./sseFrame.js";
 
 /**
  * Canonical SSE headers for AI-SDK-style UI message streams.
@@ -30,7 +30,7 @@ import { sseData } from "./sseFrame.js";
  */
 export const UI_MESSAGE_STREAM_HEADERS = {
   "content-type": "text/event-stream",
-  "cache-control": "no-cache",
+  "cache-control": SSE_CACHE_CONTROL,
   connection: "keep-alive",
   "x-accel-buffering": "no",
   "x-vercel-ai-ui-message-stream": "v1",

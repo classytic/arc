@@ -67,8 +67,8 @@ catalogs:
     '@classytic/sqlitekit': 0.14.0
     '@classytic/streamline': 2.13.0
   peer:
-    '@classytic/primitives': '>=0.41.0'
-    '@classytic/repo-core': '>=0.41.0'
+    '@classytic/primitives': '>=0.46.0'
+    '@classytic/repo-core': '>=0.43.0'
     '@classytic/streamline': '>=2.13.0'
     '@modelcontextprotocol/client': '>=2.5.0'
     '@modelcontextprotocol/server': '>=2.5.0'
