@@ -17,6 +17,7 @@
  */
 
 import { ARC_ERROR_CODES } from "@classytic/repo-core/errors";
+import { type Clock, ExpiringMap } from "../../collections/expiringMap.js";
 import {
   type BucketPolicy,
   fleetPolicy,
@@ -258,53 +259,37 @@ class StoreHealth {
 
 /** Fixed-window counters for one store (route); the oldest key is dropped at capacity. */
 class MemoryWindows {
-  private readonly windows = new Map<string, { start: number; current: number }>();
-  private readonly capacity: number;
-  private readonly now: () => number;
+  private readonly windows: ExpiringMap<string, { current: number; endsAt: number }>;
+  private readonly now: Clock;
 
-  constructor(capacity: number, now: () => number) {
-    this.capacity = capacity;
+  constructor(capacity: number, now: Clock) {
+    this.windows = new ExpiringMap(capacity, now);
     this.now = now;
   }
 
   incr(key: string, timeWindow: number): { current: number; ttl: number } {
-    const now = this.now();
     let slot = this.windows.get(key);
-    if (!slot || slot.start + timeWindow <= now) {
-      if (slot) this.windows.delete(key);
-      if (this.windows.size >= this.capacity) this.evict(now, timeWindow);
-      slot = { start: now, current: 0 };
-      this.windows.set(key, slot);
+    if (!slot) {
+      slot = { current: 0, endsAt: this.now() + timeWindow };
+      this.windows.set(key, slot, timeWindow);
     }
     slot.current++;
-    return { current: slot.current, ttl: slot.start + timeWindow - now };
+    return this.reading(slot);
   }
 
-  read(key: string, timeWindow: number): { current: number; ttl: number } {
-    const now = this.now();
+  read(key: string): { current: number; ttl: number } {
+    return this.reading(this.windows.get(key));
+  }
+
+  /** One slot back, floored at zero; the window keeps its end. */
+  decr(key: string): { current: number; ttl: number } {
     const slot = this.windows.get(key);
-    if (!slot || slot.start + timeWindow <= now) return { current: 0, ttl: 0 };
-    return { current: slot.current, ttl: slot.start + timeWindow - now };
+    if (slot && slot.current > 0) slot.current--;
+    return this.reading(slot);
   }
 
-  /** One slot back, floored at zero; the window keeps its start. */
-  decr(key: string, timeWindow: number): { current: number; ttl: number } {
-    const now = this.now();
-    const slot = this.windows.get(key);
-    if (!slot || slot.start + timeWindow <= now) return { current: 0, ttl: 0 };
-    if (slot.current > 0) slot.current--;
-    return { current: slot.current, ttl: slot.start + timeWindow - now };
-  }
-
-  private evict(now: number, timeWindow: number): void {
-    for (const [key, slot] of this.windows)
-      if (slot.start + timeWindow <= now) this.windows.delete(key);
-    // Still full of live windows: drop the oldest (Map order is insertion order).
-    while (this.windows.size >= this.capacity) {
-      const oldest = this.windows.keys().next().value;
-      if (oldest === undefined) break;
-      this.windows.delete(oldest);
-    }
+  private reading(slot?: { current: number; endsAt: number }): { current: number; ttl: number } {
+    return slot ? { current: slot.current, ttl: slot.endsAt - this.now() } : { current: 0, ttl: 0 };
   }
 }
 
@@ -349,12 +334,12 @@ class LocalCounter {
   }
 
   read(key: string, timeWindow: number, max: number) {
-    if (this.windows) return fleetShare(this.windows.read(key, timeWindow), max, this.fleetSize);
+    if (this.windows) return fleetShare(this.windows.read(key), max, this.fleetSize);
     return this.bucket(key, timeWindow, max, "read");
   }
 
   decr(key: string, timeWindow: number, max: number) {
-    if (this.windows) return fleetShare(this.windows.decr(key, timeWindow), max, this.fleetSize);
+    if (this.windows) return fleetShare(this.windows.decr(key), max, this.fleetSize);
     return this.bucket(key, timeWindow, max, "refund");
   }
 

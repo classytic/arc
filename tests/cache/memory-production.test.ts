@@ -9,7 +9,7 @@
  *   5. High-volume LRU pressure (sustained sets vs. eviction path)
  */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryCacheStore } from "../../src/cache/memory.js";
 
 describe("MemoryCacheStore — production scenarios", () => {
@@ -23,6 +23,7 @@ describe("MemoryCacheStore — production scenarios", () => {
   };
 
   afterEach(async () => {
+    vi.useRealTimers();
     while (stores.length) {
       const s = stores.pop();
       if (s) await s.close();
@@ -160,6 +161,7 @@ describe("MemoryCacheStore — production scenarios", () => {
   // ── Background cleanup timer ──
 
   it("runs the background cleanup interval to evict expired entries", async () => {
+    vi.useFakeTimers();
     const store = track(
       new MemoryCacheStore<string>({
         defaultTtlSeconds: 0.02,
@@ -171,14 +173,15 @@ describe("MemoryCacheStore — production scenarios", () => {
     await store.set("b", "B");
 
     // Wait for TTL to lapse AND for at least one cleanup tick to run.
-    await new Promise((r) => setTimeout(r, 1_200));
+    vi.advanceTimersByTime(1_200);
+    vi.useRealTimers();
 
     // Entries must be gone — either by lazy `get()` or by the background sweep.
     // Check stats first so we exercise the background path specifically:
     // if `entries` is already 0 here, the interval removed them.
     // (Without the timer firing, lazy expiry only runs on `get()`.)
     expect(store.stats().entries).toBe(0);
-  }, 10_000);
+  });
 
   // ── close() resource cleanup ──
 

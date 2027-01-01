@@ -31,6 +31,7 @@
 import type { RepositoryLike } from "@classytic/repo-core/adapter";
 import { and, eq as eqFilter, exists, gt, lt, or, startsWith } from "@classytic/repo-core/filter";
 import { update } from "@classytic/repo-core/update";
+import { type Clock, systemClock } from "../collections/expiringMap.js";
 import { createIsDuplicateKeyError, createSafeGetOne } from "../utils/store-helpers.js";
 import type {
   IdempotencyAcquisition,
@@ -98,6 +99,7 @@ interface IdempotencyDoc extends Record<string, unknown> {
 export function repositoryAsIdempotencyStore(
   repository: RepositoryLike,
   defaultTtlMs: number,
+  clock: Clock = systemClock,
 ): IdempotencyStore {
   const missing: string[] = [];
   if (typeof repository.getOne !== "function") missing.push("getOne");
@@ -186,7 +188,7 @@ export function repositoryAsIdempotencyStore(
         and(
           eqFilter(idField, key),
           eqFilter("lock.requestId", requestId),
-          gt("lock.expiresAt", new Date()),
+          gt("lock.expiresAt", new Date(clock())),
         ),
         update({
           set: {
@@ -217,7 +219,7 @@ export function repositoryAsIdempotencyStore(
       lockTtlMs: number,
     ): Promise<IdempotencyAcquisition> {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const now = new Date();
+        const now = new Date(clock());
         let doc: IdempotencyDoc | null = null;
         try {
           // Matches only a row with no live completion AND no live lock; a row that has
@@ -250,7 +252,7 @@ export function repositoryAsIdempotencyStore(
           assertKeyIdentity("acquire", existing, key);
           const result = completedResult(existing, key);
           if (result) return { status: "completed", result };
-          if (existing.lock && new Date(existing.lock.expiresAt) > new Date()) {
+          if (existing.lock && new Date(existing.lock.expiresAt) > new Date(clock())) {
             return { status: "locked" };
           }
         }
@@ -260,7 +262,7 @@ export function repositoryAsIdempotencyStore(
     },
 
     async tryLock(key: string, requestId: string, ttlMs: number): Promise<boolean> {
-      const now = new Date();
+      const now = new Date(clock());
       const lockExpiresAt = new Date(now.getTime() + ttlMs);
       const docExpiresAt = new Date(now.getTime() + defaultTtlMs);
       try {
@@ -306,7 +308,7 @@ export function repositoryAsIdempotencyStore(
     async isLocked(key: string): Promise<boolean> {
       const doc = (await safeGetOne(eqFilter(idField, key))) as IdempotencyDoc | null;
       if (!doc?.lock) return false;
-      return new Date(doc.lock.expiresAt) > new Date();
+      return new Date(doc.lock.expiresAt) > new Date(clock());
     },
 
     async delete(key: string): Promise<void> {
@@ -328,7 +330,7 @@ export function repositoryAsIdempotencyStore(
         and(
           startsWith(idField, prefix, "sensitive"),
           exists("result.statusCode", true),
-          gt("expiresAt", new Date()),
+          gt("expiresAt", new Date(clock())),
         ),
       )) as IdempotencyDoc | null;
       if (!doc || !isCompleted(doc)) return undefined;

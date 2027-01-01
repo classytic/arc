@@ -1,4 +1,5 @@
 import { evictToSize } from "../collections/boundedMap.js";
+import { type Clock, systemClock } from "../collections/expiringMap.js";
 import type { CacheLogger, CacheStats, CacheStore } from "./interface.js";
 
 interface MemoryEntry<TValue> {
@@ -34,6 +35,8 @@ export interface MemoryCacheStoreOptions {
   evictionWatermark?: number;
   /** Logger for warnings/errors (default: console) */
   logger?: CacheLogger;
+  /** The time, in ms. A test passes its own. */
+  now?: Clock;
 }
 
 /**
@@ -53,6 +56,7 @@ export class MemoryCacheStore<TValue = unknown> implements CacheStore<TValue> {
   private readonly maxMemoryBytes: number;
   private readonly evictionWatermark: number;
   private readonly logger: CacheLogger;
+  private readonly now: Clock;
   private readonly cleanupTimer: ReturnType<typeof setInterval>;
 
   private currentBytes = 0;
@@ -77,6 +81,7 @@ export class MemoryCacheStore<TValue = unknown> implements CacheStore<TValue> {
     );
     this.evictionWatermark = clamp("evictionWatermark", options.evictionWatermark ?? 0.9, 0.5, 1);
     this.logger = options.logger ?? console;
+    this.now = options.now ?? systemClock;
 
     const cleanupIntervalMs = clamp(
       "cleanupIntervalMs",
@@ -95,7 +100,7 @@ export class MemoryCacheStore<TValue = unknown> implements CacheStore<TValue> {
       return undefined;
     }
 
-    if (entry.expiresAt <= Date.now()) {
+    if (entry.expiresAt <= this.now()) {
       this.removeEntry(key, entry);
       this._misses++;
       return undefined;
@@ -129,7 +134,7 @@ export class MemoryCacheStore<TValue = unknown> implements CacheStore<TValue> {
       this.cache.delete(key);
     }
 
-    this.cache.set(key, { value, size, expiresAt: Date.now() + ttlMs });
+    this.cache.set(key, { value, size, expiresAt: this.now() + ttlMs });
     this.currentBytes += size;
     this.enforceLimits();
   }
@@ -151,7 +156,7 @@ export class MemoryCacheStore<TValue = unknown> implements CacheStore<TValue> {
    * counter identically.
    */
   increment(key: string, by = 1, ttlSeconds?: number): number {
-    const now = Date.now();
+    const now = this.now();
     const entry = this.cache.get(key);
     const live = entry && entry.expiresAt > now;
     const current = live && typeof entry.value === "number" ? entry.value : 0;
@@ -228,7 +233,7 @@ export class MemoryCacheStore<TValue = unknown> implements CacheStore<TValue> {
   }
 
   private cleanupExpired(): void {
-    const now = Date.now();
+    const now = this.now();
     for (const [key, entry] of this.cache.entries()) {
       if (entry.expiresAt <= now) {
         this.removeEntry(key, entry);

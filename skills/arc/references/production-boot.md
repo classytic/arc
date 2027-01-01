@@ -27,7 +27,7 @@ await app.listen({ port: 3000, host: '0.0.0.0' });
 | `keepAliveTimeout` | Default 72000; keep above the LB idle timeout or you get intermittent 502 |
 | `requestTimeout`, `connectionTimeout`, `bodyLimit`, `maxParamLength` | Fastify pass-through (body 1 MiB, param 400) |
 | `http` | Node server options pass-through: `highWaterMark`, `maxHeaderSize`, `requireHostHeader`, `joinDuplicateHeaders`, `noDelay`, `keepAlive*` |
-| `underPressure` | Production preset sets `maxEventLoopDelay: 3000`; override `{ maxEventLoopDelay: 500 }`, disable `false` |
+| `underPressure` | 503 once requests wait (mean event-loop delay above 1000 ms) or memory nears the process limit; override `{ maxEventLoopDelay: 500 }`, disable `false` |
 | `strictResourceDir`, `strictResources` | Throw on empty discovery or duplicate resource names; turn on in production |
 | `resourceDir: import.meta.url` | Works from `src/` and `dist/`; a path string resolves against `process.cwd()` |
 

@@ -48,6 +48,7 @@ import {
 import type { RepositoryLike } from "@classytic/repo-core/adapter";
 import { and, anyOf, eq as eqFilter, lte, ne, or } from "@classytic/repo-core/filter";
 import { update } from "@classytic/repo-core/update";
+import { type Clock, systemClock } from "../collections/expiringMap.js";
 import { arcLog } from "../logger/index.js";
 import { createIsDuplicateKeyError, createSafeGetOne } from "../utils/store-helpers.js";
 import type { DeadLetteredEvent, DomainEvent } from "./EventTransport.js";
@@ -116,6 +117,8 @@ export interface RepositoryOutboxStoreOptions {
    * retry scheduling — all three stay in lockstep by construction.
    */
   readonly visibleAtField?: string;
+  /** The time, in ms. A test passes its own; every row this store stamps or compares uses it. */
+  readonly now?: Clock;
 }
 
 /**
@@ -154,6 +157,7 @@ export function repositoryAsOutboxStore(
   repository: RepositoryLike,
   options?: RepositoryOutboxStoreOptions,
 ): RepositoryOutboxStore {
+  const clock = options?.now ?? systemClock;
   const visibleAtField = options?.visibleAtField ?? DEFAULT_VISIBLE_AT_FIELD;
   const missing: string[] = [];
   if (typeof repository.create !== "function") missing.push("create");
@@ -259,7 +263,7 @@ export function repositoryAsOutboxStore(
     // `OutboxStore` with a native `claimPending` — the store contract IS
     // the batch seam. `StandardRepo.claim` still doesn't apply: it needs
     // an id upfront, and here the CAS *selects* the ids.
-    const now = new Date();
+    const now = new Date(clock());
     const candidateFilter = typeFilter
       ? and(claimableFilter(now), typeFilter)
       : claimableFilter(now);
@@ -278,7 +282,7 @@ export function repositoryAsOutboxStore(
 
     const results = await Promise.all(
       candidates.map((candidate) => {
-        const claimNow = new Date();
+        const claimNow = new Date(clock());
         const leaseExpiresAt = new Date(claimNow.getTime() + leaseMs);
         // The row's own key — present even when its event is malformed.
         return r.findOneAndUpdate(
@@ -310,8 +314,8 @@ export function repositoryAsOutboxStore(
                 status: "dead_letter",
                 leaseOwner: null,
                 leaseExpiresAt: null,
-                lastFailedAt: new Date(),
-                firstFailedAt: doc.firstFailedAt ?? new Date(),
+                lastFailedAt: new Date(clock()),
+                firstFailedAt: doc.firstFailedAt ?? new Date(clock()),
                 lastError: {
                   message: "outbox row holds no event with a type and meta.id",
                   code: "MALFORMED_EVENT",
@@ -363,7 +367,7 @@ export function repositoryAsOutboxStore(
       if (!event.meta?.id || typeof event.meta.id !== "string") {
         throw new InvalidOutboxEventError("event.meta.id is required");
       }
-      const now = new Date();
+      const now = new Date(clock());
       const doc: OutboxDoc = {
         [idField]: event.meta.id,
         event,
@@ -406,7 +410,7 @@ export function repositoryAsOutboxStore(
     },
 
     async getPending(limit: number): Promise<DomainEvent[]> {
-      const now = new Date();
+      const now = new Date(clock());
       const result = await r.getAll({
         filters: claimableFilter(now),
         sort: { createdAt: 1 },
@@ -434,7 +438,7 @@ export function repositoryAsOutboxStore(
               update({
                 set: {
                   status: "delivered",
-                  deliveredAt: new Date(),
+                  deliveredAt: new Date(clock()),
                   leaseOwner: null,
                   leaseExpiresAt: null,
                 },
@@ -445,7 +449,7 @@ export function repositoryAsOutboxStore(
       : {}),
 
     async acknowledge(eventId: string, options?: OutboxAcknowledgeOptions): Promise<void> {
-      const now = new Date();
+      const now = new Date(clock());
       const baseFilter = and(eqFilter(idField, eventId), ne("status", "delivered"));
       let filter = options?.consumerId
         ? and(baseFilter, eqFilter("leaseOwner", options.consumerId))
@@ -491,7 +495,7 @@ export function repositoryAsOutboxStore(
       error: OutboxErrorInfo,
       options?: OutboxFailOptions,
     ): Promise<void> {
-      const now = new Date();
+      const now = new Date(clock());
       const targetStatus: OutboxDoc["status"] = options?.deadLetter ? "dead_letter" : "pending";
       const visibleAt = options?.retryAt ?? visibleAtOnce();
       const baseFilter = eqFilter(idField, eventId);
@@ -579,7 +583,7 @@ export function repositoryAsOutboxStore(
     },
 
     async purge(olderThanMs: number): Promise<number> {
-      const cutoff = new Date(Date.now() - olderThanMs);
+      const cutoff = new Date(clock() - olderThanMs);
       let totalDeleted = 0;
       for (;;) {
         const result = await r.getAll({
@@ -644,13 +648,13 @@ export function repositoryAsOutboxStore(
         update({
           set: {
             status: "delivered",
-            deliveredAt: new Date(),
+            deliveredAt: new Date(clock()),
             leaseOwner: null,
             leaseExpiresAt: null,
             discarded: {
               reason: decision.reason,
               ...(decision.actorId !== undefined ? { actorId: decision.actorId } : {}),
-              at: new Date(),
+              at: new Date(clock()),
             },
           },
         }),
@@ -733,7 +737,7 @@ export function repositoryAsOutboxStore(
       });
       const [oldest] = unwrapDocs<OutboxDoc>(result);
       if (oldest?.createdAt == null) return null;
-      return Date.now() - new Date(oldest.createdAt).getTime();
+      return clock() - new Date(oldest.createdAt).getTime();
     },
   };
 }

@@ -276,13 +276,15 @@ describe("distributed runtime validation", () => {
 });
 
 describe("under-pressure preset tolerance", () => {
-  it("production preset should use maxEventLoopDelay >= 3000ms", async () => {
-    // Import preset directly to verify the value
+  it("sheds on waiting requests and on this process's own memory limits, never on a busy CPU", async () => {
     const { productionPreset } = await import("../../src/factory/presets.js");
-    const upConfig = productionPreset.underPressure as Record<string, unknown>;
+    const { heap_size_limit } = (await import("node:v8")).getHeapStatistics();
+    const limits = productionPreset.underPressure as Record<string, number>;
 
-    expect(upConfig).toBeDefined();
-    expect(upConfig.maxEventLoopDelay).toBeGreaterThanOrEqual(3000);
+    expect(limits.maxEventLoopUtilization).toBeUndefined();
+    expect(limits.maxEventLoopDelay).toBe(1000);
+    expect(limits.maxHeapUsedBytes).toBe(Math.floor(heap_size_limit * 0.9));
+    expect(limits.maxRssBytes).toBeGreaterThan(process.memoryUsage().rss);
   });
 
   it("should allow disabling under-pressure entirely", async () => {

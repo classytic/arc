@@ -13,7 +13,7 @@
  */
 
 import Fastify, { type FastifyInstance } from "fastify";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSessionManager, MemorySessionStore } from "../../src/auth/sessionManager.js";
 
 const SECRET = "a-secure-session-secret-that-is-at-least-32-characters!!";
@@ -23,6 +23,7 @@ describe("Session Manager", () => {
   let store: MemorySessionStore;
 
   afterEach(async () => {
+    vi.useRealTimers();
     await app?.close().catch(() => {});
     store?.close();
   });
@@ -300,7 +301,7 @@ describe("Session Manager", () => {
       const cookie = await login("user-1");
 
       // Wait for session to expire
-      await new Promise((r) => setTimeout(r, 1500));
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1500 });
 
       const res = await app.inject({
         method: "GET",
@@ -494,7 +495,7 @@ describe("Session Manager", () => {
       const cookie = await login("user-1");
 
       // Wait for session to become stale (> freshAge)
-      await new Promise((r) => setTimeout(r, 1500));
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1500 });
 
       const res = await app.inject({
         method: "POST",

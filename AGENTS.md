@@ -48,6 +48,7 @@ The exact layer map lives in `scripts/check-boundaries.mjs`: shared identity/uti
 - Assert on behaviour, not implementation. Reaching into privates is allowed only when the alternative tests a different unit; say so in a comment.
 - Prove the test can fail. A guard that passes against a deliberately reintroduced bug is worse than no guard — it certifies safety it never checked.
 - HTTP behaviour goes through `app.inject()`, not a controller call: route dispatch is where the wiring defects live.
+- Waiting for time to pass? Pass the store a `now` (a `Clock`) and move it. Code that expires or leases takes one; an expiring in-process table is an `ExpiringMap` (`src/collections/`).
 - Never sleep-then-assert. Use `waitFor(fn, { label })` / `fetchSSE(url, ceiling, until)`; a fixed delay encodes a scheduling guess and fails on a different file each run. `TIMING_SENSITIVE` in `vitest.config.ts` is a holding pen — converting a file is how it leaves.
 - `tests/perf/**` runs isolated (`--expose-gc`) so GC noise elsewhere cannot fail it.
 

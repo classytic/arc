@@ -184,6 +184,24 @@ describe("requireQuota — the metered-export use case", () => {
     await app.inject({ method: "POST", url: "/exports" });
     expect(reads).toBe(1); // one real read, two memo hits
   });
+
+  it("cacheTtlMs: the memo is bounded, so it does not grow with every actor ever seen", async () => {
+    let reads = 0;
+    const gate = requireQuota({
+      kind: "k",
+      limit: 1,
+      cacheTtlMs: 60_000,
+      actorOf: (ctx) => (ctx as unknown as { actor: string }).actor,
+    });
+    const usage = { summary: async () => (reads++, {}), actorOf: () => undefined };
+    const ask = (actor: string) => gate({ actor, request: { server: { usage } } } as never);
+
+    for (let i = 0; i <= 10_000; i++) await ask(`user-${i}`);
+    await ask("user-10000");
+    expect(reads).toBe(10_001);
+    await ask("user-0"); // the oldest made room
+    expect(reads).toBe(10_002);
+  });
 });
 
 function currentPeriod(): string {

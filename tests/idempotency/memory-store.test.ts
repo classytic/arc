@@ -4,6 +4,7 @@ import { MemoryIdempotencyStore } from "../../src/idempotency/stores/memory.js";
 
 describe("MemoryIdempotencyStore", () => {
   let store: MemoryIdempotencyStore;
+  let elapsed = 0;
   // Tests that build a second store inline (e.g. for capacity-eviction
   // cases) register it here so afterEach closes it even when an
   // `expect()` throws — otherwise the store's cleanup `setInterval`
@@ -15,7 +16,11 @@ describe("MemoryIdempotencyStore", () => {
   };
 
   beforeEach(() => {
-    store = new MemoryIdempotencyStore({ cleanupIntervalMs: 60000 });
+    elapsed = 0;
+    store = new MemoryIdempotencyStore({
+      cleanupIntervalMs: 60000,
+      now: () => Date.now() + elapsed,
+    });
   });
 
   afterEach(async () => {
@@ -68,7 +73,7 @@ describe("MemoryIdempotencyStore", () => {
     it("returns undefined for expired entry", async () => {
       const result = createIdempotencyResult(200, {}, {}, 1); // 1ms TTL
       await store.set("expired", result);
-      await new Promise((r) => setTimeout(r, 10));
+      elapsed = 1000;
       expect(await store.get("expired")).toBeUndefined();
     });
 
@@ -79,9 +84,23 @@ describe("MemoryIdempotencyStore", () => {
       for (let i = 0; i < 5; i++) {
         await smallStore.set(`key-${i}`, createIdempotencyResult(200, {}, {}, 60000));
       }
-      // Should have evicted some entries
-      const stats = smallStore.getStats();
-      expect(stats.results).toBeLessThanOrEqual(5);
+      expect(smallStore.getStats().results).toBe(3);
+      expect(await smallStore.get("key-1")).toBeUndefined();
+      expect(await smallStore.get("key-2")).toBeDefined();
+    });
+
+    it("overwriting a key at capacity drops no other", async () => {
+      const smallStore = track(new MemoryIdempotencyStore({ maxEntries: 2 }));
+      for (const key of ["a", "b", "b"]) {
+        await smallStore.set(key, createIdempotencyResult(200, {}, {}, 60000));
+      }
+      expect(await smallStore.get("a")).toBeDefined();
+    });
+
+    it("never evicts a live lock, whatever the capacity", async () => {
+      const smallStore = track(new MemoryIdempotencyStore({ maxEntries: 1 }));
+      for (let i = 0; i < 5; i++) await smallStore.tryLock(`lock-${i}`, "req", 60000);
+      expect(await smallStore.isLocked("lock-0")).toBe(true);
     });
   });
 
@@ -99,7 +118,7 @@ describe("MemoryIdempotencyStore", () => {
 
     it("acquires lock after previous expires", async () => {
       await store.tryLock("lock1", "req-1", 1); // 1ms TTL
-      await new Promise((r) => setTimeout(r, 10));
+      elapsed = 1000;
       const locked = await store.tryLock("lock1", "req-2", 5000);
       expect(locked).toBe(true);
     });
@@ -114,7 +133,7 @@ describe("MemoryIdempotencyStore", () => {
 
     it("isLocked returns false for expired locks", async () => {
       await store.tryLock("lock1", "req-1", 1);
-      await new Promise((r) => setTimeout(r, 10));
+      elapsed = 1000;
       expect(await store.isLocked("lock1")).toBe(false);
     });
   });
@@ -143,7 +162,7 @@ describe("MemoryIdempotencyStore", () => {
 
     it("findByPrefix skips expired entries", async () => {
       await store.set("exp:1", createIdempotencyResult(200, {}, {}, 1)); // 1ms TTL
-      await new Promise((r) => setTimeout(r, 10));
+      elapsed = 1000;
       expect(await store.findByPrefix("exp:")).toBeUndefined();
     });
   });

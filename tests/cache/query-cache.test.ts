@@ -126,12 +126,9 @@ describe("QueryCache", () => {
       await cache.bumpResourceVersion("product");
       const v1 = await cache.getResourceVersion("product");
 
-      // Small delay to ensure different timestamp
-      await new Promise((resolve) => setTimeout(resolve, 5));
-
       await cache.bumpResourceVersion("product");
       const v2 = await cache.getResourceVersion("product");
-      expect(v2).toBeGreaterThanOrEqual(v1);
+      expect(v2).toBeGreaterThan(v1);
     });
   });
 

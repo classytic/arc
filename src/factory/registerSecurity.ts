@@ -22,10 +22,11 @@ import {
 import type { FastifyInstance } from "fastify";
 import { markExplicitCorsOrigins } from "../utils/corsOrigins.js";
 import { corsMissingRouteMethods, resolveCorsOptions } from "./security/cors.js";
+import { registerHelmet } from "./security/helmetHeaders.js";
 import { loadPlugin, preflightPlugins } from "./security/pluginLoader.js";
 import { buildRateLimitOpts, installIpCeiling, resolveIpCeiling } from "./security/rateLimit.js";
 import { applyRateLimitStoreFallback } from "./security/rateLimitStore.js";
-import { underPressureOptions } from "./security/underPressure.js";
+import { DEFAULT_PRESSURE, underPressureOptions } from "./security/underPressure.js";
 import type { CreateAppOptions } from "./types/index.js";
 
 // Re-exported from this module's historical home — createApp, registerArcPlugins,
@@ -49,7 +50,7 @@ export async function registerSecurityPlugins(
   // Helmet — security headers
   if (config.helmet !== false) {
     const helmet = await loadPlugin("helmet");
-    await fastify.register(helmet, (config.helmet ?? {}) as Record<string, unknown>);
+    await registerHelmet(fastify, helmet, config.helmet ?? {});
     fastify.log.debug("Helmet (security headers) enabled");
   } else {
     fastify.log.warn("Helmet disabled - security headers not applied");
@@ -166,18 +167,11 @@ export async function registerUtilityPlugins(
   // @fastify/under-pressure defaults every threshold to 0 = DISABLED: with
   // no thresholds it observes but never sheds, so an overloaded process
   // keeps admitting requests until latency explodes or the heap OOMs while
-  // "protection" appears enabled. Arc's default therefore configures REAL
-  // event-loop thresholds (matching the production preset). Memory
-  // thresholds stay host/preset concerns — heap/RSS limits are
-  // container-specific and a wrong guess sheds healthy traffic.
+  // "protection" appears enabled. Arc's default therefore sets a real one.
   if (config.underPressure !== false) {
     const underPressure = await loadPlugin("underPressure");
     const hostConfig = config.underPressure;
-    const effective = hostConfig ?? {
-      exposeStatusRoute: true,
-      maxEventLoopDelay: 3000,
-      maxEventLoopUtilization: 0.98,
-    };
+    const effective = hostConfig ?? DEFAULT_PRESSURE;
     // A host-supplied config with NO thresholds is monitoring-only. Fine in
     // dev; in production that's an overload-admission hole — say so once.
     const THRESHOLD_KEYS = [

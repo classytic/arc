@@ -42,20 +42,18 @@ describe("Cache Stores", () => {
     });
 
     it("expires values by TTL", async () => {
-      // 0.005s = 5ms; the set path multiplies by 1000 internally so the
-      // entry expires almost immediately. Using seconds as the unit means
-      // sub-second TTLs are fractional — that's fine, the underlying
-      // `setTimeout`/`Date.now()` math is in ms either way.
+      let time = 0;
       const store = track(
         new MemoryCacheStore<string>({
-          defaultTtlSeconds: 0.005,
+          defaultTtlSeconds: 5,
+          now: () => time,
         }),
       );
 
       await store.set("short", "value");
       expect(await store.get("short")).toBe("value");
 
-      await new Promise((resolve) => setTimeout(resolve, 15));
+      time = 5_000;
       expect(await store.get("short")).toBeUndefined();
     });
 

@@ -18,6 +18,7 @@ import { NonDurablePublishError } from "@classytic/primitives/durable-events";
 import { isProductionEnv } from "@classytic/primitives/environment";
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import fp from "fastify-plugin";
+import { ExpiringMap } from "../collections/expiringMap.js";
 import { requestContext } from "../context/requestContext.js";
 import { warnDeprecated } from "../logger/deprecation.js";
 import { arcLog } from "../logger/index.js";
@@ -287,20 +288,9 @@ const eventPlugin: FastifyPluginAsync<EventPluginOptions> = async (
   // detector (and its per-publish LRU bookkeeping) stayed ON in production.
   const warnOnDuplicate = rawWarnOnDuplicate ?? !isProductionEnv(process.env.NODE_ENV);
 
-  // 5-second LRU window — long enough to span retry backoffs, short enough
-  // to catch the same logical request firing twice (dual-publish trap).
-  // Keyed on `${eventType}::${correlationId}`; entries timestamped at insert.
-  // Map ordering preserves insertion → cheap eviction by walking from the
-  // front when the head entry is older than the window.
+  // Long enough to span retry backoffs, short enough to mean one request published twice.
   const DUP_WINDOW_MS = 5_000;
-  const recentPublishes = new Map<string, number>();
-  const evictExpiredPublishes = (now: number): void => {
-    if (recentPublishes.size === 0) return;
-    for (const [key, timestamp] of recentPublishes) {
-      if (now - timestamp <= DUP_WINDOW_MS) break;
-      recentPublishes.delete(key);
-    }
-  };
+  const recentPublishes = new ExpiringMap<string, true>(10_000);
 
   // Decorate fastify with event utilities
   const observers = new Set<(event: DomainEvent) => void>();
@@ -364,11 +354,8 @@ const eventPlugin: FastifyPluginAsync<EventPluginOptions> = async (
       // also publishes — every subscriber would otherwise fire twice.
       // See wiki/gotchas.md #20.
       if (warnOnDuplicate && event.meta.correlationId) {
-        const now = Date.now();
-        evictExpiredPublishes(now);
         const dupKey = `${type}::${event.meta.correlationId}`;
-        const previous = recentPublishes.get(dupKey);
-        if (previous !== undefined && now - previous <= DUP_WINDOW_MS) {
+        if (recentPublishes.get(dupKey)) {
           arcLog("events").warn(
             `Duplicate publish detected: event type "${type}" published twice within ` +
               `${DUP_WINDOW_MS}ms with correlationId "${event.meta.correlationId}". ` +
@@ -378,11 +365,7 @@ const eventPlugin: FastifyPluginAsync<EventPluginOptions> = async (
               `Set \`arcPlugins: { events: { warnOnDuplicate: false } }\` to silence.`,
           );
         }
-        // Update timestamp for this key (re-publishes refresh the window).
-        // Map order: delete-then-set keeps the entry at the tail so
-        // eviction walks from oldest to newest naturally.
-        recentPublishes.delete(dupKey);
-        recentPublishes.set(dupKey, now);
+        recentPublishes.set(dupKey, true, DUP_WINDOW_MS); // a repeat restarts the window
       }
 
       if (logEvents) {

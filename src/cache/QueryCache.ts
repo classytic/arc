@@ -8,6 +8,7 @@
  * - Tag-based cross-resource invalidation
  */
 
+import { type Clock, systemClock } from "../collections/expiringMap.js";
 import { CacheFlights } from "./flights.js";
 import type { CacheStore } from "./interface.js";
 import { tagVersionKey, versionKey } from "./keys.js";
@@ -59,11 +60,14 @@ export interface QueryCacheOptions {
    * are skipped, and invalidations are remembered and replayed when it answers again.
    */
   onStoreError?: (err: unknown, operation: string) => void;
+  /** The time, in ms. A test passes its own. */
+  now?: Clock;
 }
 
 export class QueryCache {
   private readonly store: CacheStore;
   private readonly onStoreError: QueryCacheOptions["onStoreError"];
+  private readonly now: Clock;
   /** Entry deletes the store refused: read as a miss here until replayed. */
   private readonly pendingDeletes = new Set<string>();
   /** Version keys whose bump the store refused: bumped once each when it answers again. */
@@ -75,6 +79,7 @@ export class QueryCache {
   constructor(store: CacheStore, options: QueryCacheOptions = {}) {
     this.store = store;
     this.onStoreError = options.onStoreError;
+    this.now = options.now ?? systemClock;
   }
 
   async get<T>(key: string): Promise<CacheResult<T>> {
@@ -90,7 +95,7 @@ export class QueryCache {
 
     if (!envelope?.createdAt) return MISS;
 
-    const now = Date.now();
+    const now = this.now();
 
     if (now >= envelope.expiresAt) {
       await this.invalidate(key);
@@ -113,7 +118,7 @@ export class QueryCache {
         : baseStaleTimeSec;
     const gcTimeSec = config.gcTime ?? 60;
     const totalTtlSec = staleTimeSec + gcTimeSec;
-    const now = Date.now();
+    const now = this.now();
 
     const envelope: CacheEnvelope<T> = {
       data,
@@ -251,7 +256,7 @@ export class QueryCache {
       return;
     }
     const current = (await this.store.get(key)) as number | undefined;
-    const next = Math.max(Date.now(), (current ?? 0) + 1);
+    const next = Math.max(this.now(), (current ?? 0) + 1);
     await this.store.set(key, next, VERSION_TTL_SECONDS);
   }
 

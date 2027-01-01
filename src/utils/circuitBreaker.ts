@@ -28,6 +28,7 @@
  * }
  */
 
+import { type Clock, systemClock } from "../collections/expiringMap.js";
 import { ArcError } from "./errors.js";
 
 export const CircuitState = {
@@ -99,6 +100,9 @@ export interface CircuitBreakerSharedState {
 }
 
 export interface CircuitBreakerOptions {
+  /** The time, in ms. A test passes its own. */
+  now?: Clock;
+
   /**
    * Number of failures before opening circuit
    * @default 5
@@ -230,11 +234,12 @@ export class CircuitBreakerError extends ArcError {
 }
 
 /** Whole seconds until `until` (epoch ms), never below 1 — `Retry-After: 0` invites a stampede. */
-function secondsUntil(until: number): number {
-  return Math.max(1, Math.ceil((until - Date.now()) / 1000));
+function secondsUntil(until: number, now: number): number {
+  return Math.max(1, Math.ceil((until - now) / 1000));
 }
 
 export class CircuitBreaker<T extends AnyAsyncFn> {
+  private readonly now: Clock;
   private state: CircuitState = CircuitState.CLOSED;
   private failures: number = 0;
   private successes: number = 0;
@@ -261,6 +266,7 @@ export class CircuitBreaker<T extends AnyAsyncFn> {
 
   constructor(fn: T, options: CircuitBreakerOptions = {}) {
     this.fn = fn;
+    this.now = options.now ?? systemClock;
     // A shared counter is keyed by the circuit name, so every replica has to
     // agree on it. The default name is per-instance, which would give each
     // replica its own key — the exact per-replica counting this exists to end,
@@ -288,16 +294,16 @@ export class CircuitBreaker<T extends AnyAsyncFn> {
    */
   async call(...args: Parameters<T>): Promise<ReturnType<T>> {
     this.totalCalls++;
-    this.lastCallAt = Date.now();
+    this.lastCallAt = this.now();
 
     // Check circuit state
     if (this.state === CircuitState.OPEN) {
-      if (Date.now() < this.nextAttempt) {
+      if (this.now() < this.nextAttempt) {
         // Circuit still open, fail fast
         const error = new CircuitBreakerError(
           `Circuit breaker is OPEN for ${this.name}`,
           CircuitState.OPEN,
-          secondsUntil(this.nextAttempt),
+          secondsUntil(this.nextAttempt, this.now()),
         );
 
         // Use fallback if available
@@ -457,8 +463,8 @@ export class CircuitBreaker<T extends AnyAsyncFn> {
   /** Open the circuit and schedule the next probe. */
   private trip(): void {
     this.setState(CircuitState.OPEN);
-    this.nextAttempt = Date.now() + this.resetTimeout;
-    this.openedAt = Date.now();
+    this.nextAttempt = this.now() + this.resetTimeout;
+    this.openedAt = this.now();
   }
 
   /** Best-effort clear of the cluster failure window. Never throws. */
@@ -489,8 +495,8 @@ export class CircuitBreaker<T extends AnyAsyncFn> {
    */
   open(): void {
     this.setState(CircuitState.OPEN);
-    this.nextAttempt = Date.now() + this.resetTimeout;
-    this.openedAt = Date.now();
+    this.nextAttempt = this.now() + this.resetTimeout;
+    this.openedAt = this.now();
   }
 
   /**

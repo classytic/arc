@@ -14,6 +14,7 @@
  * `ttl` = ms until one token is back.
  */
 
+import { type Clock, ExpiringMap, systemClock } from "../collections/expiringMap.js";
 import type { RateLimitAlgorithm } from "../types/resource/rate-limit.js";
 
 export type { RateLimitAlgorithm };
@@ -117,37 +118,20 @@ export function fleetPolicy(policy: BucketPolicy, fleetSize: number | undefined)
 
 /** In-process buckets; the oldest key is dropped at capacity, a full bucket is forgotten. */
 export class MemoryBuckets {
-  private readonly buckets = new Map<string, { state: BucketState; expires: number }>();
-  private readonly capacity: number;
-  private readonly now: () => number;
+  private readonly buckets: ExpiringMap<string, BucketState>;
+  private readonly now: Clock;
 
-  constructor(capacity = 10_000, now: () => number = Date.now) {
-    this.capacity = capacity;
+  constructor(capacity = 10_000, now: Clock = systemClock) {
+    this.buckets = new ExpiringMap(capacity, now);
     this.now = now;
   }
 
   step(key: string, policy: BucketPolicy, op: BucketOp): BucketStep {
-    const nowMs = this.now();
-    const slot = this.buckets.get(key);
-    const live = slot && slot.expires > nowMs ? slot.state : undefined;
-    if (slot && !live) this.buckets.delete(key);
-    const result = bucketStep(live, Math.round(nowMs * 1000), policy, op);
+    const nowUs = Math.round(this.now() * 1000);
+    const result = bucketStep(this.buckets.get(key), nowUs, policy, op);
     if (result.state === null) this.buckets.delete(key);
-    else if (result.state) {
-      if (!this.buckets.has(key) && this.buckets.size >= this.capacity) this.evict(nowMs);
-      this.buckets.delete(key);
-      this.buckets.set(key, { state: result.state, expires: nowMs + result.resetMs });
-    }
+    else if (result.state) this.buckets.set(key, result.state, result.resetMs);
     return result;
-  }
-
-  private evict(nowMs: number): void {
-    for (const [key, slot] of this.buckets) if (slot.expires <= nowMs) this.buckets.delete(key);
-    while (this.buckets.size >= this.capacity) {
-      const oldest = this.buckets.keys().next().value;
-      if (oldest === undefined) break;
-      this.buckets.delete(oldest);
-    }
   }
 }
 

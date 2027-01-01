@@ -12,7 +12,8 @@
 import { createHash } from "node:crypto";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { assertCapacity, evictToSize, touch } from "../../collections/boundedMap.js";
+import { assertCapacity } from "../../collections/boundedMap.js";
+import { ExpiringMap } from "../../collections/expiringMap.js";
 import { toWebRequest } from "../../utils/webRequest.js";
 import type { BetterAuthHandler, McpAuthResolver, McpAuthResult } from "./types.js";
 
@@ -102,41 +103,22 @@ const DEFAULT_AUTH_CACHE_MAX = 500;
 
 /** Short-lived auth cache to avoid redundant auth resolver calls in stateless mode */
 export class McpAuthCache {
-  private cache = new Map<string, { result: McpAuthResult | null; expires: number }>();
+  private readonly cache: ExpiringMap<string, McpAuthResult | null>;
   private readonly ttlMs: number;
-  private readonly maxEntries: number;
 
   constructor(opts?: { ttlMs?: number; maxEntries?: number }) {
     this.ttlMs = opts?.ttlMs ?? DEFAULT_AUTH_CACHE_TTL_MS;
-    this.maxEntries = assertCapacity(
-      "McpAuthCache maxEntries",
-      opts?.maxEntries ?? DEFAULT_AUTH_CACHE_MAX,
+    this.cache = new ExpiringMap(
+      assertCapacity("McpAuthCache maxEntries", opts?.maxEntries ?? DEFAULT_AUTH_CACHE_MAX),
     );
   }
 
   get(key: string): McpAuthResult | null | undefined {
-    const entry = this.cache.get(key);
-    if (!entry) return undefined;
-    if (Date.now() > entry.expires) {
-      this.cache.delete(key);
-      return undefined;
-    }
-    return entry.result;
+    return this.cache.get(key);
   }
 
   set(key: string, result: McpAuthResult | null): void {
-    // Sweep expired entries first when full — cheaper to drop the dead than
-    // to evict a live one.
-    if (this.cache.size >= this.maxEntries) {
-      const now = Date.now();
-      for (const [k, v] of this.cache) {
-        if (now > v.expires) this.cache.delete(k);
-      }
-    }
-    touch(this.cache, key, { result, expires: Date.now() + this.ttlMs });
-    // Then the oldest, by the shared helper. The hand-rolled version guarded
-    // on `if (firstKey)` — falsy — so an empty-string key was never evicted.
-    evictToSize(this.cache, this.maxEntries);
+    this.cache.set(key, result, this.ttlMs);
   }
 }
 

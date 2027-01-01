@@ -18,6 +18,7 @@
  * namespace (`commerce.cart.locked`).
  */
 
+import { isProductionEnv } from "@classytic/primitives/environment";
 import { ARC_ERROR_CODES as C, type HttpError } from "@classytic/repo-core/errors";
 
 export interface ErrorOptions {
@@ -26,6 +27,13 @@ export interface ErrorOptions {
   details?: Record<string, unknown>;
   cause?: Error;
 }
+
+/**
+ * In production a refusal (4xx, or a declared 503) carries no stack trace. Capturing one costs more
+ * than the rest of the answer, so a flood of refused requests would cost more than serving them;
+ * the code and message say what happened. Every other 5xx keeps its stack.
+ */
+const PLAIN_REFUSALS = typeof process !== "undefined" && isProductionEnv(process.env?.NODE_ENV);
 
 /**
  * Base Arc Error. Implements the canonical `HttpError` contract — `status`
@@ -40,12 +48,15 @@ export class ArcError extends Error implements HttpError {
   override readonly cause?: Error;
 
   constructor(message: string, options: ErrorOptions = {}) {
+    const statusCode = options.statusCode ?? 500;
+    const limit = Error.stackTraceLimit;
+    if (PLAIN_REFUSALS && (statusCode < 500 || statusCode === 503)) Error.stackTraceLimit = 0;
     super(message, options.cause ? { cause: options.cause } : undefined);
+    Error.stackTraceLimit = limit;
     this.code = options.code ?? C.ERROR;
-    this.statusCode = options.statusCode ?? 500;
+    this.statusCode = statusCode;
     this.details = options.details;
     this.cause = options.cause;
-    if (Error.captureStackTrace) Error.captureStackTrace(this, this.constructor);
   }
 
   /** `HttpError.status` mirror — repo-core's `toErrorContract` reads this. */
@@ -58,7 +69,6 @@ export class ArcError extends Error implements HttpError {
     return this.details;
   }
 }
-
 export class NotFoundError extends ArcError {
   /** `resource` names the thing (`'Store'`); a full sentence (`'Store not found'`) is accepted, never doubled. */
   constructor(resource: string, identifier?: string) {

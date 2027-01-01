@@ -96,12 +96,10 @@ describe("QueryCache Tag Invalidation", () => {
       await cache.bumpTagVersion("catalog");
       const v1 = await cache.getTagVersion("catalog");
 
-      await new Promise((resolve) => setTimeout(resolve, 5));
-
       await cache.bumpTagVersion("catalog");
       const v2 = await cache.getTagVersion("catalog");
 
-      expect(v2).toBeGreaterThanOrEqual(v1);
+      expect(v2).toBeGreaterThan(v1);
     });
   });
 

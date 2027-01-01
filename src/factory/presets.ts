@@ -7,6 +7,7 @@
  * - testing: In-memory DB, no rate limiting
  */
 
+import { DEFAULT_PRESSURE, processMemoryLimits } from "./security/underPressure.js";
 import type { CreateAppOptions } from "./types/index.js";
 
 /**
@@ -74,21 +75,9 @@ export const productionPreset: Partial<CreateAppOptions> = {
 
   // Note: Compression not included (use proxy/CDN instead)
 
-  // Under pressure - health monitoring
-  // Note: maxEventLoopDelay is intentionally generous (3s) to avoid false 503s
-  // on containerized platforms (Render, Railway, Fly.io) where event loop spikes
-  // are common during cold starts and behind Cloudflare/proxy health checks.
-  // Override to tighten: underPressure: { maxEventLoopDelay: 500 }
-  underPressure: {
-    exposeStatusRoute: true,
-    maxEventLoopDelay: 3000,
-    maxEventLoopUtilization: 0.98,
-    // Deployment-specific — size BOTH from your container memory limit
-    // (e.g. ~80% of the cgroup limit). 1 GiB is a placeholder that sheds
-    // too early on big instances and too late on small ones.
-    maxHeapUsedBytes: 1024 * 1024 * 1024, // 1GB
-    maxRssBytes: 1024 * 1024 * 1024, // 1GB
-  },
+  // Load shedding. Memory limits follow the process (heap limit, container); see security/underPressure.ts.
+  // `maxRssBytes` / `maxHeapUsedBytes` / `maxEventLoopDelay` override each one.
+  underPressure: { ...DEFAULT_PRESSURE, ...processMemoryLimits() },
 };
 
 /**

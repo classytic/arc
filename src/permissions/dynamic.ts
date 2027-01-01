@@ -235,7 +235,8 @@ export function createDynamicPermissionMatrix(
       detail: "internal MemoryCacheStore: a role change invalidates on this replica only",
     });
   }
-  const trackedKeys = new Set<string>();
+  /** key -> its org bucket, oldest first. */
+  const trackedKeys = new Map<string, string>();
   // org → its cache keys. `invalidateByOrg` matches the DEFAULT key by `orgId::`
   // prefix, but a host-supplied `cache.key(ctx)` need not carry the org, so a
   // prefix scan alone would leave a custom-keyed matrix live until TTL — a
@@ -256,8 +257,8 @@ export function createDynamicPermissionMatrix(
    * local invalidation for an entry that will still expire by TTL.
    */
   const registerKey = (orgId: string | undefined, key: string): void => {
-    trackedKeys.add(key);
     const bucket = orgId ?? "no-org";
+    trackedKeys.set(key, bucket);
     let keys = orgKeyIndex.get(bucket);
     if (!keys) {
       keys = new Set<string>();
@@ -265,23 +266,19 @@ export function createDynamicPermissionMatrix(
     }
     keys.add(key);
 
-    if (trackedKeys.size > maxTrackedKeys) {
-      const overflow = trackedKeys.size - maxTrackedKeys;
-      const iter = trackedKeys.values();
-      for (let i = 0; i < overflow; i++) {
-        const oldest = iter.next().value;
-        if (oldest) forgetKey(oldest);
-      }
+    for (const oldest of trackedKeys.keys()) {
+      if (trackedKeys.size <= maxTrackedKeys) break;
+      forgetKey(oldest);
     }
   };
   const forgetKey = (key: string): void => {
+    const bucket = trackedKeys.get(key);
     trackedKeys.delete(key);
-    for (const [bucket, keys] of orgKeyIndex) {
-      // Drop the bucket once empty — otherwise the org set leaks one entry per
-      // organization the node ever served, which is the same unbounded growth
-      // one level up.
-      if (keys.delete(key) && keys.size === 0) orgKeyIndex.delete(bucket);
-    }
+    if (bucket === undefined) return;
+    const keys = orgKeyIndex.get(bucket);
+    keys?.delete(key);
+    // An empty bucket left behind would leak one entry per organization ever served.
+    if (keys?.size === 0) orgKeyIndex.delete(bucket);
   };
 
   const nodeId = randomUUID().slice(0, 8);
@@ -328,7 +325,7 @@ export function createDynamicPermissionMatrix(
     // support persist until TTL (documented — provide a `clear`-capable store,
     // e.g. Redis, for a hard distributed-revocation guarantee).
     const toDelete = new Set<string>(orgKeyIndex.get(orgId) ?? []);
-    for (const key of trackedKeys) {
+    for (const key of trackedKeys.keys()) {
       if (key.startsWith(prefix)) toDelete.add(key);
     }
     for (const key of toDelete) {
@@ -514,7 +511,7 @@ export function createDynamicPermissionMatrix(
         }
       }
 
-      for (const key of trackedKeys) {
+      for (const key of trackedKeys.keys()) {
         try {
           await cacheStore.delete(key);
         } catch (error) {

@@ -38,6 +38,7 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { isDevelopmentOrTestEnv } from "@classytic/primitives/environment";
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
+import { type Clock, systemClock } from "../collections/expiringMap.js";
 import { declareRuntimeCapability } from "../utils/runtimeCapabilities.js";
 
 // ============================================================================
@@ -273,6 +274,8 @@ function capitalize(s: string): string {
 export interface MemorySessionStoreOptions {
   /** Cleanup interval in milliseconds (default: 60000 = 1 min) */
   cleanupIntervalMs?: number;
+  /** The time, in ms. A test passes its own. */
+  now?: Clock;
 }
 
 /**
@@ -283,9 +286,11 @@ export class MemorySessionStore implements SessionStore {
   private sessions: Map<string, SessionData> = new Map();
   /** Reverse index: userId -> Set<sessionId> for efficient bulk operations */
   private userIndex: Map<string, Set<string>> = new Map();
+  private readonly now: Clock;
   private cleanupInterval: ReturnType<typeof setInterval> | null = null;
 
   constructor(options: MemorySessionStoreOptions = {}) {
+    this.now = options.now ?? systemClock;
     const intervalMs = options.cleanupIntervalMs ?? 60_000;
     this.cleanupInterval = setInterval(() => {
       this.cleanup();
@@ -302,7 +307,7 @@ export class MemorySessionStore implements SessionStore {
     if (!session) return null;
 
     // Check expiration
-    if (Date.now() > session.expiresAt) {
+    if (this.now() > session.expiresAt) {
       await this.delete(sessionId);
       return null;
     }
@@ -391,7 +396,7 @@ export class MemorySessionStore implements SessionStore {
    * Remove expired sessions.
    */
   private cleanup(): void {
-    const now = Date.now();
+    const now = this.now();
 
     for (const [sessionId, session] of this.sessions) {
       if (now > session.expiresAt) {

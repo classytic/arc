@@ -32,6 +32,7 @@
  * - **Micro-cache is opt-in** (`cacheTtlMs`, default 0 = always fresh).
  */
 
+import { ExpiringMap } from "../collections/expiringMap.js";
 import type { PermissionCheck, PermissionContext } from "../permissions/types.js";
 import { ArcError } from "../utils/errors.js";
 import type { UsageMeter } from "./usagePlugin.js";
@@ -61,10 +62,8 @@ export interface QuotaOptions {
   cacheTtlMs?: number;
 }
 
-interface CacheCell {
-  used: number;
-  at: number;
-}
+/** Actors whose count is memoized at once; the oldest is read again. */
+const MAX_CACHED_ACTORS = 10_000;
 
 /** First instant of the NEXT period — the "resets at" clients render. */
 function periodResetsAt(now: Date): string {
@@ -73,7 +72,7 @@ function periodResetsAt(now: Date): string {
 
 export function requireQuota(options: QuotaOptions): PermissionCheck {
   const { kind, onStoreError = "allow", cacheTtlMs = 0 } = options;
-  const cache = new Map<string, CacheCell>();
+  const cache = new ExpiringMap<string, number>(MAX_CACHED_ACTORS);
 
   return async (ctx: PermissionContext) => {
     // requireQuota is inherently HTTP-coupled — the usage meter is decorated on
@@ -102,13 +101,9 @@ export function requireQuota(options: QuotaOptions): PermissionCheck {
     let used: number;
     try {
       const cacheKey = `${actor}\u0000${kind}`;
-      const cell = cacheTtlMs > 0 ? cache.get(cacheKey) : undefined;
-      if (cell && Date.now() - cell.at < cacheTtlMs) {
-        used = cell.used;
-      } else {
-        used = (await meter.summary(actor))[kind] ?? 0;
-        if (cacheTtlMs > 0) cache.set(cacheKey, { used, at: Date.now() });
-      }
+      const cached = cacheTtlMs > 0 ? cache.get(cacheKey) : undefined;
+      used = cached ?? (await meter.summary(actor))[kind] ?? 0;
+      if (cached === undefined && cacheTtlMs > 0) cache.set(cacheKey, used, cacheTtlMs);
     } catch (err) {
       if (onStoreError === "deny") {
         throw new ArcError(`Quota check for '${kind}' is unavailable`, {
