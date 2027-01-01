@@ -50,14 +50,12 @@ export type AggMeasureShorthand =
 export type AggMeasureInput = AggMeasure | AggMeasureShorthand;
 
 /**
- * Cache config for an aggregation. Translates directly to the kit-side
- * `CacheOptions` (TanStack-shaped) which the unified
- * `@classytic/repo-core/cache` plugin reads from `req.cache`.
+ * Cache config for an aggregation.
  *
- * Caching only fires when the kit's repo has the `cachePlugin` wired —
- * arc declares the policy; the kit handles SWR + tag invalidation +
- * version-bump on writes. Hosts without the plugin installed silently
- * fall through to a non-cached call.
+ * When the repository has the kit's `cachePlugin`, the kit serves it (as `req.cache`). Otherwise, and
+ * always for a `materialized` aggregation, arc's `QueryCache` does (`arcPlugins.queryCache`): one entry
+ * per caller, request and row policy, dropped by the resource's CRUD events and by `tags`. Boot refuses
+ * a declaration neither would carry out.
  */
 export interface AggregationCacheConfig {
   /** Seconds the entry is fresh — no revalidation while inside this window. */
@@ -71,11 +69,11 @@ export interface AggregationCacheConfig {
    */
   swr?: boolean;
   /**
-   * Group invalidation tags. Pass to `repo.cache?.invalidateByTags(tags)`
-   * after a write to clear matching entries. The model name is
-   * auto-tagged by the plugin — you only declare cross-cutting tags
-   * (e.g. `'pricing'` to invalidate every aggregation that depends on
-   * pricing across multiple resources).
+   * Group invalidation tags, for writes outside this resource (its own are
+   * covered): e.g. `'pricing'` on every aggregation that depends on pricing.
+   * Drop them with a resource's `cache.invalidateOn` or
+   * `fastify.queryCache.bumpTagVersion(tag)`, or with
+   * `repo.cache.invalidateByTags(tags)` when the kit serves the cache.
    */
   tags?: readonly string[];
 }

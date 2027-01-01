@@ -12,6 +12,7 @@
  */
 
 import { z } from "zod";
+import { applyInputRules, type InputParts, type InputRules } from "../../core/inputRules.js";
 import { resolvePipelineSteps } from "../../core/routerShared.js";
 import type { FieldPermissionMap } from "../../permissions/fields.js";
 import type { PermissionCheck } from "../../permissions/types.js";
@@ -21,6 +22,7 @@ import type { ServerAccessor } from "../../types/handlers.js";
 import type { ArcInternalMetadata, IControllerResponse } from "../../types/index.js";
 import {
   buildRequestContext,
+  expandOperatorKeys,
   type McpContextExtras,
   type McpOperation,
 } from "./buildRequestContext.js";
@@ -31,7 +33,7 @@ import {
   runIdempotentTool,
   type ToolAdmission,
 } from "./http-parity.js";
-import { isZodTypeSchema } from "./route-input-schema.js";
+import { isZodTypeSchema, slotKeys } from "./route-input-schema.js";
 import {
   applyMcpReadMasking,
   evaluatePermission,
@@ -128,6 +130,50 @@ export interface CustomRouteToolOptions {
   readonly toolName?: string;
   /** The route's `config.idempotency`, resolved at tool generation. */
   readonly idempotency?: RouteToolIdempotency;
+  /** The route's own request schema and the rules it states beyond JSON Schema. */
+  readonly input?: RouteToolInput;
+}
+
+/** How one tool call becomes the route's request. */
+export interface RouteToolInput {
+  readonly rules: InputRules | undefined;
+  /** The flat input split into the slots the route declares; an undeclared slot is absent. */
+  readonly split: (input: Record<string, unknown>) => InputParts;
+}
+
+/**
+ * Split a tool's flat input the way the route declares its request: `:id` to params, a key the
+ * query declares and the body does not to the query, the rest to the body.
+ */
+export function routeInputSplitter(route: {
+  readonly method: string;
+  readonly path: string;
+  readonly schema?: unknown;
+}): RouteToolInput["split"] {
+  const schema = (route.schema ?? {}) as InputParts;
+  const reads = ["GET", "HEAD"].includes(route.method.toUpperCase());
+  const hasBody = !reads && Boolean(schema.body);
+  const hasQuery = Boolean(schema.querystring);
+  const bodyKeys = new Set(hasBody ? slotKeys(schema.body) : []);
+  const queryKeys = new Set(hasQuery ? slotKeys(schema.querystring) : []);
+  const pathParams = [...route.path.matchAll(/:(\w+)/g)].map((match) => match[1]);
+  const hasId = pathParams.includes("id");
+  return (input) => {
+    const { id, ...rest } = input;
+    const fields = hasId ? rest : input;
+    // A path with a second parameter has no tool field for it, so its params are not judged.
+    const params = hasId && pathParams.length === 1 ? { params: { id: String(id ?? "") } } : {};
+    if (!hasQuery) return hasBody ? { ...params, body: { ...fields } } : params;
+    // A declared key is that key; only an undeclared one may be a `field_op` filter.
+    const query: Record<string, unknown> = {};
+    const others: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(fields)) {
+      const isQuery = queryKeys.has(key) && !bodyKeys.has(key);
+      (isQuery ? query : others)[key] = value;
+    }
+    if (hasBody) return { ...params, querystring: query, body: others };
+    return { ...params, querystring: { ...expandOperatorKeys(others), ...query } };
+  };
 }
 
 /** What a route's `config.idempotency` demands of its MCP tool. */
@@ -274,13 +320,16 @@ export function createCustomRouteHandler(
       // that read `ctx.query` work without an explicit `mcpHandler`. See
       // `operationKindForRoute` for the full table.
       const kind = operationKindForRoute(route.method, hasId);
+      const split = options.input?.split(input);
+      const parts =
+        split && options.input?.rules ? await applyInputRules(options.input.rules, split) : split;
       const reqCtx = buildRequestContext(
         input,
         session,
         kind,
         permResult?.policy,
         permResult?.scope,
-        contextExtras,
+        { ...contextExtras, parts },
       );
 
       if (
@@ -401,6 +450,8 @@ export function createMcpHandlerPassthrough(
     readonly permissions: PermissionCheck | undefined;
     readonly resourceName: string;
     readonly operationName: string;
+    /** The route's rules: checked, never applied, because the function reads the raw tool input. */
+    readonly input?: RouteToolInput;
   },
 ): ToolDefinition["handler"] {
   return async (input, ctx) => {
@@ -421,6 +472,7 @@ export function createMcpHandlerPassthrough(
       });
     }
     try {
+      if (gate.input?.rules) await applyInputRules(gate.input.rules, gate.input.split(input));
       return await mcpHandler(input, ctx);
     } catch (err) {
       // Same canonical contract as the pipeline-backed handlers above.

@@ -115,7 +115,7 @@ describe("RedisEventTransport with Redis unavailable", () => {
   });
 
   it("a real ioredis client against a closed port: subscribe returns, publish rejects", async () => {
-    const client = new Redis("redis://127.0.0.1:6399/0", {
+    const client = new Redis("redis://127.0.0.1:1/0", {
       maxRetriesPerRequest: null,
       lazyConnect: false,
     });

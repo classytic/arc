@@ -617,7 +617,7 @@ const app = await createApp({
 });
 ```
 
-CORS always exposes arc's own response headers (`set-auth-token`, `x-request-id`), merged into any `exposedHeaders` you declare, so browser code can read the request id that error bodies quote as `correlationId`.
+CORS always exposes arc's own response headers (`set-auth-token`, `x-request-id`, `x-facets-truncated`, `x-facets-capped`), merged into any `exposedHeaders` you declare, so browser code can read the request id that error bodies quote as `correlationId`.
 
 With no `keyGenerator` and no `plan`, the rate-limit key is the signed-in user (`user:<id>`), else the client IP, checked after auth. Many users behind one office or carrier NAT address each get their own `max`; sign-in, sign-up and reset stay limited per IP. An early per-IP ceiling (`ipCeiling`, default `max(2000, 20 × max)` per window; `false` drops it) counts every request before auth. To key per IP as before: `rateLimit: { max: 100, keyGenerator: (req) => req.ip }`. One quota per organisation: `keyGenerator: createTenantKeyGenerator({ strategy: 'organization' })` from `@classytic/arc/scope`.
 

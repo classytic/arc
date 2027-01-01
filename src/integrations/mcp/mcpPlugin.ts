@@ -477,6 +477,9 @@ export function createMcpExecutionWiring(fastify: FastifyInstance): McpAppExecut
     get log() {
       return fastify.log;
     },
+    get queryCache() {
+      return fastify.queryCache;
+    },
     get allowUnfencedCompletion() {
       return app.idempotency?.allowUnfencedCompletion;
     },

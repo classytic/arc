@@ -64,8 +64,8 @@ export type PermissionRequirement =
       /**
        * `true` when these roles are NECESSARY but not SUFFICIENT — the gate is an
        * `allOf(...)` that also carries an opaque runtime branch (ownership /
-       * custom / dynamic / flow-mode …). A role MATCH is then `conditional`, not a
-       * definitive `allow`; a MISMATCH is still a definitive `deny`.
+       * custom / dynamic / flow-mode …) or a second role list these do not cover. A
+       * role MATCH is then `conditional`; a MISMATCH is still a definitive `deny`.
        */
       readonly conditional?: boolean;
     }
@@ -86,6 +86,8 @@ export type PermissionRequirement =
       readonly roles?: readonly string[];
       /** See `roles.serviceScopes`. */
       readonly serviceScopes?: readonly string[];
+      /** See `roles.conditional`. */
+      readonly conditional?: boolean;
     }
   | { readonly kind: "authenticated" }
   /**
@@ -118,8 +120,8 @@ export function describePermission(check: PermissionCheck): PermissionRequiremen
       ? { kind: "scoped", scope, roles, ...keys, ...flag }
       : { kind: "scoped", scope, ...keys, ...flag };
   }
-  if (check._orgPermission === "membership" && !conditional) {
-    return roles.length > 0 ? { kind: "member", roles, ...keys } : { kind: "member", ...keys };
+  if (check._orgPermission === "membership") {
+    return { kind: "member", ...(roles.length > 0 ? { roles } : {}), ...keys, ...flag };
   }
   if (roles.length > 0) return { kind: "roles", roles, ...keys, ...flag };
   return { kind: "authenticated" };
@@ -190,6 +192,7 @@ export function explainAccess(
     };
   }
 
+  const lists = check._roleLists ?? (requirement.roles ? [requirement.roles] : []);
   const keyScopes = requirement.serviceScopes;
   if (keyScopes) {
     const matched = keyScopes.filter((s) => principal?.serviceScopes?.includes(s));
@@ -201,7 +204,7 @@ export function explainAccess(
         requirement,
       };
     }
-    const forPerson = explainForPerson(requirement, principal);
+    const forPerson = explainForPerson(requirement, principal, lists);
     // Nobody said whether the caller is an API key, and one with the scope would pass.
     return forPerson.decision === "deny" && principal?.serviceScopes === undefined
       ? {
@@ -211,40 +214,45 @@ export function explainAccess(
         }
       : forPerson;
   }
-  return explainForPerson(requirement, principal);
+  return explainForPerson(requirement, principal, lists);
 }
 
-/** The verdict from roles, membership and scope alone, for a requirement those can decide. */
+/**
+ * The verdict from roles, membership and scope alone, for a requirement those can decide.
+ * `lists`: a co-required role is needed from EACH.
+ */
 function explainForPerson(
   requirement: Extract<PermissionRequirement, { kind: "roles" | "scoped" | "member" }>,
   principal: Parameters<typeof explainAccess>[1],
+  lists: ReadonlyArray<readonly string[]>,
 ): AccessExplanation {
   const held = new Set([...(principal?.roles ?? []), ...(principal?.orgRoles ?? [])]);
+  const lacksRole = lists.some((list) => !list.some((r) => held.has(r)));
+  const listsText = lists.map((list) => list.join(", ")).join("; and one of: ");
 
   if (requirement.kind === "member") {
     const via = requirement.roles?.length ? ` or one of: ${requirement.roles.join(", ")}` : "";
     const reason = `requires membership of the active organization${via}`;
     const byRole = requirement.roles?.filter((r) => held.has(r)) ?? [];
-    if (byRole.length > 0) {
-      return {
-        decision: "allow",
-        reason: `granted via role(s): ${byRole.join(", ")}`,
-        requirement,
-      };
+    if (byRole.length === 0) {
+      if (principal?.member === undefined) return { decision: "conditional", reason, requirement };
+      if (!principal.member) return { decision: "deny", reason, requirement };
     }
-    if (principal?.member === undefined) return { decision: "conditional", reason, requirement };
-    return principal.member
-      ? { decision: "allow", reason: "granted as a member of the active organization", requirement }
-      : { decision: "deny", reason, requirement };
+    const holds = byRole.length > 0 ? `role(s) ${byRole.join(", ")}` : "organization membership";
+    return requirement.conditional
+      ? {
+          decision: "conditional",
+          reason: `has ${holds}; additional runtime conditions apply`,
+          requirement,
+        }
+      : { decision: "allow", reason: `granted via ${holds}`, requirement };
   }
 
   if (requirement.kind === "scoped") {
     const scopeReason = describeScope(requirement.scope);
-    const rolesReason = requirement.roles?.length
-      ? `role(s) ${requirement.roles.join(", ")} + `
-      : "";
+    const rolesReason = lists.length > 0 ? `role(s) ${listsText} + ` : "";
     // A missing co-required role is a definitive deny even before scope.
-    if (requirement.roles?.length && principal && !requirement.roles.some((r) => held.has(r))) {
+    if (principal && lacksRole) {
       return { decision: "deny", reason: `requires ${rolesReason}${scopeReason}`, requirement };
     }
     // Without the caller's scope the deciding fact is unknown — per request.
@@ -276,16 +284,16 @@ function explainForPerson(
   }
 
   // roles
-  const rolesText = `requires one of: ${requirement.roles.join(", ")}`;
+  const rolesText = `requires one of: ${listsText}`;
   if (!principal) {
     return { decision: "conditional", reason: rolesText, requirement };
   }
-  const matched = requirement.roles.filter((r) => held.has(r));
-  if (matched.length === 0) {
+  if (lacksRole) {
     // A necessary role is absent — definitive deny whether or not the composite
     // has other conditions (the conjunction can't pass without the role).
     return { decision: "deny", reason: rolesText, requirement };
   }
+  const matched = [...new Set(lists.flat())].filter((r) => held.has(r));
   // Role held. If the gate is an `allOf` with an opaque runtime branch, holding
   // the role is necessary but NOT sufficient — the ownership/custom/dynamic check
   // still decides per request, so this is `conditional`, not a static `allow`.

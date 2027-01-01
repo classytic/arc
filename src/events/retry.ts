@@ -128,6 +128,20 @@ export interface RetryOptions {
 }
 
 /**
+ * What a handler out of retries is rethrown as. Its own last error leads and gives its code: whoever stores this one
+ * keeps only the message and the code.
+ */
+class RetriesExhaustedError extends Error {
+  override readonly name = "RetriesExhaustedError";
+  readonly code?: string;
+  constructor(last: Error | undefined, text: string, cause: unknown) {
+    super(`${last?.message ? `${last.message} — ` : ""}[Arc Events] ${text}`, { cause });
+    const code = (last as { code?: unknown } | undefined)?.code;
+    if (typeof code === "string") this.code = code;
+  }
+}
+
+/**
  * Wrap an event handler with retry logic and dead letter support.
  *
  * On failure, retries with exponential backoff (with jitter).
@@ -249,22 +263,25 @@ export function withRetry<T = unknown>(
     // the original — otherwise the event is neither processed nor
     // dead-lettered. (onDead above is observability; it still ran.)
     // No durable sink at all is the same loss as a failed one: nothing recorded the failure.
+    const last = errors[errors.length - 1];
     if (!transport?.deadLetter && !deadLetter && dlqFailureMode === "rethrow") {
-      throw new Error(
-        `[Arc Events] Handler '${label}' exhausted retries for ${event.type} and no dead-letter ` +
+      throw new RetriesExhaustedError(
+        last,
+        `Handler '${label}' exhausted retries for ${event.type} and no dead-letter ` +
           "sink is wired — rethrowing so the delivery stays owed (the outbox relay retries and " +
           "dead-letters it) instead of acknowledging a lost event. Set dlqFailureMode: " +
           "'log-and-drop' on a handler whose loss is acceptable.",
-        { cause: errors[errors.length - 1] },
+        last,
       );
     }
     if (dlqPersistError && dlqFailureMode === "rethrow") {
-      throw new Error(
-        `[Arc Events] Handler '${label}' exhausted retries for ${event.type} AND ` +
+      throw new RetriesExhaustedError(
+        last,
+        `Handler '${label}' exhausted retries for ${event.type} AND ` +
           "dead-letter persistence failed — rethrowing so the transport redelivers " +
           "instead of acknowledging a lost event (set dlqFailureMode: 'log-and-drop' " +
           "to accept loss).",
-        { cause: dlqPersistError },
+        dlqPersistError,
       );
     }
   });

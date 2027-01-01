@@ -33,6 +33,7 @@ const app = await createApp({
 | `name` | Module name and `dependsOn` key (default `'outbox'`) |
 | `relayEveryMs` | Default 5000 |
 | `batchSize`, `leaseMs`, `consumerId` | Relay tuning; `consumerId` defaults to a per-instance unique id. `leaseMs` must exceed one publish + ack, not a batch: claims shrink to fit the lease and grow back by themselves. A handler calling an outside service (SMTP, HTTP) sets that call's timeout below `leaseMs`: a delivery that never settles blocks its lane, warned as `OUTBOX_DELIVERY_OVERDUE`. A repository page `maxLimit` below `batchSize` warns `OUTBOX_CLAIM_CAPPED` once and `batchSize` drops to the store's `claimCap` |
+| `concurrency` | Default 1. Up to N events of a pass delivered at once; events with the same key (`meta.partitionKey`, else `meta.resourceId`) keep their order, events with no key share one lane |
 | `maxPassesPerTick` | Default 1. Above 1, a tick (and `requestDrain`) keeps relaying while the last pass claimed and relayed something (a claim capped below `batchSize` does not stop it); an empty or all-failed pass stops. Replaces hand-rolled `relayBatch` loops |
 | `failurePolicy` | `({ attempts, error }) => { retryAt } \| { deadLetter: true }`. Set one: without it failed rows retry every poll forever |
 | `onError` | Per-event relay problems (default: structured logger; lost leases log one `OUTBOX_LEASE_LOST` warning per pass, then back off) |
@@ -67,7 +68,7 @@ const dead = await outbox.getDeadLettered(100);      // DeadLetteredEvent[]
 await outbox.purge(olderThanMs);                      // delivered rows
 ```
 
-Options also include `store` (instead of `repository`), `consumerId`, `onError`, `onPublished`, `usePublishMany`, `sessionProvider`. `MemoryOutboxStore` is the in-memory store for tests.
+Options also include `store` (instead of `repository`), `consumerId`, `onError`, `onPublished`, `concurrency`, `usePublishMany` (default: on when the transport batches over a network, off in process), `sessionProvider`. `MemoryOutboxStore` is the in-memory store for tests.
 
 ## Stores
 

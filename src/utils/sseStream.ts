@@ -8,6 +8,7 @@
  *     `forwardedStreamHeaders` — without this a cross-origin EventSource
  *     gets blocked)
  *   - `x-accel-buffering: no` (nginx would otherwise buffer the stream)
+ *   - an opening comment at connect, the first byte a buffering proxy waits for
  *   - bounded backpressure: a full socket buffer (Node's writable high-water
  *     mark, 16 KiB by default) is NOT a slow client by itself — a burst on a
  *     fast client passes it too. The stream waits for `drain` within a byte
@@ -162,6 +163,8 @@ export function openSseStream(
     ...forwardedStreamHeaders(reply),
   });
   reply.raw.flushHeaders();
+  // A proxy (Cloudflare, a load balancer) may hold the headers until the first body byte.
+  reply.raw.write(": open\n\n");
   if (retryMs !== undefined) {
     reply.raw.write(`retry: ${retryMs}\n\n`);
   }

@@ -208,6 +208,82 @@ describe("GET /facets", () => {
   });
 });
 
+describe("the list's count strategy", () => {
+  type Counted = { buckets: { value: string; count: number }[]; truncated: boolean };
+  type Seen = Record<string, unknown> | undefined;
+
+  /** Facets over a repository that answers `counted`; `seen()` is the request it was given. */
+  async function askWith(
+    counted: Record<string, Counted & { capped?: boolean }>,
+    config: { countStrategy?: "capped" | "exact" | "none" | false } = {},
+    query = "",
+  ) {
+    const repo = new Repository<Invoice>(Model);
+    let seen: Seen;
+    repo.facetCounts = async (req) => {
+      seen = { ...req };
+      return counted;
+    };
+    const instance = await boot(
+      defineResource<Invoice>({
+        name: "invoice",
+        adapter: createMongooseAdapter({ model: Model, repository: repo }),
+        tenantField: "organizationId",
+        queryParser: new QueryParser({ allowedFilterFields: ["status", "type"] }),
+        facets: { fields: ["status", "type"] },
+        ...config,
+        permissions: {
+          list: allowPublic(),
+          get: allowPublic(),
+          create: allowPublic(),
+          update: allowPublic(),
+          delete: allowPublic(),
+        },
+      }),
+    );
+    const res = await instance.inject({
+      url: `/invoices/facets?fields=status,type${query}`,
+      headers: { "x-org": "org-a" },
+    });
+    await instance.close();
+    expect(res.statusCode, res.body).toBe(200);
+    return { res, seen: seen as Seen };
+  }
+  const exact = (count: number): Counted => ({
+    buckets: [{ value: "x", count }],
+    truncated: false,
+  });
+
+  it("names the capped facets, which are truncated too, and marks each of their counts a minimum", async () => {
+    const { res } = await askWith({
+      status: { ...exact(2000), truncated: true, capped: true },
+      type: { ...exact(3), truncated: true },
+    });
+    expect(res.headers["x-facets-capped"]).toBe("status");
+    expect(res.headers["x-facets-truncated"]).toBe("status,type");
+    expect(res.json()).toEqual({
+      status: [{ value: "x", count: 2000, atLeast: true }],
+      type: [{ value: "x", count: 3 }],
+    });
+  });
+
+  it("sends neither header when every count is exact, whether the kit says so or not", async () => {
+    const { res } = await askWith({ status: { ...exact(1), capped: false }, type: exact(3) });
+    expect(res.headers).not.toHaveProperty("x-facets-capped");
+    expect(res.headers).not.toHaveProperty("x-facets-truncated");
+  });
+
+  it("asks for the list's strategy: capped unless the resource says otherwise", async () => {
+    const counted = { status: exact(1), type: exact(1) };
+    expect((await askWith(counted)).seen?.countStrategy).toBe("capped");
+    expect((await askWith(counted, { countStrategy: "exact" })).seen?.countStrategy).toBe("exact");
+    expect((await askWith(counted, { countStrategy: "none" })).seen?.countStrategy).toBe("none");
+    expect((await askWith(counted, { countStrategy: false })).seen).not.toHaveProperty(
+      "countStrategy",
+    );
+  });
+});
+
 describe("boot", () => {
   it("refuses a facet field the list cannot filter on", async () => {
     await expect(boot(invoiceResource({ fields: ["status"] }, ["type"]))).rejects.toThrow(

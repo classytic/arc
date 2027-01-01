@@ -57,7 +57,7 @@ import {
   type OutboxHealth,
   readOutboxHealth,
 } from "./outbox/health.js";
-import type { OutboxRelayErrorHandler, RelayResult } from "./outbox/relay.js";
+import type { EventOutboxOptions, OutboxRelayErrorHandler, RelayResult } from "./outbox/relay.js";
 import { EventOutbox } from "./outbox.js";
 
 /** Default relay cadence. Frequent enough that a retry is not a user-visible delay. */
@@ -132,6 +132,12 @@ export interface OutboxModuleOptions {
    * throughput tuning decision, not something this module should invent.
    */
   batchSize?: number;
+  /**
+   * Deliveries one pass runs at a time; events with the same key stay in order
+   * ({@link EventOutboxOptions.concurrency}). Default `1`. Each running delivery may hold a
+   * database connection, so keep it below the pool size.
+   */
+  concurrency?: EventOutboxOptions["concurrency"];
   /**
    * Upper bound on relay passes per scheduled tick and per {@link OutboxModuleExports.requestDrain}.
    * Default `1`: one `relayBatch()` per tick, as before this option existed.
@@ -696,6 +702,7 @@ export function createOutboxModule(options: OutboxModuleOptions): ArcModule<Outb
         transport,
         onPublished: (event) => emitObserved(fastify.events, event),
         ...(options.batchSize !== undefined ? { batchSize: options.batchSize } : {}),
+        ...(options.concurrency !== undefined ? { concurrency: options.concurrency } : {}),
         ...(options.leaseMs !== undefined ? { leaseMs: options.leaseMs } : {}),
         consumerId: options.consumerId ?? mintConsumerId(name),
         onError:

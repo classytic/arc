@@ -76,6 +76,8 @@ export interface Operation {
     roles?: readonly string[];
     /** An API key holding any of these scopes passes too. */
     serviceScopes?: readonly string[];
+    /** The roles are needed but do not settle it: another condition decides per request. */
+    conditional?: true;
   };
   /** Arc pipeline steps (OpenAPI extension) */
   "x-arc-pipeline"?: Array<{ type: string; name: string }>;
@@ -110,6 +112,7 @@ export interface RequestBody {
 
 export interface Response {
   description: string;
+  headers?: Record<string, { description: string; schema: SchemaObject }>;
   content?: Record<string, { schema: SchemaObject }>;
 }
 

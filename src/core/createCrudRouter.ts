@@ -34,6 +34,7 @@ import {
   normalizeFacets,
 } from "./facets.js";
 import { createCrudHandlers, createFastifyHandler } from "./fastifyAdapter.js";
+import { inputRulesOf, inputRulesPreHandler } from "./inputRules.js";
 import {
   buildArcDecorator,
   buildAuthMiddleware,
@@ -323,6 +324,7 @@ function createCustomRoutes<TDoc = unknown>(
       }
     }
     customPreHandlers.unshift(
+      ...inputRulesPreHandler(inputRulesOf(route.schema, customPreHandlers)),
       ...routeTenantMiddlewares(route, middlewares as Record<string, RouteHandlerMethod[]>),
     );
 
@@ -437,6 +439,7 @@ export function createCrudRouter<TDoc = unknown>(
   const {
     tag = "Resource",
     schemas = {},
+    declaredSchemas = {},
     permissions = {},
     middlewares = {},
     routeGuards = [],
@@ -573,7 +576,12 @@ export function createCrudRouter<TDoc = unknown>(
         permissionMw: buildCrudPermissionMw(permission, resourceName, spec.op),
         pluginMw: selectPluginMw(spec.method, pluginMw),
         routeGuards,
-        customMws: mw[spec.op],
+        customMws: [
+          ...inputRulesPreHandler(
+            inputRulesOf(declaredSchemas[spec.op], mw[spec.op], { listQuery: spec.op === "list" }),
+          ),
+          ...mw[spec.op],
+        ],
       });
 
       // `update` may register PUT, PATCH, or both.

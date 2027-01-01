@@ -1,5 +1,7 @@
 /**
  * Declare a zod schema ONCE per route / action / CRUD verb; arc uses it three ways.
+ * (A slot declared WITHOUT these helpers has its rules checked too, but keeps the caller's input:
+ * see `inputRules.ts`.)
  *
  *   1. AJV: arc converts the slot to JSON Schema (request slots in the INPUT direction, so a
  *      `.default()` stays optional on the wire), and rejects what JSON Schema can express.
@@ -16,9 +18,18 @@
 import type { RouteHandlerMethod } from "fastify";
 import type * as z4 from "zod/v4/core";
 import type { ActionDefinition, MiddlewareHandler } from "../types/index.js";
-import { ValidationError } from "../utils/errors.js";
-import { compileZodSchema } from "../utils/schemaConverter.js";
+import {
+  isParseable,
+  type MapIssues,
+  markParser,
+  type Parseable,
+  parseBodyAsSent,
+  parseOrThrow,
+  statesCodeRule,
+} from "./inputRules.js";
 import { normalizeSchemaIR } from "./schemaIR.js";
+
+export type { RouteInputIssue } from "./inputRules.js";
 
 /** A zod schema, Classic or Mini (parsed by the preHandler), or plain JSON Schema (AJV only). */
 export type InputSchema = z4.$ZodType | Record<string, unknown>;
@@ -35,14 +46,6 @@ export interface RouteInputSlots {
   response?: Record<number, InputSchema> | undefined;
 }
 
-/** One zod issue as the parse saw it (`params` is what a refinement's `ctx.addIssue` attached). */
-export interface RouteInputIssue {
-  readonly path: ReadonlyArray<PropertyKey>;
-  readonly message: string;
-  readonly code?: string;
-  readonly params?: unknown;
-}
-
 /** Options shared by {@link routeInput}, {@link crudInput}. */
 export interface RouteInputOptions {
   /**
@@ -51,55 +54,7 @@ export interface RouteInputOptions {
    * refinement tags its issue (`ctx.addIssue({ ..., params: { code: 'insights.range_too_long' } })`)
    * and this returns `new ArcError(msg, { code, statusCode: 400 })` for it.
    */
-  readonly mapIssues?: ((issues: readonly RouteInputIssue[]) => Error | undefined) | undefined;
-}
-
-interface Parseable {
-  safeParse(value: unknown): {
-    success: boolean;
-    data?: unknown;
-    error?: { issues: ReadonlyArray<RouteInputIssue> };
-  };
-}
-
-function isParseable(schema: unknown): schema is Parseable {
-  return (
-    typeof schema === "object" &&
-    schema !== null &&
-    typeof (schema as { safeParse?: unknown }).safeParse === "function"
-  );
-}
-
-const compiledSchemas = new WeakMap<Parseable, Parseable>();
-
-/** The schema's AOT-compiled copy (`z.compile`, see bench/zod-compile.mjs), made on its first parse. */
-function compiledOf(schema: Parseable): Parseable {
-  const cached = compiledSchemas.get(schema);
-  if (cached) return cached;
-  const compiled = compileZodSchema(schema);
-  if (compiled === undefined) return schema;
-  compiledSchemas.set(schema, compiled);
-  return compiled;
-}
-
-/** Parse `value` with `schema`; zod issues become one `ValidationError` (400, `details[]`). */
-function parseOrThrow(
-  schema: Parseable,
-  value: unknown,
-  mapIssues?: RouteInputOptions["mapIssues"],
-): unknown {
-  const result = compiledOf(schema).safeParse(value);
-  if (result.success) return result.data;
-  const issues = result.error?.issues ?? [];
-  const mapped = mapIssues?.(issues);
-  if (mapped) throw mapped;
-  throw new ValidationError(
-    "Validation failed",
-    issues.map((issue) => ({
-      field: issue.path.map(String).join("."),
-      message: issue.message,
-    })),
-  );
+  readonly mapIssues?: MapIssues | undefined;
 }
 
 /**
@@ -117,10 +72,15 @@ export function routeInput<const S extends RouteInputSlots>(
   const parseParams = isParseable(params) ? params : undefined;
   if (!parseBody && !parseQuery && !parseParams) return { schema: slots, preHandler: [] };
   const parse: RouteHandlerMethod = async (request) => {
-    if (parseParams) request.params = parseOrThrow(parseParams, request.params ?? {}, mapIssues);
-    if (parseQuery) request.query = parseOrThrow(parseQuery, request.query ?? {}, mapIssues);
-    if (parseBody) request.body = parseOrThrow(parseBody, request.body ?? {}, mapIssues);
+    if (parseParams)
+      request.params = await parseOrThrow(parseParams, request.params ?? {}, mapIssues);
+    if (parseQuery) request.query = await parseOrThrow(parseQuery, request.query ?? {}, mapIssues);
+    if (parseBody) request.body = await parseBodyAsSent(parseBody, request.body ?? {}, mapIssues);
   };
+  markParser(parse, {
+    slots: { params: parseParams, querystring: parseQuery, body: parseBody },
+    mapIssues,
+  });
   return { schema: slots, preHandler: [parse] };
 }
 
@@ -175,9 +135,12 @@ export function crudInput<C extends InputSchema = never, U extends InputSchema =
   const parseBody = (schema: InputSchema): MiddlewareHandler[] =>
     input.parse && isParseable(schema)
       ? [
-          (async (request) => {
-            request.body = parseOrThrow(schema, request.body ?? {}, input.mapIssues);
-          }) as MiddlewareHandler,
+          markParser(
+            (async (request) => {
+              request.body = await parseBodyAsSent(schema, request.body ?? {}, input.mapIssues);
+            }) as MiddlewareHandler,
+            { slots: { body: schema }, mapIssues: input.mapIssues },
+          ),
         ]
       : [];
   // Assigned, never spread from a conditional: a spread infers `create?: X | undefined`,
@@ -209,13 +172,31 @@ function declaresAction(schema: unknown): boolean {
 }
 
 /**
- * Wrap an action handler so `data` is the zod schema's OUTPUT. Used by `ActionDefinition.parse`
- * and `defineAction({ parse: true })`; a non-zod schema returns the handler unchanged.
- *
- * `data` never carries the `action` discriminator (arc owns it). A schema that DECLARES `action`
+ * `data` as the action's schema reads it. A schema that DECLARES `action`
  * (`z.strictObject({ action: z.literal('issue'), ... })`, a contracts discriminated-union branch)
  * is parsed with `action: actionName` put back, so strictness and refinements that read it hold;
- * the handler still gets the output without `action`.
+ * the output never carries it (arc owns the discriminator).
+ */
+function actionParser(
+  schema: Parseable,
+  actionName: string | undefined,
+): (data: Record<string, unknown>) => Promise<Record<string, unknown>> {
+  if (actionName === undefined || !declaresAction(schema)) {
+    return async (data) => (await parseOrThrow(schema, data)) as Record<string, unknown>;
+  }
+  return async (data) => {
+    const out = await parseOrThrow(schema, { ...data, action: actionName });
+    if (out === null || typeof out !== "object" || Array.isArray(out)) {
+      return out as Record<string, unknown>;
+    }
+    const { action: _owned, ...rest } = out as Record<string, unknown>;
+    return rest;
+  };
+}
+
+/**
+ * Wrap an action handler so `data` is the zod schema's OUTPUT. Used by `ActionDefinition.parse`
+ * and `defineAction({ parse: true })`; a non-zod schema returns the handler unchanged.
  */
 export function withParsedInput(
   handler: ActionDefinition["handler"],
@@ -223,16 +204,23 @@ export function withParsedInput(
   actionName?: string,
 ): ActionDefinition["handler"] {
   if (!isParseable(schema)) return handler;
-  if (actionName === undefined || !declaresAction(schema)) {
-    return (id, data, req) =>
-      handler(id, parseOrThrow(schema, data) as Record<string, unknown>, req);
-  }
-  return (id, data, req) => {
-    const out = parseOrThrow(schema, { ...data, action: actionName });
-    if (out === null || typeof out !== "object" || Array.isArray(out)) {
-      return handler(id, out as Record<string, unknown>, req);
-    }
-    const { action: _owned, ...rest } = out as Record<string, unknown>;
-    return handler(id, rest, req);
+  const parse = actionParser(schema, actionName);
+  return async (id, data, req) => handler(id, await parse(data), req);
+}
+
+/**
+ * Wrap an action handler so its schema's rules run and `data` stays what the caller sent: the
+ * action without `parse: true`. A schema AJV covers whole returns the handler unchanged.
+ */
+export function withCheckedInput(
+  handler: ActionDefinition["handler"],
+  schema: unknown,
+  actionName?: string,
+): ActionDefinition["handler"] {
+  if (!isParseable(schema) || !statesCodeRule(schema)) return handler;
+  const parse = actionParser(schema, actionName);
+  return async (id, data, req) => {
+    await parse(data);
+    return handler(id, data, req);
   };
 }

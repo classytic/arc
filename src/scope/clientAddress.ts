@@ -260,7 +260,7 @@ export function installClientAddressResolver(app: object, resolver: ClientAddres
 export interface ClientAddressSource {
   readonly ip: string;
   readonly headers?: HeaderBag;
-  readonly raw?: { readonly socket?: { readonly remoteAddress?: string } };
+  readonly raw?: { readonly socket?: { readonly remoteAddress?: string | undefined } };
   readonly server?: object;
 }
 

@@ -213,6 +213,8 @@ export interface McpExecutionWiring {
   readonly audit?: unknown;
   /** Structured logger — `fastify.log`. */
   readonly log?: unknown;
+  /** `fastify.queryCache` — serves a declared aggregation `cache` the kit does not. */
+  readonly queryCache?: import("../../cache/QueryCache.js").QueryCache;
   /**
    * Idempotency store (the `IdempotencyStore` contract from
    * `@classytic/arc/idempotency`). Presence advertises `_idempotencyKey`

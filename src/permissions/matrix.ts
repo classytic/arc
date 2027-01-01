@@ -27,6 +27,9 @@
  * role/membership disjunctions are `member`; only opaque branches remain here.
  * An entry says what a PERSON needs: a gate that also takes an API key states its
  * roles, and `describePermission` carries the key's scopes (`serviceScopes`).
+ *
+ * The roles of an `allOf` are the ones every branch lists. A person who holds a different role from
+ * each branch passes on the server without holding a shared one; `explainAccess` knows that, an entry does not.
  */
 
 import { describePermission } from "./explain.js";
@@ -59,6 +62,12 @@ export interface PermissionEntry {
    * the viewer's active context.
    */
   scope?: Record<string, unknown>;
+  /**
+   * Holding `roles` / `scope` / membership is needed but does not settle it: another condition
+   * decides per request. Lacking them is a refusal; having them is NOT a grant, so a client
+   * must not show the action as allowed on the strength of this entry.
+   */
+  conditional?: true;
 }
 
 /**
@@ -118,17 +127,21 @@ export interface PermissionMatrix {
 export function introspectCheck(check: PermissionCheck): PermissionEntry {
   const req = describePermission(check);
   if (req.kind === "public") return { type: "public", roles: [] };
-  if (req.kind === "roles") return { type: "roles", roles: [...req.roles] };
+  const flag = "conditional" in req && req.conditional ? { conditional: true as const } : {};
+  if (req.kind === "roles") return { type: "roles", roles: [...req.roles], ...flag };
   if (req.kind === "scoped") {
     return {
       type: "scoped",
       roles: req.roles ? [...req.roles] : [],
       scope: { ...req.scope },
+      ...flag,
     };
   }
   // Any member of the active org passes, or a holder of `roles`. A client that cannot
   // tell membership must treat this as denied (the unknown-type rule above).
-  if (req.kind === "member") return { type: "member", roles: req.roles ? [...req.roles] : [] };
+  if (req.kind === "member") {
+    return { type: "member", roles: req.roles ? [...req.roles] : [], ...flag };
+  }
   if (req.kind === "denied") return { type: "denied", roles: [] };
   return { type: "authenticated", roles: [] };
 }

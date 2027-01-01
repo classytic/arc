@@ -122,7 +122,40 @@ export function applyTenantPreparation(
     target._policyFilters = conjoinPolicyFilters(target._policyFilters, result.policy);
   if (result.fields && Object.keys(result.fields).length)
     target._tenantFields = { ...target._tenantFields, ...result.fields };
-  if (result.inject && body && typeof body === "object") Object.assign(body, result.fields);
+  if (result.inject && body && typeof body === "object" && result.fields)
+    writeTenantFields(body, result.fields);
+}
+
+/** Per body: what each tenant field held when the caller sent it, `undefined` when it was absent. */
+const sentTenantFields = new WeakMap<object, ReadonlyMap<string, unknown>>();
+
+function writeTenantFields(body: object, fields: Readonly<Record<string, unknown>>): void {
+  const sent = new Map(sentTenantFields.get(body));
+  for (const field of Object.keys(fields))
+    if (!sent.has(field)) sent.set(field, Reflect.get(body, field));
+  sentTenantFields.set(body, sent);
+  Object.assign(body, fields);
+}
+
+/** `body` as the caller sent it: the tenant fields arc wrote are taken back out. */
+export function bodyAsSent(body: unknown): unknown {
+  const sent = typeof body === "object" && body !== null ? sentTenantFields.get(body) : undefined;
+  if (!sent) return body;
+  const out: Record<string, unknown> = { ...(body as Record<string, unknown>) };
+  for (const [field, value] of sent) {
+    if (value === undefined) delete out[field];
+    else out[field] = value;
+  }
+  return out;
+}
+
+/** Carry the tenant fields arc wrote into `from` over to `to`, the body that replaces it. */
+export function keepTenantFields(from: unknown, to: unknown): unknown {
+  const sent = typeof from === "object" && from !== null ? sentTenantFields.get(from) : undefined;
+  if (!sent || typeof to !== "object" || to === null) return to;
+  const written = from as Record<string, unknown>;
+  writeTenantFields(to, Object.fromEntries([...sent.keys()].map((key) => [key, written[key]])));
+  return to;
 }
 
 export function prepareTenantContext(

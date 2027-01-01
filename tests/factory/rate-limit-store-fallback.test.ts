@@ -102,7 +102,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe("rateLimit.storeFallback", () => {
   it("Redis down at boot: requests answer at once, still limited, one warning", async () => {
-    const redis = new Redis("redis://127.0.0.1:6399/0", {
+    const redis = new Redis("redis://127.0.0.1:1/0", {
       maxRetriesPerRequest: null,
       lazyConnect: false,
     });

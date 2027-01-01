@@ -14,8 +14,8 @@
  *      headers merged in (2.22) — forgetting `x-organization-id` /
  *      `x-arc-scope` / `x-request-id` made webview clients fail preflight
  *      silently.
- *   4. `exposedHeaders` ALWAYS gains arc's auth response headers
- *      (`set-auth-token`) — unlike allowedHeaders, an unset exposedHeaders
+ *   4. `exposedHeaders` ALWAYS gains arc's own response headers
+ *      (`ARC_EXPOSED_HEADERS`) — unlike allowedHeaders, an unset exposedHeaders
  *      exposes NOTHING, so the list is created when absent.
  *   5. Preflight caching: `maxAge` defaults to 24h when unset (`0` is
  *      respected as explicit no-cache).
@@ -31,6 +31,7 @@
  * config object across createApp calls.
  */
 
+import { FACETS_CAPPED_HEADER, FACETS_TRUNCATED_HEADER } from "../../core/facets.js";
 import type { CreateAppOptions } from "../types/index.js";
 
 /**
@@ -42,7 +43,7 @@ import type { CreateAppOptions } from "../types/index.js";
 const ARC_PROTOCOL_HEADERS = ["x-organization-id", "x-arc-scope", "x-request-id"] as const;
 
 /**
- * Response headers ARC'S OWN auth protocol emits that cross-origin JS MUST
+ * Response headers arc itself emits that cross-origin JS MUST
  * be able to read. Better Auth's bearer plugin returns the session token in
  * `set-auth-token` — without exposing it, cross-origin clients (Capacitor /
  * Ionic WebViews at `https://localhost`, cross-domain SPAs) complete the
@@ -55,8 +56,15 @@ const ARC_PROTOCOL_HEADERS = ["x-organization-id", "x-arc-scope", "x-request-id"
  * `x-request-id` too: arc sets it on every response and every error body
  * carries the same value as `correlationId`; without exposing it, browser
  * code cannot quote it in a bug report or match a response to its log line.
+ * The facet headers say which counts are partial; a client that cannot read
+ * them shows a minimum as the exact number.
  */
-const ARC_EXPOSED_HEADERS = ["set-auth-token", "x-request-id"] as const;
+const ARC_EXPOSED_HEADERS = [
+  "set-auth-token",
+  "x-request-id",
+  FACETS_TRUNCATED_HEADER,
+  FACETS_CAPPED_HEADER,
+] as const;
 
 /**
  * Default `Access-Control-Max-Age` (seconds) when the host didn't set one.
@@ -201,7 +209,7 @@ export function resolveCorsOptions(
     corsOptions.allowedHeaders = allowed;
   }
 
-  // Smart CORS: response headers arc's auth protocol emits are always
+  // Smart CORS: response headers arc emits are always
   // exposed (see ARC_EXPOSED_HEADERS — unset `exposedHeaders` exposes
   // NOTHING, so unlike allowedHeaders this must create the list). Same
   // copy rule as above; the string form is normalized to an array.

@@ -29,7 +29,7 @@ import { resolveActionPermission } from "../actionPermissions.js";
 import { createCrudRouter } from "../createCrudRouter.js";
 import type { ActionTargetCheck } from "../entityHelpers.js";
 import { createRequestContext } from "../fastifyAdapter.js";
-import { withParsedInput } from "../routeInput.js";
+import { withCheckedInput, withParsedInput } from "../routeInput.js";
 import type { ResourceDefinition } from "./ResourceDefinition.js";
 import { withoutObjectIdPattern } from "./schemas.js";
 
@@ -262,7 +262,8 @@ export function normalizeActionsToRouterConfig(
       handlers[name] = entry;
     } else {
       const def = entry as ActionDefinition;
-      handlers[name] = def.parse ? withParsedInput(def.handler, def.schema, name) : def.handler;
+      const judged = def.parse ? withParsedInput : withCheckedInput;
+      handlers[name] = judged(def.handler, def.schema, name);
       if (def.schema) schemas[name] = def.schema as Record<string, unknown>;
       if (def.id === false) idLessActionNames.push(name);
       if (def.idempotency?.required === true) idempotentActionNames.push(name);
@@ -552,6 +553,7 @@ export function buildResourcePlugin<TDoc>(resource: ResourceDefinition<TDoc>): F
         createCrudRouter(typedInstance, resource.controller as CrudController<TDoc>, {
           tag: resource.tag,
           schemas: schemas ?? undefined,
+          declaredSchemas: resource.customSchemas,
           permissions: resource.permissions,
           middlewares: resource.middlewares,
           routeGuards: resource.routeGuards,

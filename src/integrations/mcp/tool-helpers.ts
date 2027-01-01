@@ -8,7 +8,6 @@
 
 import { isDevelopmentOrTestEnv } from "@classytic/primitives/environment";
 import type { ErrorContract } from "@classytic/repo-core/errors";
-import { isHttpError, toErrorContract } from "@classytic/repo-core/errors";
 import { BaseController } from "../../core/BaseController.js";
 import type { ResourceDefinition } from "../../core/defineResource.js";
 import { evaluatePermissionDecision } from "../../permissions/authorizationDecision.js";
@@ -19,9 +18,9 @@ import {
   resolveEffectiveRoles,
 } from "../../permissions/fields.js";
 import type { AuthorizationDecision, PermissionCheck } from "../../permissions/types.js";
+import { errorToContract } from "../../plugins/errorHandler.js";
 import { isElevated, isMember, type RequestScope } from "../../scope/types.js";
 import type { IControllerResponse } from "../../types/index.js";
-import { isArcError } from "../../utils/errors.js";
 import { buildScope } from "./buildRequestContext.js";
 import type { CallToolResult, McpAuthResult } from "./types.js";
 
@@ -162,10 +161,11 @@ export function toCallToolSuccess(value: unknown): CallToolResult {
  * identical to what an HTTP client sees.
  *
  * Accepts:
- *  - An `ArcError` (or any `HttpError`-shaped throw) → routes through
- *    `toErrorContract()` for the canonical conversion.
+ *  - Any `Error` → `errorToContract()`, the HTTP error handler's own mapping:
+ *    `ArcError` / `HttpError`, `statusCode`, Mongoose `ValidationError` /
+ *    `CastError`, duplicate key, database unavailable, else
+ *    `arc.internal_error` 500 with its text only in development or test.
  *  - A partial contract `{code, message, status, details?}` → used as-is.
- *  - Any other `Error` → falls back to `arc.internal_error` 500.
  */
 export function toCallToolError(
   input:
@@ -174,20 +174,7 @@ export function toCallToolError(
 ): CallToolResult {
   let contract: ErrorContract;
   if (input instanceof Error) {
-    if (isArcError(input) || isHttpError(input)) {
-      contract = toErrorContract(input);
-    } else {
-      // Same masking as the HTTP errorHandler: an unexpected error's text
-      // (driver messages, internals) reaches the client only in development or test.
-      contract = {
-        code: "arc.internal_error",
-        message:
-          isDevelopmentOrTestEnv(process.env.NODE_ENV) && input.message
-            ? input.message
-            : "Internal Server Error",
-        status: 500,
-      };
-    }
+    contract = errorToContract(input, isDevelopmentOrTestEnv(process.env.NODE_ENV));
   } else {
     contract = {
       code: input.code,

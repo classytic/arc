@@ -20,9 +20,12 @@
 import type { ErrorContract } from "@classytic/repo-core/errors";
 import type { AggRequest, AggResult } from "@classytic/repo-core/repository";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import type { QueryCache } from "../../cache/QueryCache.js";
 import { conjoinPolicyFilters } from "../../permissions/filter-merge.js";
+import { getRequestScope } from "../../scope/types.js";
 import type { AnyRecord } from "../../types/index.js";
 import { toRepositoryFilter } from "../repositoryFilter.js";
+import { type AggregationCaller, kitServesCache, readCached } from "./aggregationCache.js";
 import {
   type AggregationFieldType,
   type AggregationFieldTypes,
@@ -37,6 +40,10 @@ import {
 
 /** Captured at boot — the bits the handler needs at request time. */
 export interface AggregationHandlerDeps {
+  /** Resource name, for the cache key. */
+  resourceName: string;
+  /** The app's query cache, read per request; serves a declared `cache` the kit does not. */
+  queryCache?: () => QueryCache | undefined;
   /**
    * Repository instance the resource controller wraps. Must implement
    * `aggregate?(req): Promise<AggResult>` per `StandardRepo`.
@@ -87,6 +94,8 @@ export interface AggregationExecuteContext {
    * `$match` alongside tenant scope.
    */
   policyFilter?: Record<string, unknown>;
+  /** Who asks, for the cache key; absent = never cached. */
+  caller?: AggregationCaller;
 }
 
 /**
@@ -151,8 +160,18 @@ export async function executeAggregation(
   // backward-compatible with every aggregation defined before 2.17.
   const aggReq: AggRequest = compileAggRequest(normalized, callerFilter, tenantOptions, query);
 
+  const cacheArgs = {
+    resource: deps.resourceName,
+    aggregation: aggregationName,
+    config: config.cache,
+    queryCache: deps.queryCache?.(),
+    tenantOptions,
+    caller: ctx.caller,
+  };
+
   // ── Materialized escape hatch ────────────────────────────────────
-  if (config.materialized) {
+  const { materialized } = config;
+  if (materialized) {
     const matCtx = {
       filter: aggReq.filter as AnyRecord,
       orgId: pickString(tenantOptions.organizationId),
@@ -160,11 +179,15 @@ export async function executeAggregation(
       requestId: pickString(tenantOptions.requestId),
       query,
     };
-    const result = await config.materialized(matCtx);
+    const { rows, headers } = await readCached({
+      ...cacheArgs,
+      request: { filter: matCtx.filter, query },
+      compute: async () => (await materialized(matCtx)).rows,
+    });
     return {
       status: 200,
-      headers: { "x-aggregation-source": "materialized" },
-      body: { rows: result.rows },
+      headers: { "x-aggregation-source": "materialized", ...headers },
+      body: { rows },
     };
   }
 
@@ -211,17 +234,29 @@ export async function executeAggregation(
   // a HOST callback, not a repository, and its `filter` is arc's documented
   // Mongo-record dialect. Normalizing earlier would silently change that
   // contract.
-  const aggReqForRepo: AggRequest =
-    aggReq.filter && typeof aggReq.filter === "object"
-      ? { ...aggReq, filter: toRepositoryFilter(aggReq.filter as AnyRecord) }
-      : aggReq;
+  const { cache: kitCache, ...uncached } = aggReq;
+  const request: AggRequest =
+    uncached.filter && typeof uncached.filter === "object"
+      ? { ...uncached, filter: toRepositoryFilter(uncached.filter as AnyRecord) }
+      : uncached;
+  // One owner: a repository with the kit's `cachePlugin` caches for itself, any other is read
+  // through the app's query cache.
+  const kitOwned = kitServesCache(repo);
 
-  let result: AggResult<AnyRecord>;
+  let result: Awaited<ReturnType<typeof readCached>>;
   try {
     const repoLike = repo as {
       aggregate: (req: AggRequest, options?: AnyRecord) => Promise<AggResult<AnyRecord>>;
     };
-    result = await repoLike.aggregate(aggReqForRepo, tenantOptions);
+    result = await readCached({
+      ...cacheArgs,
+      ...(kitOwned ? { config: undefined } : {}),
+      request: { ...request },
+      compute: async () => {
+        const forRepo = kitOwned && kitCache ? { ...request, cache: kitCache } : request;
+        return (await repoLike.aggregate(forRepo, tenantOptions)).rows;
+      },
+    });
   } catch (err) {
     return mapAggregateError(err, aggregationName);
   }
@@ -247,6 +282,7 @@ export async function executeAggregation(
 
   return {
     status: 200,
+    headers: result.headers,
     body: { rows: result.rows },
   };
 }
@@ -254,19 +290,9 @@ export async function executeAggregation(
 /**
  * Build the Fastify handler for a single aggregation.
  *
- * The returned function calls the repo (or materialized hook), shapes
- * the response envelope, and writes status/headers via Fastify's
- * `reply` API. Errors throw — the router's error handler converts to
- * the standard arc response shape.
- */
-/**
- * Build the Fastify handler for a single aggregation.
- *
- * Caching lives in the kit's repo-core `cachePlugin` — when the host
- * declares `cache:` on the aggregation, `compileAggRequest` translates
- * to `aggReq.cache: CacheOptions` and the kit handles SWR + tag
- * invalidation + version-bump on writes. Arc passes the request
- * through; no duplicate cache layer at the HTTP handler.
+ * A declared `cache` has one owner: the kit's `cachePlugin` when the repository
+ * has it (it travels as `aggReq.cache`), arc's `QueryCache` otherwise and for
+ * every `materialized` aggregation (`aggregationCache.ts`).
  */
 export function buildAggregationHandler(
   normalized: NormalizedAggregation,
@@ -286,6 +312,7 @@ export function buildAggregationHandler(
       query,
       tenantOptions,
       policyFilter,
+      caller: { scope: getRequestScope(request), user: request.user },
     });
 
     reply.status(result.status);
@@ -334,7 +361,7 @@ function checkRequestGuards(
         code: "arc.aggregation.required_date_range_missing",
         message:
           `Aggregation requires a bounded date range on "${field}" — supply ` +
-          `?${field}[gte]=... and ?${field}[lt]=... (or ?${field}[lte]=...).`,
+          `?${field}[gte]=... and a later ?${field}[lt]=... (or ?${field}[lte]=...).`,
         status: 400,
         meta: { field },
       };

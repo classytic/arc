@@ -311,6 +311,7 @@ export function createOutboxAdminModule(deps: OutboxAdminModuleDeps): ArcModule<
       {
         method: "GET",
         path: "/health",
+        capability: "health",
         summary: "Outbox health — pending, dead-letter and relay lag",
         permissions: view,
         rawHandler: async (_req: FastifyRequest, reply: FastifyReply) =>
@@ -319,6 +320,7 @@ export function createOutboxAdminModule(deps: OutboxAdminModuleDeps): ArcModule<
       {
         method: "GET",
         path: "/dead-letter",
+        capability: "dead-letter",
         summary: "List dead-lettered events with their errors",
         permissions: view,
         rawHandler: async (req: FastifyRequest, reply: FastifyReply) => {
@@ -336,6 +338,7 @@ export function createOutboxAdminModule(deps: OutboxAdminModuleDeps): ArcModule<
       {
         method: "POST",
         path: "/dead-letter/:id/replay",
+        capability: "replay",
         summary: "Requeue a dead-lettered event and drain the relay",
         permissions: replay,
         ...keyed,
@@ -378,6 +381,7 @@ export function createOutboxAdminModule(deps: OutboxAdminModuleDeps): ArcModule<
       {
         method: "POST",
         path: "/dead-letter/:id/discard",
+        capability: "discard",
         summary: "Close a dead-lettered event without delivering it, with a reason",
         permissions: replay,
         ...keyed,

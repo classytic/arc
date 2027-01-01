@@ -16,6 +16,7 @@ export {
   type CacheStatus,
   QueryCache,
   type QueryCacheConfig,
+  type ReadThroughStatus,
 } from "./QueryCache.js";
 
 export {

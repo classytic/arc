@@ -18,10 +18,14 @@ const WORK = runScopedDir(path.join(ROOT, "node_modules", ".cache"), "arc-crud-i
 const TSC = path.join(ROOT, "node_modules", "typescript", "bin", "tsc");
 
 const CONSUMER = `
+import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 import { crudInput } from "./decl/core/routeInput.js";
 import { defineResource } from "./decl/core/defineResource.js";
 import { allowPublic } from "./decl/permissions/index.js";
+import { clientAddress } from "./decl/scope/index.js";
+
+export const addressOf = (req: FastifyRequest): string => clientAddress(req);
 
 const create = z.strictObject({ name: z.string() });
 const update = z.strictObject({ name: z.string().optional() });
@@ -70,7 +74,7 @@ describe("crudInput under exactOptionalPropertyTypes (G-M1-1)", () => {
   }, 120_000);
   afterAll(() => rmSync(WORK, { recursive: true, force: true }));
 
-  it("the declared return spreads into defineResource in a host with the flag on", () => {
+  it("a host with the flag on spreads it into defineResource, and passes its request to clientAddress", () => {
     const out = tsc([
       path.join(WORK, "consumer.ts"),
       "--ignoreConfig",

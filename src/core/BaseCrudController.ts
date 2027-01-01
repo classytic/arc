@@ -16,6 +16,7 @@ import {
   type StandardRepo,
   type TransactionHandle,
 } from "@classytic/repo-core/repository";
+import { CacheFlights } from "../cache/flights.js";
 import { buildQueryKey } from "../cache/keys.js";
 import type { QueryCacheConfig } from "../cache/QueryCache.js";
 import {
@@ -41,7 +42,6 @@ import type {
 } from "../types/index.js";
 import { createDomainError, createError, ForbiddenError } from "../utils/errors.js";
 import { requireSingleHeaderValue } from "../utils/headers.js";
-import { scheduleBackground } from "../utils/runtime.js";
 import { getUserId } from "../utils/userHelpers.js";
 import { AccessControl, type FetchDenialReason } from "./AccessControl.js";
 import { BodySanitizer, type FieldWriteDenialPolicy } from "./BodySanitizer.js";
@@ -68,14 +68,18 @@ import {
 import type { ActionTargetCheck } from "./entityHelpers.js";
 import {
   FACETS_FIELDS_PARAM,
-  FACETS_TRUNCATED_HEADER,
   type FacetsResponse,
   facetQuery,
+  facetsAnswer,
   hasFacetCounts,
   type NormalizedFacets,
   readFacetFields,
 } from "./facets.js";
-import { collectReadBlockedFields, pathTouchesBlocked } from "./fieldRulePredicates.js";
+import {
+  collectReadBlockedFields,
+  pathTouchesBlocked,
+  readBlockedForCaller,
+} from "./fieldRulePredicates.js";
 import { resolveTenancy } from "./tenancy.js";
 
 // Types live in `controllerTypes.ts`; re-exported for existing importers of this path.
@@ -695,41 +699,8 @@ export class BaseCrudController<
     return executeAfterHook(this.hookOpContext(req), op, data, meta);
   }
 
-  /**
-   * Per-process single-flight for cache fills: concurrent requests for the SAME
-   * key coalesce onto one repository query. Keys encode query + user/org scope +
-   * resource version, so coalescing never crosses tenants or invalidation generations.
-   */
-  private readonly inFlightCacheFills = new Map<string, Promise<unknown>>();
-
-  private cacheSingleFlight<T>(key: string, fill: () => Promise<T>): Promise<T> {
-    const existing = this.inFlightCacheFills.get(key);
-    if (existing !== undefined) return existing as Promise<T>;
-    const flight = fill().finally(() => {
-      this.inFlightCacheFills.delete(key);
-    });
-    this.inFlightCacheFills.set(key, flight);
-    return flight;
-  }
-
-  /**
-   * Register a background SWR refresh for `key` unless one is in flight.
-   * Registration is SYNCHRONOUS so a same-tick burst of stale readers schedules one.
-   */
-  private scheduleCacheRefresh(key: string, refresh: () => Promise<void>): void {
-    if (this.inFlightCacheFills.has(key)) return;
-    const flight = new Promise<void>((resolve) => {
-      scheduleBackground(() => {
-        refresh()
-          .catch(() => {})
-          .finally(() => {
-            this.inFlightCacheFills.delete(key);
-            resolve();
-          });
-      });
-    });
-    this.inFlightCacheFills.set(key, flight);
-  }
+  /** Keys encode query + user/org scope + resource version (`buildQueryKey`). */
+  private readonly cacheFlights = new CacheFlights();
 
   /** Cached `list()` flow with SWR semantics. Returns null when cache is disabled. */
   protected async withListCache(
@@ -759,14 +730,15 @@ export class BaseCrudController<
     }
 
     if (status === "stale") {
-      this.scheduleCacheRefresh(key, async () => {
+      this.cacheFlights.refresh(key, async () => {
         const fresh = await this.executeListQuery(options, req);
         await qc.set(key, fresh, cacheConfig);
+        return fresh;
       });
       return this.cacheResponse(data, "STALE");
     }
 
-    const result = await this.cacheSingleFlight(key, async () => {
+    const result = await this.cacheFlights.run(key, async () => {
       const fresh = await this.executeListQuery(options, req);
       await qc.set(key, fresh, cacheConfig);
       return fresh;
@@ -802,14 +774,15 @@ export class BaseCrudController<
     }
 
     if (status === "stale") {
-      this.scheduleCacheRefresh(key, async () => {
-        const { doc: fresh } = await this.executeGetQuery(id, options, req);
-        if (fresh) await qc.set(key, fresh, cacheConfig);
+      this.cacheFlights.refresh(key, async () => {
+        const result = await this.executeGetQuery(id, options, req);
+        if (result.doc) await qc.set(key, result.doc, cacheConfig);
+        return result;
       });
       return this.cacheResponse(data, "STALE");
     }
 
-    const { doc, reason } = await this.cacheSingleFlight(key, async () => {
+    const { doc, reason } = await this.cacheFlights.run(key, async () => {
       const result = await this.executeGetQuery(id, options, req);
       if (result.doc) await qc.set(key, result.doc, cacheConfig);
       return result;
@@ -913,7 +886,7 @@ export class BaseCrudController<
     req: IRequestContext,
     field: string,
   ): Promise<IControllerResponse<{ values: unknown[] }>> {
-    if (!this.isFieldExposedForRead(field)) {
+    if (!this.isFieldExposedForRead(field, req)) {
       throw createError(
         400,
         `_distinct field "${field}" is not allowed (hidden or system-managed)`,
@@ -955,7 +928,8 @@ export class BaseCrudController<
   /**
    * `GET /facets`: counts per value of each requested field. Every facet's filter is the list's
    * own (`QueryResolver.resolve`: parser, blocked keys, row policy, tenant) over the query
-   * without that field's filter; the search term applies to every facet.
+   * without that field's filter; the search term applies to every facet. Rows are counted by the
+   * list's `countStrategy`.
    */
   async facets(
     req: IRequestContext,
@@ -963,10 +937,15 @@ export class BaseCrudController<
   ): Promise<IControllerResponse<FacetsResponse>> {
     const query = (req.query ?? {}) as AnyRecord;
     const fields = readFacetFields(query[FACETS_FIELDS_PARAM], spec);
+    const kept = fields.filter((field) => !this.isFieldExposedForRead(field, req));
+    if (kept.length > 0) {
+      throw createError(400, `Cannot count by field(s) you may not read: ${kept.join(", ")}`);
+    }
     const meta = this.meta(req);
     const resolveWithout = (field?: string) =>
       this.queryResolver.resolve({ ...req, query: facetQuery(query, field) }, meta);
     const search = resolveWithout().search;
+    const { countStrategy } = this.queryResolver;
     const facetSpecs = fields.map((field) => ({ field, filter: resolveWithout(field).filters }));
     const repo = this.repository;
     if (!hasFacetCounts(repo)) {
@@ -981,33 +960,24 @@ export class BaseCrudController<
         facets: facetSpecs,
         ...(typeof search === "string" && search.length > 0 ? { search } : {}),
         limit: spec.maxBuckets,
+        ...(countStrategy ? { countStrategy } : {}),
         ...(spec.timeoutMs !== undefined ? { executionHints: { maxTimeMs: spec.timeoutMs } } : {}),
       },
       this.tenantRepoOptions(req),
     );
-    const data: FacetsResponse = {};
-    const truncated: string[] = [];
-    for (const field of fields) {
-      data[field] = counted[field]?.buckets ?? [];
-      if (counted[field]?.truncated) truncated.push(field);
-    }
-    return {
-      data,
-      status: 200,
-      ...(truncated.length > 0
-        ? { headers: { [FACETS_TRUNCATED_HEADER]: truncated.join(",") } }
-        : {}),
-    };
+    return { ...facetsAnswer(fields, counted), status: 200 };
   }
 
   /**
-   * True when `field` is safe to expose via `_distinct`. Only `hidden: true`
-   * blocks — `systemManaged` is a write rule and the field is already readable.
+   * True when a raw read (`_distinct`, facets) may return `field`: not hidden and, given the request, not kept from
+   * the caller's roles. `systemManaged` is a write rule and blocks nothing here.
    */
-  protected isFieldExposedForRead(field: string): boolean {
+  protected isFieldExposedForRead(field: string, req?: IRequestContext): boolean {
     // Raw values come back, so a hidden ancestor OR descendant blocks — `secret.token` under a
     // hidden `secret`, and `secret` whose objects carry a hidden `secret.token`.
-    const blocked = collectReadBlockedFields(this.schemaOptions);
+    const blocked = req
+      ? readBlockedForCaller(this.schemaOptions, req, this.meta(req))
+      : collectReadBlockedFields(this.schemaOptions);
     return !blocked || !pathTouchesBlocked(field, blocked, { descendants: true });
   }
 

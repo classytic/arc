@@ -10,6 +10,7 @@ import { warnDeprecated } from "../logger/deprecation.js";
 import type { RequestScope } from "../scope/types.js";
 import { getUserId as getScopeUserId, isElevated, isMember } from "../scope/types.js";
 import { normalizeToDecision } from "./authorizationDecision.js";
+import { conjoinRoles, hasRoles } from "./conjoinRoles.js";
 import { scopeOf } from "./context.js";
 import { conjoinPolicyFilters } from "./filter-merge.js";
 import type {
@@ -475,14 +476,6 @@ export function allOf(...checks: PermissionCheck[]): PermissionCheck {
     });
   };
 
-  // Introspection meta — allOf grants only if ALL branches do (intersection).
-  // Role introspection is well-defined only for the common single-role-branch
-  // shape (e.g. allOf(requireFlowMode(...), requireRoles(...))) where the other
-  // branches impose orthogonal constraints (flow-mode, ownership). With 0 or >1
-  // role branches the role intersection is ambiguous, so we leave meta unset.
-  const roleBranches = checks.filter(
-    (c) => (c._roles?.length ?? 0) > 0 || (c._orgRoles?.length ?? 0) > 0,
-  );
   // ANY denied branch closes the whole conjunction — nothing can satisfy every
   // branch when one admits nobody. Checked FIRST so a public or role-gated
   // sibling cannot describe the composite as reachable; `allOf(denyAll(),
@@ -499,11 +492,8 @@ export function allOf(...checks: PermissionCheck[]): PermissionCheck {
     // AND: every branch's policy is conjoined, so ONE row-filtered branch
     // filters the whole conjunction.
     if (checks.some((c) => c._rowPolicy)) check._rowPolicy = true;
-  } else if (roleBranches.length === 1) {
-    const [rb] = roleBranches;
-    if (rb?._roles?.length) check._roles = [...rb._roles];
-    if (rb?._orgRoles?.length) check._orgRoles = [...rb._orgRoles];
-    if (rb?._serviceScopes?.length) check._serviceScopes = [...rb._serviceScopes];
+  } else {
+    Object.assign(check, conjoinRoles(checks));
   }
 
   // Scope-context is CONJUNCTIVE under allOf — every branch's required scope
@@ -616,11 +606,18 @@ export function anyOf(...checks: PermissionCheck[]): PermissionCheck {
     if (checks.find((c) => c._isPublic)?._rowPolicy) check._rowPolicy = true;
   } else if (personal.length === 0) {
     describeKeys();
-  } else if (personal.every((c) => (c._roles?.length ?? 0) > 0 || (c._orgRoles?.length ?? 0) > 0)) {
+  } else if (personal.every((c) => hasRoles(c) && !c._orgPermission)) {
     describeKeys();
     const roles = new Set<string>();
     const orgRoles = new Set<string>();
     for (const c of personal) {
+      if (c._roleLists) {
+        // Its published roles are not the only way through it; one of its lists is what everybody needs.
+        const needed = c._roleLists.reduce((a, b) => (b.length < a.length ? b : a));
+        for (const r of needed) (c._orgRoles?.length ? orgRoles : roles).add(r);
+        check._conditional = true;
+        continue;
+      }
       for (const r of c._roles ?? []) roles.add(r);
       for (const r of c._orgRoles ?? []) orgRoles.add(r);
     }
@@ -676,9 +673,7 @@ const isMembershipGate = (c: PermissionCheck): boolean =>
   c._orgPermission === "membership" && !c._conditional && !c._scopeContext;
 
 const isPlainRoleGate = (c: PermissionCheck): boolean =>
-  ((c._roles?.length ?? 0) > 0 || (c._orgRoles?.length ?? 0) > 0) &&
-  !c._conditional &&
-  !c._scopeContext;
+  hasRoles(c) && !c._roleLists && !c._conditional && !c._scopeContext;
 
 /**
  * Invert a permission check. Grants when the wrapped check denies, denies

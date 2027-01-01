@@ -9,6 +9,9 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openSseStream, type SseStream, type SseStreamOptions } from "../../src/utils/sseStream.js";
 
+/** The comment every stream starts with. */
+const OPENED = ": open\n\n";
+
 let app: FastifyInstance | undefined;
 const clients: http.IncomingMessage[] = [];
 afterEach(async () => {
@@ -53,6 +56,12 @@ async function post(port: number, opts: { paused?: boolean } = {}) {
 }
 
 describe("openSseStream on a POST route", () => {
+  it("sends a first byte at connect: a proxy may hold the headers until it sees one", async () => {
+    const port = await serve(() => {}, { heartbeatMs: 60_000 });
+    const { seen } = await post(port);
+    await vi.waitFor(() => expect(seen.text).toBe(OPENED), { timeout: 2_000 });
+  });
+
   it("keeps delivering after the body has been read", async () => {
     let stream: SseStream | undefined;
     const port = await serve((s) => {
@@ -129,7 +138,8 @@ describe("line breaks in a frame", () => {
     });
     const { seen } = await post(port);
     await vi.waitFor(() => expect(seen.ended).toBe(true));
-    return seen.text;
+    expect(seen.text.startsWith(OPENED)).toBe(true);
+    return seen.text.slice(OPENED.length);
   };
 
   it("data cannot end its event and start another", async () => {

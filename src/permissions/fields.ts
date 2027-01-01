@@ -377,6 +377,26 @@ export function applyFieldReadPermissions<T extends Record<string, unknown>>(
 }
 
 /**
+ * The fields a caller may not read, as the response shows them: hidden, not visible to their roles, or redacted for
+ * them. A query surface refuses these paths, because an order, a count, a distinct value or a cursor answers them.
+ */
+export function unreadableFieldPaths(
+  fieldPermissions: FieldPermissionMap | undefined,
+  userRoles: readonly string[],
+): string[] {
+  return Object.entries(fieldPermissions ?? {})
+    .filter(([, perm]) => {
+      const named = perm.roles?.some((r) => userRoles.includes(r)) ?? false;
+      return (
+        perm._type === "hidden" ||
+        (perm._type === "visibleTo" && !named) ||
+        (perm._type === "redactFor" && named)
+      );
+    })
+    .map(([field]) => field);
+}
+
+/**
  * Result of applying write permissions — includes both the filtered body
  * and the list of fields that were stripped so callers can decide whether
  * to reject the request (secure default) or silently strip (legacy).

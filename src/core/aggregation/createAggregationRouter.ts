@@ -34,10 +34,15 @@ import {
   selectPluginMw,
   tryRegisterRoute,
 } from "../routerShared.js";
+import { unservedCacheDeclarations } from "./aggregationCache.js";
 import { buildAggregationHandler } from "./buildHandler.js";
 import type { AggregationFieldTypes } from "./fieldTypes.js";
 import type { AggregationsMap } from "./types.js";
-import { type NormalizedAggregation, validateAggregations } from "./validate.js";
+import {
+  ArcAggregationConfigError,
+  type NormalizedAggregation,
+  validateAggregations,
+} from "./validate.js";
 
 export interface AggregationRouterConfig {
   /** OpenAPI tag for the resource. */
@@ -134,8 +139,22 @@ export function createAggregationRouter(
     fields: fieldPermissions,
   });
 
+  // At ready, not now: the query cache or a repository's cache may be wired after this resource.
+  if (normalized.some(({ base }) => base.cache)) {
+    fastify.addHook("onReady", async () => {
+      const unserved = unservedCacheDeclarations(aggregations, repository, fastify.queryCache);
+      if (unserved.length > 0) {
+        throw new ArcAggregationConfigError(
+          `Resource "${resourceName}" declares \`cache\` on aggregations nothing would cache: ${unserved.join("; ")}. ` +
+            "Wire the cache, or remove `cache` from the declaration.",
+        );
+      }
+    });
+  }
+
   for (const aggregation of normalized) {
     registerOne(fastify, aggregation, {
+      resourceName,
       tag,
       arcDecorator,
       routeGuards,
@@ -160,6 +179,7 @@ export function createAggregationRouter(
 // ──────────────────────────────────────────────────────────────────────
 
 interface RegisterOneCtx {
+  resourceName: string;
   tag: string | undefined;
   arcDecorator: RouteHandlerMethod;
   routeGuards: ReadonlyArray<RouteHandlerMethod | null | undefined>;
@@ -240,6 +260,8 @@ function registerOne(
   }
 
   const handler = buildAggregationHandler(normalized, {
+    resourceName: ctx.resourceName,
+    queryCache: () => fastify.queryCache,
     repo: repository,
     buildOptions,
     ...(fieldTypes ? { fieldTypes } : {}),

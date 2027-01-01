@@ -391,3 +391,22 @@ describe("OpenAPI updateMethod", () => {
     });
   });
 });
+
+describe("OpenAPI facets", () => {
+  it("documents GET /facets and the headers naming partial counts", () => {
+    const spec = buildOpenApiSpec([createRegistryEntry({ facets: true })]);
+    const operation = spec.paths["/products/facets"]?.get;
+    expect(operation?.operationId).toBe("product_facets");
+    expect(operation?.parameters?.[0]).toMatchObject({ name: "fields", required: true });
+    expect(Object.keys(operation?.responses["200"]?.headers ?? {})).toEqual([
+      "x-facets-truncated",
+      "x-facets-capped",
+    ]);
+  });
+
+  it("is absent without facets, and when the list route is disabled", () => {
+    expect(buildOpenApiSpec([createRegistryEntry()]).paths["/products/facets"]).toBeUndefined();
+    const noList = createRegistryEntry({ facets: true, disabledRoutes: ["list"] });
+    expect(buildOpenApiSpec([noList]).paths["/products/facets"]).toBeUndefined();
+  });
+});

@@ -15,6 +15,7 @@
  * `deliveredAt` timestamp field.
  */
 
+import { partitionKeyOf } from "@classytic/primitives/event-wire";
 import type {
   OutboxErrorInfo,
   OutboxFailOptions,
@@ -27,9 +28,11 @@ import type { RepositoryLike } from "@classytic/repo-core/adapter";
 import { evictToSize, touch } from "../../collections/boundedMap.js";
 import { warnDeprecated } from "../../logger/deprecation.js";
 import type { DeadLetteredEvent, DomainEvent, EventTransport } from "../EventTransport.js";
+import { deliveryOf } from "../placement.js";
 import { repositoryAsOutboxStore } from "../repository-outbox-adapter.js";
 import { exponentialBackoff } from "./backoff.js";
-import { claimedAttempts } from "./claimed.js";
+import { claimedAttempts, claimedPartitionKey } from "./claimed.js";
+import { deliverInKeyOrder } from "./keyOrder.js";
 
 /** Default outbox retention — delivered events older than this are eligible for purge */
 const DEFAULT_OUTBOX_RETENTION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -66,7 +69,7 @@ const ESTIMATE_DECAY = 0.5;
 /**
  * Reason codes passed to {@link EventOutboxOptions.onError}. `dead_lettered` is the event leaving
  * the relay for an operator's decision (the policy said dead-letter and the store recorded it).
- * `publish_overdue` is a publish still running after a whole lease: nothing failed, but its lane waits.
+ * `publish_overdue` is a publish still running after a whole lease: nothing failed, but its pass cannot end.
  */
 export type OutboxRelayErrorKind =
   | "publish_failed"
@@ -189,12 +192,21 @@ export interface EventOutboxOptions {
   /** Called with each event the transport accepted — observation only, never affects the batch. */
   readonly onPublished?: (event: DomainEvent) => void;
   /**
-   * Enable {@link EventTransport.publishMany} when the transport implements it.
-   * Default: `true`. Set to `false` to force per-event `publish()` — useful
-   * for transports where strict event-order observability matters more than
-   * throughput, or to debug batch-specific issues.
+   * Send a claimed batch through {@link EventTransport.publishMany} when the transport has it.
+   * Default: `true`, except on a transport that runs handlers in this process (`delivery: "local"`):
+   * its batch is one handler after another, so rows are published and acked one by one.
+   * An explicit value always wins.
    */
   readonly usePublishMany?: boolean;
+  /**
+   * Deliveries one pass runs at a time through `publish()`. Default `1`: claim order.
+   *
+   * Above 1, events with the same key (the row's `partitionKey`, else `partitionKeyOf(event)`:
+   * `meta.partitionKey` ?? `meta.resourceId`) still go one after another in claim order; there is
+   * no order across keys. Events with no key share ONE lane, so they keep their order and gain
+   * nothing. A `publishMany` batch is one send and ignores this. Must be an integer >= 1.
+   */
+  readonly concurrency?: number;
   /**
    * Retry/DLQ decision policy. When set, {@link EventOutbox.relayBatch}
    * invokes this on every failure and uses the returned options for
@@ -264,6 +276,7 @@ export class EventOutbox {
   private readonly _onError?: OutboxRelayErrorHandler;
   private readonly _onPublished?: (event: DomainEvent) => void;
   private readonly _usePublishMany: boolean;
+  private readonly _concurrency: number;
   private readonly _sessionProvider?: () => unknown;
   private readonly _traceContextProvider?: () => Record<string, string> | undefined;
   private readonly _failurePolicy?: OutboxFailurePolicy;
@@ -309,7 +322,21 @@ export class EventOutbox {
     this._leaseMs = opts.leaseMs ?? DEFAULT_LEASE_MS;
     this._onError = opts.onError;
     this._onPublished = opts.onPublished;
-    this._usePublishMany = opts.usePublishMany ?? true;
+    this._usePublishMany =
+      opts.usePublishMany ??
+      (opts.transport === undefined || deliveryOf(opts.transport) !== "local");
+    const concurrency = opts.concurrency ?? 1;
+    if (!Number.isInteger(concurrency) || concurrency < 1) {
+      throw new TypeError(
+        `EventOutbox: concurrency must be an integer >= 1, received ${String(opts.concurrency)}`,
+      );
+    }
+    if (concurrency > 1 && opts.usePublishMany === true) {
+      throw new TypeError(
+        "EventOutbox: concurrency above 1 and usePublishMany: true exclude each other — a publishMany batch is one send. Drop one of them.",
+      );
+    }
+    this._concurrency = concurrency;
     this._failurePolicy = opts.failurePolicy;
     this._sessionProvider = opts.sessionProvider;
     this._traceContextProvider = opts.traceContextProvider;
@@ -429,13 +456,15 @@ export class EventOutbox {
    *   {@link OutboxStore.getPending} (single-worker only).
    *
    * - **Publish path**: if the transport implements
-   *   {@link EventTransport.publishMany} and `usePublishMany` is not disabled,
-   *   the entire batch is sent in one call. Otherwise each event is published
-   *   individually. Either way, per-event outcomes are tracked.
+   *   {@link EventTransport.publishMany} and `usePublishMany` is on (off by
+   *   default for an in-process transport), the entire batch is sent in one
+   *   call. Otherwise each event is published individually, up to `concurrency`
+   *   at a time. Either way, per-event outcomes are tracked.
    *
    * - **Failure path**: if the store implements `fail`, per-event failures
    *   are reported via `store.fail(...)` and the batch continues. Without
-   *   `fail`, the batch stops on the first failure (legacy behavior).
+   *   `fail`, the batch stops on the first failure (legacy behavior); rows
+   *   already being delivered settle.
    *
    * - **Malformed events**: events missing `type` or `meta.id` abort the
    *   batch — a well-behaved store must never return them (see
@@ -491,6 +520,7 @@ export class EventOutbox {
     // Durable per-event attempt counts, when the store reports them on the
     // fenced claim. See `_attempts` for why the in-process count alone is wrong.
     const durableAttempts = new Map<string, number>();
+    const rowKeys = new Map<string, string>();
     let pending: DomainEvent[];
     if (typeof this._store.claimPendingFenced === "function") {
       const claimed = await this._store.claimPendingFenced({
@@ -504,6 +534,8 @@ export class EventOutbox {
           fenceTokens.set(c.event.meta.id, c.fencingToken);
           const attempts = claimedAttempts(c);
           if (attempts !== undefined) durableAttempts.set(c.event.meta.id, attempts);
+          const rowKey = claimedPartitionKey(c);
+          if (rowKey !== undefined) rowKeys.set(c.event.meta.id, rowKey);
         }
         return c.event;
       });
@@ -562,18 +594,18 @@ export class EventOutbox {
     /** Rows published and settled (ack/fail) this batch, and their summed time. */
     let settled = 0;
     let settleMs = 0;
-    let leaseDeferred = 0;
+    let deferred: readonly DomainEvent[] = [];
 
     if (canPublishMany && valid.length > 0) {
       const budgetMs = leaseBudgetMs - elapsedMs();
       if (budgetMs <= 0) {
-        leaseDeferred = valid.length;
+        deferred = valid;
       } else {
         // A slow claim leaves less of the lease than the claim was sized for:
         // send the rows that still fit, at least one.
         const fit = this._perEventMs ? Math.floor(budgetMs / this._perEventMs) : valid.length;
         const batch = valid.slice(0, Math.max(1, fit));
-        leaseDeferred = valid.length - batch.length;
+        deferred = valid.slice(batch.length);
         const startedAt = performance.now();
         // Outcome map: eventId → null (success) or Error (failure)
         let publishOutcomes: Map<string, Error | null>;
@@ -604,34 +636,42 @@ export class EventOutbox {
       // Per-event path: publish, then ack/fail AT ONCE, so each row is settled
       // inside its lease rather than after the whole batch. Without `fail()`
       // the batch stops at the first failure: later rows stay pending in order.
-      for (const [index, event] of valid.entries()) {
-        // The estimate never holds back the FIRST row: a pass that publishes nothing
-        // measures nothing, so a too-high estimate would stop every later pass.
-        const nextMs = settled > 0 ? Math.max(settleMs / settled, this._perEventMs ?? 0) : 0;
-        if (elapsedMs() + nextMs >= leaseBudgetMs) {
-          leaseDeferred = valid.length - index;
-          break;
-        }
-        const startedAt = performance.now();
-        let publishErr: Error | null = null;
-        try {
-          await this._watchOverdue([event], async () => this._transport?.publish(event));
-        } catch (err) {
-          publishErr = err instanceof Error ? err : new Error(String(err));
-        }
-        if (publishErr === null) this._notifyPublished(event);
-        const stop = await this._settle(
-          event,
-          publishErr,
-          performance.now() - startedAt,
-          settleCtx,
-        );
-        settled++;
-        settleMs += performance.now() - startedAt;
-        if (stop) break;
-      }
+      const startedAt = performance.now();
+      let deliveryMs = 0;
+      const outcome = await deliverInKeyOrder(valid, {
+        concurrency: this._concurrency,
+        keyOf: (event) => rowKeys.get(event.meta.id) ?? partitionKeyOf(event),
+        mayStart: () => {
+          // The estimate never holds back the FIRST row: a pass that publishes nothing
+          // measures nothing, so a too-high estimate would stop every later pass.
+          const nextMs = settled > 0 ? Math.max(deliveryMs / settled, this._perEventMs ?? 0) : 0;
+          return elapsedMs() + nextMs < leaseBudgetMs;
+        },
+        deliver: async (event) => {
+          const deliveryStartedAt = performance.now();
+          let publishErr: Error | null = null;
+          try {
+            await this._watchOverdue([event], async () => this._transport?.publish(event));
+          } catch (err) {
+            publishErr = err instanceof Error ? err : new Error(String(err));
+          }
+          if (publishErr === null) this._notifyPublished(event);
+          const stop = await this._settle(
+            event,
+            publishErr,
+            performance.now() - deliveryStartedAt,
+            settleCtx,
+          );
+          settled++;
+          deliveryMs += performance.now() - deliveryStartedAt;
+          return stop;
+        },
+      });
+      deferred = outcome.notStarted;
+      // The pass's wall time, so the next claim is sized to what `concurrency` really delivers.
+      settleMs = performance.now() - startedAt;
     }
-    for (const event of valid.slice(valid.length - leaseDeferred)) {
+    for (const event of deferred) {
       touch(this._deferrals, event.meta.id, (this._deferrals.get(event.meta.id) ?? 0) + 1);
     }
     evictToSize(this._deferrals, MAX_TRACKED_ATTEMPTS);
@@ -650,10 +690,10 @@ export class EventOutbox {
       malformed,
       failHookErrors: counts.failHookErrors,
       deadLettered: counts.deadLettered,
-      usedPublishMany: canPublishMany && valid.length > 0 && leaseDeferred < valid.length,
+      usedPublishMany: canPublishMany && valid.length > 0 && deferred.length < valid.length,
       claimMs: Math.round(claimMs),
       publishMs: Math.round(performance.now() - publishStartedAt),
-      ...(leaseDeferred > 0 ? { leaseDeferred } : {}),
+      ...(deferred.length > 0 ? { leaseDeferred: deferred.length } : {}),
     };
   }
 
@@ -691,7 +731,7 @@ export class EventOutbox {
         "publish_overdue",
         new Error(
           `[arc outbox] publishing ${batch.length} event(s) (${types}) is still running after the ${this._leaseMs}ms lease; ` +
-            "its lane delivers nothing else until it settles. Give outside calls in the handler a timeout below the lease.",
+            "its pass cannot end until it settles. Give outside calls in the handler a timeout below the lease.",
         ),
         batch.length === 1 ? batch[0] : undefined,
       );

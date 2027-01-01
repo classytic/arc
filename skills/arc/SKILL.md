@@ -72,7 +72,7 @@ Test: `const ctx = await createTestApp({ resources: [productResource] }); expect
 ## Gotchas
 
 - `{ body: X }` as an action schema validates nothing (no `type`); pass the schema. `strictSchemas: true` makes it fatal.
-- `.default()` stays optional on the wire (zod input direction); `.refine()` needs `routeInput` or `parse: true`.
+- `.default()` stays optional on the wire (zod input direction); `.refine()`/`.trim()` check; their OUTPUT needs `routeInput`.
 - `request.user` is undefined on public routes: guard it.
 - Public + row filter needs `allowPublic({ policy })`, not `allow({ policy })`.
 - A non-writable or `immutable` field in a body is 403, not stripped.

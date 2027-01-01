@@ -27,6 +27,7 @@
 
 import type { ErrorContract } from "@classytic/repo-core/errors";
 import { z } from "zod";
+import type { QueryCache } from "../../cache/QueryCache.js";
 import { executeAggregation } from "../../core/aggregation/buildHandler.js";
 import type { AggregationFieldTypes } from "../../core/aggregation/fieldTypes.js";
 import type { AggregationConfig, AggregationsMap } from "../../core/aggregation/types.js";
@@ -61,6 +62,8 @@ export function buildAggregationTools(args: {
   schemaOptions: RouteSchemaOptions | undefined;
   /** Repository instance — must implement `aggregate?()`. */
   repo: unknown;
+  /** The app's query cache, as on the REST route. */
+  queryCache?: () => QueryCache | undefined;
   /**
    * Tenant + audit options builder. MCP sessions don't carry a Fastify
    * request, so the caller passes a synthetic-context resolver that
@@ -141,6 +144,7 @@ export function buildAggregationTools(args: {
         permissions: config.permissions,
         resourceName,
         repo,
+        queryCache: args.queryCache,
         buildOptionsFromSession,
         fields,
         tenantMiddlewares: args.tenantMiddlewares,
@@ -264,6 +268,7 @@ interface CreateHandlerArgs {
   permissions: PermissionCheck;
   resourceName: string;
   repo: unknown;
+  queryCache?: (() => QueryCache | undefined) | undefined;
   buildOptionsFromSession: (session: unknown) => AnyRecord;
   tenantMiddlewares?: readonly unknown[];
   fields?: FieldPermissionMap;
@@ -315,6 +320,8 @@ function createAggregationToolHandler(args: CreateHandlerArgs): ToolDefinition["
     const result = await executeAggregation(
       normalized,
       {
+        resourceName,
+        ...(args.queryCache ? { queryCache: args.queryCache } : {}),
         repo,
         buildOptions: () => tenantOptions,
         ...(args.fieldTypes ? { fieldTypes: args.fieldTypes } : {}),
@@ -326,6 +333,7 @@ function createAggregationToolHandler(args: CreateHandlerArgs): ToolDefinition["
         // filter by the shared executor — identical enforcement to the Fastify
         // route and to CRUD/actions.
         policyFilter: meta._policyFilters,
+        ...(meta._scope ? { caller: { scope: meta._scope, user: prepared.user } } : {}),
       },
     );
 

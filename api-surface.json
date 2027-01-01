@@ -232,7 +232,7 @@
       "version",
       "when"
     ],
-    "typesHash": "f69b1a4a30cd0c04"
+    "typesHash": "d07480d91176d85c"
   },
   "./permissions": {
     "stability": "stable",
@@ -424,6 +424,7 @@
       "QueryCacheConfig",
       "QueryCacheDefaults",
       "QueryCachePluginOptions",
+      "ReadThroughStatus",
       "RedisCacheClient",
       "RedisCacheStore",
       "RedisCacheStoreOptions",
@@ -437,7 +438,7 @@
       "upstashAsCacheClient",
       "versionKey"
     ],
-    "typesHash": "a81fd9e41afb829a"
+    "typesHash": "d4f05a16a905c01b"
   },
   "./types": {
     "stability": "stable",
@@ -728,7 +729,7 @@
       "sendControllerResponse",
       "validateResourceConfig"
     ],
-    "typesHash": "1bd0be388ae21801"
+    "typesHash": "b81234eeca13e2e6"
   },
   "./presets": {
     "stability": "stable",
@@ -1478,7 +1479,7 @@
       "openApiPlugin",
       "scalarPlugin"
     ],
-    "typesHash": "b597a526661fad1d"
+    "typesHash": "1987cdac8a4a5336"
   },
   "./encryption": {
     "stability": "stable",
@@ -2626,7 +2627,7 @@
       "toSdkAuthInfo",
       "toolInputShape"
     ],
-    "typesHash": "e9cb6c13dc4c7628"
+    "typesHash": "5640f5256cff0e85"
   },
   "./mcp/testing": {
     "stability": "stable",

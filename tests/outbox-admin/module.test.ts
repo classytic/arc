@@ -113,6 +113,19 @@ describe("createOutboxAdminModule", () => {
       ).not.toThrow();
     });
 
+    it("publishes every operator verb, so a client can ask before it offers one", () => {
+      const named = routesOf(build(new MemoryOutboxStore())).map((r) => [
+        r.path,
+        (r as unknown as { capability?: string }).capability,
+      ]);
+      expect(named).toEqual([
+        ["/health", "health"],
+        ["/dead-letter", "dead-letter"],
+        ["/dead-letter/:id/replay", "replay"],
+        ["/dead-letter/:id/discard", "discard"],
+      ]);
+    });
+
     it("defaults replay to view, but lets it be gated apart", () => {
       const replayGate = requirePlatformRole("platform-sre");
       const mod = build(new MemoryOutboxStore(), {

@@ -152,13 +152,14 @@ export function defaultIsDuplicateKeyError(err: unknown): boolean {
 /** Seconds in `Retry-After` for a {@link defaultIsDatabaseUnavailableError} match (a typical election). */
 export const DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 2;
 
-/** MongoDB driver classes meaning "no usable server right now" (matched by `name`). */
+/** MongoDB driver classes meaning "no usable server or connection right now" (matched by `name`). */
 const MONGO_UNAVAILABLE_NAMES: ReadonlySet<string> = new Set([
   "MongoServerSelectionError",
   "MongooseServerSelectionError",
   "MongoNetworkError",
   "MongoNetworkTimeoutError",
   "MongoPoolClearedError",
+  "MongoWaitQueueTimeoutError",
   "MongoNotConnectedError",
   "MongoTopologyClosedError",
 ]);
@@ -179,7 +180,8 @@ const MONGO_UNAVAILABLE_CODES: ReadonlySet<number> = new Set([
  * `service_unavailable`). Structural only, like {@link defaultIsDuplicateKeyError}: the MongoDB
  * error class `name`, the server `code`, or the `RetryableWriteError` label, walking a bounded
  * `cause` chain. Never message text. WriteConflict, ExceededTimeLimit and
- * `MongoOperationTimeoutError` (a write that may have committed) do not match.
+ * `MongoOperationTimeoutError` (a write that may have committed) do not match; one caused by the
+ * connection pool's wait limit does, since that command was never sent.
  */
 export function defaultIsDatabaseUnavailableError(err: unknown): boolean {
   let current: unknown = err;
@@ -647,6 +649,22 @@ function classify(
     message: error.message || "Internal Server Error",
     status: 500,
   });
+}
+
+/**
+ * The contract a thrown error gets over HTTP with no options set, for a surface without the plugin (MCP):
+ * a Mongoose `CastError` is the caller's 400 there too, not a 500.
+ */
+export function errorToContract(error: Error, exposeInternalMessages: boolean): ErrorContract {
+  const contract = classify(error, {
+    errorMappers: [],
+    errorMap: {},
+    isDuplicateKeyError: defaultIsDuplicateKeyError,
+    isDatabaseUnavailableError: defaultIsDatabaseUnavailableError,
+  });
+  return (contract.status ?? 500) >= 500 && isStatusDerived(contract) && !exposeInternalMessages
+    ? { ...contract, message: "Internal Server Error" }
+    : contract;
 }
 
 export const errorHandlerPlugin = fp(errorHandlerPluginFn, {

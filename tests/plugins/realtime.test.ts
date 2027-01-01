@@ -377,9 +377,9 @@ describe("Realtime Plugin", () => {
     );
     expect(body).toContain("event: note.created");
     expect(body).toContain('"title":"hello"');
-    // SSE-standard fields: reconnection hint at connect, per-frame id
+    // SSE-standard fields: a first byte and the reconnection hint at connect, per-frame id
     // (clients get lastEventId dedup even without server replay).
-    expect(body).toMatch(/^retry: \d+/);
+    expect(body).toMatch(/^: open\n\nretry: \d+/);
     expect(body).toMatch(/\nid: .+\nevent: note\.created\n/);
   });
 

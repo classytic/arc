@@ -22,6 +22,7 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { requireAuth } from "../../permissions/core.js";
 import type { ResourceConfig, RouteDefinition } from "../../types/index.js";
+import { bootError } from "../../utils/bootError.js";
 
 /**
  * Run all Phase-0 expansions in order and return the canonical config.
@@ -192,6 +193,13 @@ function resolveCrudAllowList<TDoc>(config: ResourceConfig<TDoc>): ResourceConfi
     "delete",
   ];
   const disabled = allowedOps.filter((op) => crud[op] !== true);
+  if (disabled.length === allowedOps.length && !legacyDisableAll && !config.controller) {
+    throw bootError({
+      code: "config-invalid",
+      message: `defineResource('${config.name}'): \`crud: ${JSON.stringify(crud)}\` mounts no operation; \`crud\` lists the ones to mount.`,
+      fix: "List them (`crud: { list: true, get: true }`), or write `crud: false` to mount none.",
+    });
+  }
   return {
     ...config,
     crud: undefined,

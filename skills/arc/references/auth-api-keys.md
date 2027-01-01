@@ -81,6 +81,7 @@ permissions: {
 ```
 
 - `requireOrgRole` DENIES service scopes. Compose with `anyOf` to accept both; the permission matrix then states the roles a person needs.
+- A matrix entry with `conditional: true` names what is needed, not a grant: refuse without it, let the server decide with it.
 - `requireServiceScope` denies `member` scopes.
 
 ## Audit and rate limits

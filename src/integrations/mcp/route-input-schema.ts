@@ -17,8 +17,8 @@
 
 import { z } from "zod";
 import type * as z4 from "zod/v4/core";
-import { normalizeSchemaIR } from "../../core/schemaIR.js";
-import { schemaIRToZodShape } from "../../core/schemaIRZod.js";
+import { normalizeSchemaIR, shouldRejectAdditionalProperties } from "../../core/schemaIR.js";
+import { jsonSchemaPropertiesToZodShape, schemaIRToZodShape } from "../../core/schemaIRZod.js";
 import { toJsonSchema } from "../../utils/schemaConverter.js";
 import { definitionsOf, localRefKey } from "../../utils/schemaRefs.js";
 import type { ToolInputSchema } from "./types.js";
@@ -35,6 +35,35 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** The JSON Schema HTTP validates this request slot with (`input` io, as the router converts it). */
 function requestJsonSchema(schema: object): Record<string, unknown> | undefined {
   return toJsonSchema(schema, "draft-7", "throw", "input");
+}
+
+/** The top-level keys a slot declares; none for a schema that is not one object. */
+export function slotKeys(schema: unknown): string[] {
+  return isRecord(schema) ? Object.keys(normalizeSchemaIR(schema).properties) : [];
+}
+
+/**
+ * The input of a create / update tool whose resource declares that body (`customSchemas`): over
+ * HTTP the declared body replaces the generated one whole, so it does here. A zod create body that
+ * is not one object is registered as it is; `undefined` when nothing usable is declared.
+ */
+export function buildDeclaredBodySchema(
+  op: "create" | "update",
+  body: unknown,
+  hidden: readonly string[] = [],
+): ToolInputSchema | undefined {
+  if (!isRecord(body)) return undefined;
+  if (!flattensLosslessly(requestJsonSchema(body)))
+    return op === "create" && isZodTypeSchema(body) ? body : undefined;
+  const ir = normalizeSchemaIR(body);
+  const fields = jsonSchemaPropertiesToZodShape(ir.properties, ir.required, {
+    path: "",
+    applyDefault: op === "create",
+    ...(ir.definitions ? { definitions: ir.definitions } : {}),
+  });
+  for (const field of hidden) delete fields[field];
+  const shape = op === "update" ? { id: z.string().describe("Resource ID"), ...fields } : fields;
+  return shouldRejectAdditionalProperties(ir) ? z.strictObject(shape) : shape;
 }
 
 /** Does this JSON Schema have a single top-level object a flat shape can carry? */

@@ -650,6 +650,17 @@ setInterval(() => outbox.relayBatch(), 1_000);
 `EventOutbox` automatically detects `claimPending` and uses it over `getPending`.
 Stores without it stay single-worker safe.
 
+### Deliver in parallel — `concurrency`
+
+By default a relay delivers one event at a time, so a slow handler delays every event behind it.
+`concurrency: N` (on `EventOutbox` and `createOutboxModule`) delivers up to N events of a pass at once.
+
+- Events with the same key keep their order. The key is `meta.partitionKey`, else `meta.resourceId`, or the
+  `partitionKey` the row was stored with.
+- Events with no key share one lane and are delivered one after another, so set a key to make them parallel.
+- Each event is acknowledged or failed as it finishes.
+- `concurrency` above 1 delivers event by event; it refuses `usePublishMany: true`.
+
 ### Set a timeout on every outside call
 
 **An event handler (or transport) that calls an outside service sets that call's
@@ -834,7 +845,9 @@ Transports that can efficiently batch (Kafka producer, Redis pipeline,
 RabbitMQ publisher confirms, SQS `SendMessageBatch`) should implement the
 optional `publishMany(events)` method. When present, `EventOutbox.relay`
 auto-detects it and sends the entire batch in one network call instead of
-N per-event calls. Disable per-instance via `usePublishMany: false`.
+N per-event calls. Disable per-instance via `usePublishMany: false`. An in-process
+transport (memory) is delivered event by event unless you set `usePublishMany: true`,
+because there a batch would run every handler before the first event is acknowledged.
 
 ```typescript
 class KafkaEventTransport implements EventTransport {

@@ -34,6 +34,8 @@ Arc emits a Mongo-style operator dialect (`$or`, `$in`, `$and`), normalized at t
 
 `describePermission` / `describePermissionMap` / `explainAccess` / `collectPublicSurface` answer "who can do X" from metadata. `allow`/`deny` are definitive; `conditional` means the gate reads request-time state and must not be guessed. Roles say what a PERSON needs; an `anyOf` branch only an API key passes adds `serviceScopes` beside them and widens no role. Use instead of hand-rolling a `/permissions/matrix` endpoint.
 
+An `allOf` of several role gates states the roles every branch lists when they are plain lists of one kind (platform-only, organization, either). Otherwise it states one branch's list with `conditional: true`: without one of those roles the caller is refused, with one the server still decides. `PermissionEntry.conditional`, the registry and `x-arc-permission` carry the flag. Someone holding a different role from each list passes on the server without a shared one; `explainAccess` knows (`_roleLists`), a matrix entry does not. Pinned by `tests/permissions/allOf-roles.test.ts`.
+
 `runAuthorizationConformance` ([[testing]]) proves CRUD and aggregation enforce one permission identically.
 
 ## Ownership is fail-closed

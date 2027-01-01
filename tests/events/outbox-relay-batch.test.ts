@@ -74,8 +74,8 @@ describe("relayBatch — rich result", () => {
     expect(result.ackFailed).toBe(0);
     expect(result.ownershipMismatches).toBe(0);
     expect(result.malformed).toBe(0);
-    // MemoryEventTransport implements publishMany
-    expect(result.usedPublishMany).toBe(true);
+    // An in-process transport is published row by row, although it has publishMany.
+    expect(result.usedPublishMany).toBe(false);
   });
 
   it("reports claimMs / publishMs phase timings when events were attempted (wave-12)", async () => {

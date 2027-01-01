@@ -8,21 +8,23 @@ import { MemoryOutboxStore } from "@classytic/primitives/memory-outbox";
 import { describe, expect, it, vi } from "vitest";
 import { createEvent, MemoryEventTransport } from "../../src/events/EventTransport.js";
 import { createOutboxModule, type OutboxModuleExports } from "../../src/events/outbox-module.js";
+import { withRetry } from "../../src/events/retry.js";
 import { createApp } from "../../src/factory/index.js";
 import { createOutboxAdminModule } from "../../src/outbox-admin/module.js";
 import { allowPublic } from "../../src/permissions/index.js";
 
 const silent = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
 
-function harness() {
+function harness(wrap: <T>(handler: T) => T = (handler) => handler) {
   const store = new MemoryOutboxStore();
   let broken = true;
   const delivered: unknown[] = [];
   const transport = new MemoryEventTransport({ logger: silent, onHandlerError: "throw" });
-  void transport.subscribe("ledger:*", async (e) => {
+  const post = async (e: { payload: unknown }) => {
     if (broken) throw new Error("the period is sealed");
     delivered.push(e.payload);
-  });
+  };
+  void transport.subscribe("ledger:*", wrap(post));
   const lines: string[] = [];
   const boot = () =>
     createApp({
@@ -93,6 +95,24 @@ describe("a dead letter waits for the operator, never for a restart", () => {
     expect(h.delivered).toEqual([{ entry: "e-1" }]);
     expect(await h.store.countByStatus("dead_letter")).toBe(0);
     await second.close();
+  });
+
+  it("a retrying subscriber's dead letter names the handler's own error before the wrapper's text", async () => {
+    const h = harness(
+      (handler) =>
+        withRetry(handler as never, { maxRetries: 1, backoffMs: 1, logger: silent }) as never,
+    );
+    const app = await h.boot();
+    await app.ready();
+    await h.store.save(createEvent("ledger:post", { entry: "e-3" }));
+    const outbox = app.arc.modules.outbox as OutboxModuleExports;
+    await outbox.relay.relayBatch();
+    await outbox.relay.relayBatch();
+    const [dead] = await h.store.getDeadLettered(10);
+    expect(dead?.error?.message).toMatch(
+      /failed for ledger:post: the period is sealed — .*no dead-letter sink/,
+    );
+    await app.close();
   });
 
   it("a discard needs a reason and takes the event off the worklist", async () => {

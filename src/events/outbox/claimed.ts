@@ -20,3 +20,12 @@ export function claimedAttempts(claimed: OutboxClaimedEvent): number | undefined
   // nothing a failure policy can use; fall back to the relay's own count.
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
 }
+
+/**
+ * The row's `partitionKey` (`OutboxWriteOptions.partitionKey`), when the store reports it on the
+ * claim. The contract does not declare the field; `repositoryAsOutboxStore` reports it.
+ */
+export function claimedPartitionKey(claimed: OutboxClaimedEvent): string | undefined {
+  const value = (claimed as OutboxClaimedEvent & { readonly partitionKey?: unknown }).partitionKey;
+  return typeof value === "string" && value !== "" ? value : undefined;
+}

@@ -43,10 +43,10 @@ describe("routeInput parses with the compiled schema", () => {
     expect((error as ValidationError).details).toEqual({ errors: expected });
   });
 
-  it("keeps a schema it cannot compile on the standard parser", async () => {
+  it("awaits a schema whose refinement is async", async () => {
     const body = z.object({ code: z.string() }).refine(async (v) => v.code !== "taken");
     const { preHandler } = routeInput({ body });
-    // An async refinement cannot run under the synchronous parse: the standard parser reports it.
-    await expect(run(preHandler, { code: "free" })).rejects.toThrow();
+    expect(await run(preHandler, { code: "free" })).toEqual({ code: "free" });
+    await expect(run(preHandler, { code: "taken" })).rejects.toBeInstanceOf(ValidationError);
   });
 });

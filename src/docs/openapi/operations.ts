@@ -200,6 +200,7 @@ export function describePermissionForOpenApi(check: unknown):
       roles?: readonly string[];
       orgRoles?: readonly string[];
       serviceScopes?: readonly string[];
+      conditional?: true;
       rowFiltered?: true;
     }
   | undefined {
@@ -220,6 +221,7 @@ export function describePermissionForOpenApi(check: unknown):
     roles?: readonly string[];
     orgRoles?: readonly string[];
     serviceScopes?: readonly string[];
+    conditional?: true;
   } = {
     type: "requireAuth",
   };
@@ -232,6 +234,7 @@ export function describePermissionForOpenApi(check: unknown):
     result.orgRoles = fn._orgRoles;
   }
   if (fn._serviceScopes?.length) result.serviceScopes = fn._serviceScopes;
+  if (fn._conditional) result.conditional = true;
 
   return result;
 }

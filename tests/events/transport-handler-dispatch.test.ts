@@ -106,39 +106,32 @@ describe.each(["sequential", "parallel"] as const)(
 );
 
 describe("dispatch timing — the whole reason the option exists", () => {
-  /** Three 60ms handlers: ~180ms queued, ~60ms overlapped. */
-  const slowTransport = (handlerDispatch: "sequential" | "parallel") => {
+  /** The most handlers of one publish that were running at the same time, out of three. */
+  const mostAtOnce = async (handlerDispatch: "sequential" | "parallel") => {
     const t = new MemoryEventTransport({ logger: silent, handlerDispatch });
-    for (let i = 0; i < 3; i++) t.subscribe("order:*", async () => void (await sleep(60)));
-    return t;
-  };
-
-  it("sequential costs the SUM of its handlers", async () => {
-    const started = Date.now();
-    await slowTransport("sequential").publish(evt());
-    expect(Date.now() - started).toBeGreaterThanOrEqual(150);
-  });
-
-  it("parallel costs the SLOWEST handler", async () => {
-    const started = Date.now();
-    await slowTransport("parallel").publish(evt());
-    expect(Date.now() - started).toBeLessThan(150);
-  });
-
-  it("parallel starts every handler before awaiting any", async () => {
-    const t = new MemoryEventTransport({ logger: silent, handlerDispatch: "parallel" });
-    const startedAt: number[] = [];
+    let running = 0;
+    let most = 0;
+    let ended = 0;
     for (let i = 0; i < 3; i++) {
       t.subscribe("order:*", async () => {
-        startedAt.push(Date.now());
-        await sleep(40);
+        running += 1;
+        most = Math.max(most, running);
+        await sleep(5);
+        running -= 1;
+        ended += 1;
       });
     }
-
     await t.publish(evt());
+    expect(ended).toBe(3);
+    return most;
+  };
 
-    // All three entered within the same tick, not 40ms apart.
-    expect(Math.max(...startedAt) - Math.min(...startedAt)).toBeLessThan(20);
+  it("sequential runs one handler at a time, so a publish costs their SUM", async () => {
+    expect(await mostAtOnce("sequential")).toBe(1);
+  });
+
+  it("parallel starts every handler before awaiting any, so a publish costs the SLOWEST", async () => {
+    expect(await mostAtOnce("parallel")).toBe(3);
   });
 
   it("defaults to sequential — an existing app's timing does not change on upgrade", async () => {

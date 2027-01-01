@@ -8,6 +8,7 @@
  * - Tag-based cross-resource invalidation
  */
 
+import { CacheFlights } from "./flights.js";
 import type { CacheStore } from "./interface.js";
 import { tagVersionKey, versionKey } from "./keys.js";
 
@@ -45,6 +46,9 @@ export type CacheResult<T> =
   | { status: "miss"; data: undefined }
   | { status: "fresh" | "stale"; data: T };
 
+/** How {@link QueryCache.readThrough} answered; the `x-cache` header value. */
+export type ReadThroughStatus = "HIT" | "STALE" | "MISS";
+
 const MISS: CacheResult<never> = Object.freeze({ status: "miss", data: undefined });
 
 /** `QueryCache` options. */
@@ -66,6 +70,7 @@ export class QueryCache {
   private readonly pendingBumps = new Set<string>();
   private failing = false;
   private flushing: Promise<void> | undefined;
+  private readonly flights = new CacheFlights();
 
   constructor(store: CacheStore, options: QueryCacheOptions = {}) {
     this.store = store;
@@ -126,6 +131,29 @@ export class QueryCache {
       // Not cached: the next read misses and the source answers.
       this.failed(err, "set");
     }
+  }
+
+  /**
+   * The entry, or what `load` returns: one `load` per key at a time in this process. A stale entry
+   * is answered at once and refreshed behind it, unless `swr: false`. A failed `load` is not cached.
+   */
+  async readThrough<T>(
+    key: string,
+    load: () => Promise<T>,
+    config: QueryCacheConfig & { swr?: boolean },
+  ): Promise<{ data: T; status: ReadThroughStatus }> {
+    const fill = async (): Promise<T> => {
+      const data = await load();
+      await this.set(key, data, config);
+      return data;
+    };
+    const cached = await this.get<T>(key);
+    if (cached.status === "fresh") return { data: cached.data, status: "HIT" };
+    if (cached.status === "stale" && config.swr !== false) {
+      this.flights.refresh(key, fill);
+      return { data: cached.data, status: "STALE" };
+    }
+    return { data: await this.flights.run(key, fill), status: "MISS" };
   }
 
   async invalidate(key: string): Promise<void> {

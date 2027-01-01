@@ -334,6 +334,8 @@ export function repositoryAsOutboxStore(
         // policy's `attempts >= N` survive relay restarts and a fleet of relays;
         // the relay's own in-process count cannot do either.
         ...(typeof doc.attempts === "number" ? { attempts: doc.attempts } : {}),
+        // Read by a relay with `concurrency` above 1 (`claimedPartitionKey`).
+        ...(doc.partitionKey ? { partitionKey: doc.partitionKey } : {}),
       }));
   };
 

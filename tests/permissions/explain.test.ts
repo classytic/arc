@@ -302,7 +302,7 @@ describe("a gate that also takes an API key says what a person needs, and which 
     });
     expect(introspectCheck(gate)).toEqual({ type: "roles", roles });
     const inShop = allOf(requireOrgMembership(), gate);
-    expect(introspectCheck(inShop)).toEqual({ type: "roles", roles });
+    expect(introspectCheck(inShop)).toEqual({ type: "roles", roles, conditional: true });
     expect(describePermission(inShop)).toEqual({
       kind: "roles",
       roles,

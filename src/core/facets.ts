@@ -6,7 +6,7 @@
  */
 
 import { ARC_ERROR_CODES } from "@classytic/repo-core/errors";
-import type { FacetBucket, StandardRepo } from "@classytic/repo-core/repository";
+import type { FacetBucket as CountedBucket, StandardRepo } from "@classytic/repo-core/repository";
 import { createDomainError } from "../utils/errors.js";
 
 /** `defineResource({ facets })`: the closed list of fields a caller may count by. */
@@ -25,7 +25,10 @@ export interface NormalizedFacets {
   timeoutMs?: number;
 }
 
-/** `{ <field>: [{ value, count }] }`, in the order the caller asked. */
+/** A value and its rows. `atLeast`: the count ran over a part of the rows, so it is a minimum ("10,000+"). */
+export type FacetBucket = CountedBucket & { atLeast?: true };
+
+/** `{ <field>: [{ value, count, atLeast? }] }`, in the order the caller asked. */
 export type FacetsResponse = Record<string, FacetBucket[]>;
 
 export const FACETS_DEFAULT_BUCKETS = 50;
@@ -34,8 +37,46 @@ export const FACETS_MAX_BUCKETS = 1000;
 /** The query key naming the facet fields; never a filter. */
 export const FACETS_FIELDS_PARAM = "fields";
 
-/** Response header listing the fields whose buckets were capped at `maxBuckets`. */
+/** Response header listing the fields with values missing from their buckets. */
 export const FACETS_TRUNCATED_HEADER = "x-facets-truncated";
+
+/** Response header listing the fields counted over a part of their rows: every count is a minimum. */
+export const FACETS_CAPPED_HEADER = "x-facets-capped";
+
+/** repo-core's `FacetCounts`; `capped` is read as optional because an older kit never sends it. */
+interface CountedFacet {
+  readonly buckets: CountedBucket[];
+  readonly truncated: boolean;
+  readonly capped?: boolean;
+}
+
+/** The answer for `fields`, with the headers naming the ones whose buckets are not the whole truth. */
+export function facetsAnswer(
+  fields: readonly string[],
+  counted: Readonly<Record<string, CountedFacet | undefined>>,
+): { data: FacetsResponse; headers: Record<string, string> } {
+  const named = (header: string, flag: "truncated" | "capped") => {
+    const hit = fields.filter((field) => counted[field]?.[flag] === true);
+    return hit.length > 0 ? { [header]: hit.join(",") } : {};
+  };
+  return {
+    data: Object.fromEntries(
+      fields.map((field) => {
+        const buckets = counted[field]?.buckets ?? [];
+        return [
+          field,
+          counted[field]?.capped === true
+            ? buckets.map((bucket) => ({ ...bucket, atLeast: true as const }))
+            : buckets,
+        ];
+      }),
+    ),
+    headers: {
+      ...named(FACETS_TRUNCATED_HEADER, "truncated"),
+      ...named(FACETS_CAPPED_HEADER, "capped"),
+    },
+  };
+}
 
 /** Boot-time shape check; the controller checks the fields against its parser and field rules. */
 export function normalizeFacets(

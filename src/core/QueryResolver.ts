@@ -25,7 +25,11 @@ import type {
 } from "../types/index.js";
 import { createDomainError, ValidationError } from "../utils/errors.js";
 import { ArcQueryParser } from "../utils/queryParser.js";
-import { collectReadBlockedFields, pathTouchesBlocked } from "./fieldRulePredicates.js";
+import {
+  collectReadBlockedFields,
+  pathTouchesBlocked,
+  readBlockedForCaller,
+} from "./fieldRulePredicates.js";
 import { toRepositoryFilter } from "./repositoryFilter.js";
 import { resolveTenancy } from "./tenancy.js";
 
@@ -101,7 +105,8 @@ export class QueryResolver {
   /** Set only when the resource declared `defaultLimit`: it outranks the parser's own default. */
   private readonly explicitDefaultLimit: number | undefined;
   /** `undefined` means "send no strategy" (caller passed `false`). */
-  private readonly countStrategy: "capped" | "exact" | "none" | undefined;
+  /** How an offset page counts its total, and facets their rows; `undefined` = the kit decides. */
+  readonly countStrategy: "capped" | "exact" | "none" | undefined;
   /** `undefined` means "no default sort" (caller passed `false`). */
   private defaultSort: string | undefined;
   private readonly explicitDefaultSort: boolean;
@@ -293,9 +298,12 @@ export class QueryResolver {
      * legitimately filters on hidden fields (`requireOwnership('userId')` emits exactly that),
      * so checking the conjoined result would reject the framework's own restrictions.
      */
-    this.assertNoBlockedReadKeys(parsed.filters as AnyRecord | undefined, parsed.sort);
-
     const arcContext = meta ?? (req.metadata as ArcInternalMetadata | undefined);
+    this.assertNoBlockedReadKeys(
+      parsed.filters as AnyRecord | undefined,
+      parsed.sort,
+      readBlockedForCaller(this.schemaOptions, req, arcContext),
+    );
 
     // Enforce limits
     // Request, then the resource's defaultLimit, then the parser's default, then the global one.
@@ -506,7 +514,7 @@ export class QueryResolver {
   }
 
   /**
-   * Refuse a read that FILTERS or SORTS on a `hidden` field.
+   * Refuse a read that FILTERS or SORTS on a field this caller may not read.
    *
    * `hidden` was enforced on the surfaces that RETURN a value — the response, `select=`,
    * `_distinct`, aggregations — but a filter key never returns the field, it INTERROGATES it:
@@ -525,8 +533,8 @@ export class QueryResolver {
   private assertNoBlockedReadKeys(
     filters: AnyRecord | undefined,
     sort: string | Record<string, unknown> | undefined,
+    blocked: ReadonlySet<string> | null,
   ): void {
-    const blocked = collectReadBlockedFields(this.schemaOptions);
     if (!blocked) return;
 
     const offenders = new Set<string>();
@@ -534,19 +542,22 @@ export class QueryResolver {
     const isBlocked = (key: string): boolean => pathTouchesBlocked(key, blocked);
 
     // Depth is already bounded by the parser; the cap only stops a pathological structure.
-    const walk = (node: unknown, depth: number): void => {
+    const walk = (node: unknown, depth: number, under = ""): void => {
       if (depth > 8 || !node || typeof node !== "object") return;
       if (Array.isArray(node)) {
-        for (const item of node) walk(item, depth + 1);
+        for (const item of node) walk(item, depth + 1, under);
         return;
       }
       for (const [key, value] of Object.entries(node)) {
         // `$or` / `$and` / `$nor` hold branches; a `$`-key is never a field name.
         if (key.startsWith("$")) {
-          walk(value, depth + 1);
+          walk(value, depth + 1, under);
           continue;
         }
-        if (isBlocked(key)) offenders.add(key);
+        const path = under ? `${under}.${key}` : key;
+        if (isBlocked(path)) offenders.add(path);
+        // `{ variants: { $elemMatch: { cost } } }` names its field one level down.
+        else walk(value, depth + 1, path);
       }
     };
 
@@ -561,7 +572,8 @@ export class QueryResolver {
             .filter(Boolean)
         : Object.keys(sort ?? {});
     for (const key of sortKeys) {
-      if (isBlocked(key)) offenders.add(key);
+      // Ordering by a parent orders by what it holds, and a cursor carries it.
+      if (pathTouchesBlocked(key, blocked, { descendants: true })) offenders.add(key);
     }
 
     if (offenders.size === 0) return;

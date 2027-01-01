@@ -277,4 +277,9 @@ export interface PermissionCheckMeta {
    * when the runtime check will refuse.
    */
   _conditional?: boolean;
+  /**
+   * Set by `allOf(...)` of several role branches: one role from EACH list is needed. Present only when
+   * `_roles` / `_orgRoles` (the shared roles, or one branch's) cannot say that by themselves.
+   */
+  _roleLists?: ReadonlyArray<readonly string[]>;
 }

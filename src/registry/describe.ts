@@ -141,6 +141,8 @@ export interface PermissionDescription {
   roles?: readonly string[];
   /** An API key holding any of these scopes passes too. */
   serviceScopes?: readonly string[];
+  /** The roles are needed but do not settle it: another condition decides per request. */
+  conditional?: true;
   /** `allowPublic({ policy })`: public, but a row policy narrows what anyone sees. */
   rowFiltered?: true;
 }
@@ -206,6 +208,7 @@ export function describePermission(check: unknown): PermissionDescription {
       type: "requireRoles",
       roles: fn._roles as string[],
       ...(fn._serviceScopes?.length ? { serviceScopes: fn._serviceScopes } : {}),
+      ...(fn._conditional ? { conditional: true } : {}),
     };
   }
 

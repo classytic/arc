@@ -30,6 +30,7 @@ defineResource({
 - One cap, one owner: parser, repository and arc all cap page size and the lowest wins. Configure the same number everywhere; arc warns at boot on a mismatch.
 - `limit` is `defaultLimit` / `maxLimit` on the resource.
 - An offset page counts with a ceiling by default (`countStrategy: 'capped'`): at the kit's ceiling (10,000) `total` is a floor and `totalIsEstimate: true`. Per resource: `'exact'`, `'none'`, or `false` (send none; the kit's `configurePaginationDefaults` decides). Keyset pages never count.
+- `GET /:prefix/facets?fields=a,b` (`facets: { fields }`) counts by the same strategy. `x-facets-capped` names fields whose counts are minimums, and their buckets carry `atLeast: true` (show "2,000+"); `x-facets-truncated` names fields with values missing.
 
 ## Aggregations
 
@@ -58,6 +59,8 @@ aggregations: {
 Guards: `requireFilters`, `requireDateRange`, `maxGroups`. Every aggregation is also an MCP tool. Tenant scope travels in `options`, not in `filter`. With no repository and no `materialized`, `defineResource()` throws.
 
 `materialized: async (ctx) => ...` owns dispatch when the portable IR cannot express the query. `ctx.filter` carries only the declaration filter and query string: tenant is `ctx.orgId`, soft-delete is not merged. Route through the kit's pipeline call (mongokit `aggregatePipeline(pipeline, { organizationId: ctx.orgId, ... })`) so tenant, soft-delete and audit hooks run; never call the driver (`Model.aggregate`) directly.
+
+An aggregation's `cache` is served by `arcPlugins: { queryCache: true }`: entries per user, scope, request and row policy, dropped by the resource's create / update / delete events and by `tags`. A repository with the kit's `cachePlugin` caches for itself instead (not `materialized` ones). Boot refuses a `cache` with neither.
 
 ## Query cache
 

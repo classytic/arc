@@ -52,6 +52,11 @@ defineResource({ name: 'order', adapter, countStrategy: false });     // send no
 
 A kit without a capped count counts exactly. Keyset pages never count.
 
+`GET /<resource>/facets` counts its rows by the same strategy. `x-facets-capped` names the fields
+counted over a part of their rows, and each of their buckets carries `atLeast: true`: show those
+counts as minimums ("2,000+"). `x-facets-truncated`
+names the fields with values missing from their buckets. Both are readable cross-origin.
+
 ## Get, create, update
 
 The document itself. A resource with optimistic concurrency (`concurrency: { versionField }`)

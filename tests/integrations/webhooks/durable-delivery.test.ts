@@ -72,6 +72,8 @@ describe("durable mode — enqueue side", () => {
       `${parentId}:wh:wh-1`,
       `${parentId}:wh:wh-2`,
     ]);
+    // One lane per endpoint for a relay with `concurrency` above 1.
+    expect(rows.map((r) => r.meta.partitionKey).sort()).toEqual(["wh-1", "wh-2"]);
   });
 
   it("an at-least-once upstream redelivering the SAME event enqueues each delivery ONCE", async () => {

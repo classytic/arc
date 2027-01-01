@@ -14,9 +14,17 @@ Zod v4 is accepted in every schema slot. Arc converts it once at registration (`
 
 Input direction keeps `.default()` optional on the wire and keeps `.transform()` representable. A plain `z.object()` strips unknown keys, so it does not emit `additionalProperties: false` on input; use `z.strictObject()` to reject them. A `z.object` response doubles as a field-stripping contract. `.meta({ description, examples })` flows into OpenAPI and MCP.
 
-## routeInput: AJV + parsed handler input
+## Every stated rule runs
 
-AJV validates what JSON Schema can express. JSON Schema cannot trim, refine across fields or fill nested defaults, so `routeInput` adds a `preHandler` that runs the same zod schema and replaces `request.body|query|params` with its OUTPUT.
+JSON Schema has no form for `.trim()`, `.refine()`, `.superRefine()`, `.transform()` or a code-only format. When a zod slot states one, at any depth, arc also runs the zod schema itself: after AJV, before any `preHandler` or middleware, on routes, CRUD, actions and the matching MCP tools. A failure is the same `400 arc.validation_error`. Async refinements are awaited.
+
+This is a CHECK: the handler still reads what the caller sent (`"  a  "` untrimmed, no nested default), so a default never lands in a PATCH. To read the zod OUTPUT use `routeInput` / `parse: true` below; such a slot runs once, there. A handler that parses its own body to throw its own code now sees only valid input: give the schema that code with `mapIssues`.
+
+Not judged here: a body the route parses itself (multipart; put `routeInput(...).preHandler` after the parser), and a plain JSON Schema slot (AJV says it all).
+
+## routeInput: parsed handler input
+
+`routeInput` adds a `preHandler` that runs the zod schema and replaces `request.body|query|params` with its OUTPUT.
 
 ```typescript
 import { parsed, routeInput } from '@classytic/arc/core';
@@ -63,7 +71,7 @@ import { defineAction, noPayloadSchema } from '@classytic/arc/core';
 actions: {
   close: defineAction({
     schema: z.object({ note: z.string().trim().min(2) }),
-    parse: true,                 // handler's data is the zod output; default false = what AJV accepted
+    parse: true,                 // handler's data is the zod output; default false = what the caller sent
     permissions: requireRoles(['admin']),
     handler: async (id, data) => tickets.close(id, data.note),
   }),
@@ -90,6 +98,5 @@ schema: z.object({ note: z.string() })             // right
 
 - `customSchemas` parts replace generated parts; untouched parts keep auto-generation. Model-required fields the server fills: `schemaOptions.fieldRules: { f: { systemManaged: true } }`.
 - Unconvertible zod in a validation slot (`z.date()`, `z.bigint()`, custom checks) fails boot: use the wire form (`z.iso.datetime()`, `z.string()`) and convert in the handler.
-- A `.refine()` is not enforced by AJV: it needs `routeInput` / `parse: true`, or do it in the handler.
 - Your own error code for a refinement: tag the issue (`ctx.addIssue({ ..., params: { code } })`) and pass `routeInput(slots, { mapIssues })` / `crudInput({ ..., mapIssues })`, returning an `ArcError` (or `undefined` for the default 400).
 - A thrown raw `ZodError` from your own `.parse()` is not mapped to a 400 by arc; use `routeInput` or throw `ValidationError`.

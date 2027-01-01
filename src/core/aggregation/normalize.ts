@@ -246,13 +246,8 @@ export function compileAggRequest(
 }
 
 /**
- * Translate the host's declarative `cache:` config into the TanStack-
- * shaped `CacheOptions` repo-core's unified cache plugin reads from
- * `req.cache`. The plugin handles SWR semantics, version-bump
- * invalidation, and tag side-index — arc just declares the policy.
- *
- * No translation needed when the host disabled cache (returns
- * undefined, kit falls through to a non-cached call).
+ * The declared `cache` as repo-core's `CacheOptions`, which the kit's `cachePlugin` reads from
+ * `req.cache`. The handler sends it only to a repository that has the plugin.
  */
 function buildCacheOptions(config: AggregationConfig): AggregationConfig["cache"] | undefined {
   const c = config.cache;

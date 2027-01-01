@@ -26,6 +26,7 @@ import {
   resolveActionTargetFence,
 } from "../../core/defineResource/plugin.js";
 import type { ResourceDefinition } from "../../core/defineResource.js";
+import { inputRulesOf } from "../../core/inputRules.js";
 import { actionSchemaIR, shouldRejectAdditionalProperties } from "../../core/schemaIR.js";
 import { adapterHiddenFieldPaths, responseFieldsOf } from "../../permissions/fields.js";
 import {
@@ -55,11 +56,17 @@ import {
   rateLimitedResult,
 } from "./http-parity.js";
 import { buildInputSchema, getAdapterBodies } from "./input-schema.js";
-import { buildRouteInputSchema, routeActionArms } from "./route-input-schema.js";
+import {
+  buildDeclaredBodySchema,
+  buildRouteInputSchema,
+  routeActionArms,
+} from "./route-input-schema.js";
 import {
   createCustomRouteHandler,
   createMcpHandlerPassthrough,
+  type RouteToolInput,
   routeIdempotency,
+  routeInputSplitter,
   slugifyRoute,
   withIdempotencyKeyField,
 } from "./route-tools.js";
@@ -74,6 +81,7 @@ import type {
   ToolAnnotations,
   ToolContext,
   ToolDefinition,
+  ToolInputSchema,
 } from "./types.js";
 
 // ============================================================================
@@ -187,32 +195,30 @@ export function resourceToTools(
         sortableFields,
       });
 
-      const inputSchema = buildInputSchema(op, fieldRules, {
-        hiddenFields,
-        readonlyFields,
-        extraHideFields: hideFields,
-        filterableFields,
-        allowedOperators,
-        maxLimit,
-        adapterBodies,
-      });
+      const declared =
+        op === "create" || op === "update"
+          ? buildDeclaredBodySchema(op, resource.customSchemas?.[op]?.body, hideFields)
+          : undefined;
+      let inputSchema: ToolInputSchema =
+        declared ??
+        buildInputSchema(op, fieldRules, {
+          hiddenFields,
+          readonlyFields,
+          extraHideFields: hideFields,
+          filterableFields,
+          allowedOperators,
+          maxLimit,
+          adapterBodies,
+        });
+      // A read's unknown key is a dropped filter — a WIDER result. Refuse it instead of
+      // letting the SDK's default z.object strip it.
+      if (op === "list" || op === "get") inputSchema = z.strictObject(inputSchema as z.ZodRawShape);
       // Advertise `_idempotencyKey` on mutating tools ONLY when a store is
       // wired — advertising a no-op input would mislead agents into a
       // retry-safety they don't have. The handler lifts it out of the
       // payload before dispatch, so it never reaches BodySanitizer.
-      if (keyRequired) {
-        inputSchema._idempotencyKey = z
-          .string()
-          .min(1)
-          .describe("Required idempotency key — reuse it on a retry; the first result replays.");
-      } else if (hasIdempotencyStore && op !== "list" && op !== "get") {
-        inputSchema._idempotencyKey = z
-          .string()
-          .optional()
-          .describe(
-            "Optional idempotency key — retrying with the same key and input " +
-              "replays the first successful result instead of re-executing.",
-          );
+      if (keyRequired || (hasIdempotencyStore && op !== "list" && op !== "get")) {
+        inputSchema = withIdempotencyKeyField(inputSchema, keyRequired, `${op} ${resource.name}`);
       }
 
       tools.push({
@@ -227,9 +233,7 @@ export function resourceToTools(
           sortableFields,
         }),
         annotations: CRUD_ANNOTATIONS[op],
-        // A read's unknown key is a dropped filter — a WIDER result. Refuse it instead of
-        // letting the SDK's default z.object strip it.
-        inputSchema: op === "list" || op === "get" ? z.strictObject(inputSchema) : inputSchema,
+        inputSchema,
         handler: createCrudHandler(
           op,
           controller,
@@ -244,6 +248,9 @@ export function resourceToTools(
             keyRequired,
             allow: createToolRateLimiter(rateLimit, resource.name, rateLimiter),
             toolName: name,
+            inputRules: inputRulesOf(resource.customSchemas?.[op], resource.middlewares?.[op], {
+              listQuery: op === "list",
+            }),
           },
         ),
         source: `crud:${resource.name}:${op}`,
@@ -388,11 +395,17 @@ export function resourceToTools(
       resource.name,
       rateLimiter,
     );
+    // `preHandler: (fastify) => [...]` has no fastify here: its slots are checked, not parsed.
+    const input: RouteToolInput = {
+      rules: inputRulesOf(route.schema, route.preHandler),
+      split: routeInputSplitter(route),
+    };
     const passthrough = mcpHandler
       ? createMcpHandlerPassthrough(mcpHandler, {
           permissions: route.permissions,
           resourceName: resource.name,
           operationName: opName,
+          input,
         })
       : undefined;
     for (const variant of variants) {
@@ -426,6 +439,7 @@ export function resourceToTools(
               schemaOptions: resource.schemaOptions,
               idField: resource.idField,
               toolName: variant.name,
+              input,
               ...(idempotency ? { idempotency } : {}),
             },
           );
@@ -528,7 +542,8 @@ export function resourceToTools(
           .describe("Required idempotency key — reuse it on a retry; the first result replays.");
       }
 
-      const handler = typeof entry === "function" ? entry : def.handler;
+      // The router's handler: its schema's rules run here too.
+      const handler = actionConfig.actions[actionName];
       // Resolve via the shared chain so MCP honours the SAME fallback that
       // the HTTP router applies. Without this, `actions: { approve: fn }`
       // plus `permissions.update: requireAuth()` leaves the generated tool
@@ -614,7 +629,9 @@ export function resourceToTools(
   // permission gate, and cross-cutting middleware the REST route
   // applies — `executeAggregation` is the single source of truth.
   if (resource.aggregations && Object.keys(resource.aggregations).length > 0) {
-    const repoForAgg = (resource.controller as { repository?: unknown })?.repository;
+    // As on the REST route: an aggregation-only resource has no controller.
+    const repoForAgg =
+      (resource.controller as { repository?: unknown })?.repository ?? resource.repository;
     // MCP doesn't have a Fastify request, so build the tenant options bag
     // from the session directly, projected into the same shape
     // `BaseCrudController.tenantRepoOptions(req)` produces.
@@ -654,6 +671,7 @@ export function resourceToTools(
         aggregations: resource.aggregations,
         schemaOptions: resource.schemaOptions,
         repo: repoForAgg,
+        queryCache: () => wiring?.queryCache,
         buildOptionsFromSession,
         tenantMiddlewares: resource.middlewares?.aggregations,
         prefix,

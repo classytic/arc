@@ -36,7 +36,19 @@
  *   - `aggregable: false` overrides default-allow (explicit deny)
  */
 
-import type { ArcFieldRule, RouteSchemaOptions } from "../types/index.js";
+import {
+  fieldPermissionsForScope,
+  resolveEffectiveRoles,
+  unreadableFieldPaths,
+} from "../permissions/fields.js";
+import { getUserRoles } from "../permissions/types.js";
+import { isElevated, isMember, PUBLIC_SCOPE } from "../scope/types.js";
+import type {
+  ArcFieldRule,
+  ArcInternalMetadata,
+  IRequestContext,
+  RouteSchemaOptions,
+} from "../types/index.js";
 
 /**
  * True when the field is allowed to appear in client-readable surfaces
@@ -54,13 +66,16 @@ export function isFieldReadable(rule: ArcFieldRule | undefined): boolean {
  * Does `path` touch a blocked field? The ONE path rule every read surface uses: blocked by its own
  * name or by ANY ancestor (a rule on a parent covers its children). With `descendants`, a blocked
  * field UNDER `path` counts too — for surfaces that return the value raw (`_distinct`, aggregation
- * groups), where the parent object carries the hidden child.
+ * groups, a sort), where the parent object carries the hidden child. An array index is not a name:
+ * `variants.0.cost` is `variants.cost`.
  */
 export function pathTouchesBlocked(
   path: string,
   blocked: ReadonlySet<string>,
   options: { descendants?: boolean } = {},
 ): boolean {
+  const named = path.replace(/\.\d+(?=\.|$)/g, "");
+  if (named !== path && pathTouchesBlocked(named, blocked, options)) return true;
   if (blocked.has(path)) return true;
   for (let dot = path.indexOf("."); dot > 0; dot = path.indexOf(".", dot + 1)) {
     if (blocked.has(path.slice(0, dot))) return true;
@@ -90,4 +105,28 @@ export function collectReadBlockedFields(
     if (!isFieldReadable(rule)) blocked.add(field);
   }
   return blocked.size > 0 ? blocked : null;
+}
+
+/**
+ * Every path THIS caller may not read: the resource's hidden fields plus what its `fields` permissions keep from their
+ * roles. The one set `_distinct`, facets, filters, sorts and keyset cursors are checked against, so a query never
+ * answers what the response masks. Test: `tests/core/caller-field-queries.test.ts`.
+ */
+export function readBlockedForCaller(
+  schemaOptions: RouteSchemaOptions | undefined,
+  req: Pick<IRequestContext, "user" | "metadata"> | undefined,
+  meta?: ArcInternalMetadata,
+): Set<string> | null {
+  const hidden = collectReadBlockedFields(schemaOptions);
+  const context = meta ?? (req?.metadata as ArcInternalMetadata | undefined);
+  const scope = context?._scope ?? PUBLIC_SCOPE;
+  const perms = fieldPermissionsForScope(context?.arc?.fields, isElevated(scope));
+  if (!perms) return hidden;
+  const roles = resolveEffectiveRoles(
+    getUserRoles(req?.user as Record<string, unknown> | undefined),
+    isMember(scope) ? scope.orgRoles : [],
+  );
+  const kept = unreadableFieldPaths(perms, roles);
+  if (kept.length === 0) return hidden;
+  return new Set([...(hidden ?? []), ...kept]);
 }

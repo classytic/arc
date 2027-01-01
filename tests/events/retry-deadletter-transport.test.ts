@@ -98,12 +98,16 @@ describe("withRetry + transport.deadLetter auto-routing", () => {
   it("no transport, no onDead: RETHROWS — nothing recorded the failure, so it stays owed", async () => {
     const wrapped = withRetry(
       async () => {
-        throw new Error("boom");
+        throw Object.assign(new Error("boom"), { code: "BOOM" });
       },
       { maxRetries: 0, backoffMs: 1, logger: silentLogger },
     );
 
-    await expect(wrapped(createEvent("x", {}))).rejects.toThrow(/no dead-letter sink/);
+    await expect(wrapped(createEvent("x", {}))).rejects.toMatchObject({
+      message: expect.stringMatching(/^boom — .*no dead-letter sink/),
+      code: "BOOM",
+      cause: { message: "boom" },
+    });
   });
 
   it("transport without a deadLetter() method is no sink — the exhausted event rethrows", async () => {
@@ -136,7 +140,9 @@ describe("withRetry + transport.deadLetter auto-routing", () => {
       { maxRetries: 0, backoffMs: 1, transport, logger: silentLogger },
     );
 
-    await expect(wrapped(createEvent("x", {}))).rejects.toThrow(/dead-letter persistence failed/);
+    await expect(wrapped(createEvent("x", {}))).rejects.toThrow(
+      /^boom — \[Arc Events\].*dead-letter persistence failed/,
+    );
   });
 
   it("dlqFailureMode: 'log-and-drop' opts into the old swallow behavior", async () => {

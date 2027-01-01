@@ -1,20 +1,13 @@
 /**
- * Aggregation cache integration boundary.
- *
- * After the v2.13 refactor, arc no longer maintains its own SWR wrap
- * for aggregation routes — caching lives in the kit's repo-core
- * `cachePlugin`. Arc's job at the cache boundary is exactly this:
- * translate the declarative `cache:` config into `aggReq.cache`
- * (TanStack-shaped `CacheOptions`) so the kit plugin handles SWR,
- * tag invalidation, and version-bump on writes.
- *
- * These tests verify the translation contract — the kit's plugin
- * tests live in `@classytic/repo-core` and verify the SWR flow itself.
+ * `cache` on an aggregation has one owner. A repository with the kit's `cachePlugin` gets the
+ * declaration as `aggReq.cache` and arc stores nothing; without it the app's query cache serves it
+ * (`aggregation-query-cache.test.ts` has the keying rules).
  */
 
+import { cachePlugin, createMemoryCache, Repository } from "@classytic/mongokit";
 import { createMongooseAdapter } from "@classytic/mongokit/adapter";
 import type { FastifyInstance } from "fastify";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { defineAggregation } from "../../../src/core/aggregation/index.js";
 import { BaseController } from "../../../src/core/BaseController.js";
 import { defineResource } from "../../../src/core/defineResource.js";
@@ -39,6 +32,8 @@ describe("aggregation cache — config-to-AggRequest translation", () => {
     const repo = createMockRepository(Model) as Record<string, unknown>;
     aggregateStub = vi.fn().mockResolvedValue({ rows: [{ status: "delivered", count: 10 }] });
     repo.aggregate = aggregateStub;
+    // The handle `cachePlugin` attaches; it makes the kit the owner of a declared `cache`.
+    repo.cache = { invalidateByTags: vi.fn() };
 
     const resource = defineResource({
       name: "order",
@@ -91,6 +86,7 @@ describe("aggregation cache — config-to-AggRequest translation", () => {
       preset: "testing",
       auth: false,
       logger: false,
+      arcPlugins: { queryCache: true },
       plugins: async (f) => {
         await f.register(resource.toPlugin());
       },
@@ -148,7 +144,7 @@ describe("aggregation cache — config-to-AggRequest translation", () => {
     expect(req.cache).toBeUndefined();
   });
 
-  it("materialized hook bypasses repo.aggregate entirely (cache config irrelevant)", async () => {
+  it("materialized hook bypasses repo.aggregate entirely", async () => {
     aggregateStub.mockClear();
 
     const res = await app.inject({
@@ -162,13 +158,96 @@ describe("aggregation cache — config-to-AggRequest translation", () => {
     expect(res.headers["x-aggregation-source"]).toBe("materialized");
   });
 
-  it("arc no longer sets x-cache header — observability flows through the kit plugin", async () => {
+  it("sets no x-cache header: whether the kit answered from its cache is the kit's to say", async () => {
     const res = await app.inject({
       method: "GET",
       url: "/orders/aggregations/cachedDefault",
     });
-    // Hit/miss observability is the kit plugin's `log.onHit/onMiss`
-    // callback territory — arc doesn't reinvent the header.
     expect(res.headers["x-cache"]).toBeUndefined();
+  });
+});
+
+describe("aggregation cache against a real repository", () => {
+  let app: FastifyInstance | undefined;
+  beforeAll(async () => {
+    await setupTestDatabase();
+  });
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+  });
+  afterAll(async () => {
+    await teardownTestDatabase();
+  });
+
+  async function boot(modelName: string, withKitCache: boolean) {
+    const Model = createMockModel(modelName);
+    await Model.deleteMany({});
+    await Model.create([{ name: "a" }, { name: "b" }]);
+    const repo = new Repository(
+      Model,
+      withKitCache ? [cachePlugin({ adapter: createMemoryCache() })] : [],
+    );
+    const resource = defineResource({
+      name: "item",
+      prefix: "/items",
+      adapter: createMongooseAdapter(Model, repo as never),
+      tenantField: false,
+      permissions: {
+        list: allowPublic(),
+        get: allowPublic(),
+        create: allowPublic(),
+        update: allowPublic(),
+        delete: allowPublic(),
+      },
+      aggregations: {
+        total: defineAggregation({
+          measures: { count: "count" },
+          permissions: allowPublic(),
+          cache: { staleTime: 60 },
+        }),
+      },
+    });
+    app = await createApp({
+      preset: "testing",
+      auth: false,
+      logger: false,
+      arcPlugins: { queryCache: true },
+      plugins: async (f) => {
+        await f.register(resource.toPlugin());
+      },
+    });
+    await app.ready();
+    const running = app;
+    const driver = vi.spyOn(Model, "aggregate");
+    const stored = vi.spyOn(running.queryCache, "set");
+    const total = async () => {
+      const res = await running.inject({ url: "/items/aggregations/total" });
+      expect(res.statusCode).toBe(200);
+      return { count: res.json().rows[0].count, status: res.headers["x-cache"] };
+    };
+    const create = async () => {
+      const res = await running.inject({ method: "POST", url: "/items", payload: { name: "c" } });
+      expect(res.statusCode).toBe(201);
+    };
+    return { total, create, driver, stored };
+  }
+
+  it("without the kit's plugin: one scan for two calls, and a new one after a write", async () => {
+    const { total, create, driver } = await boot("AggQueryCacheOwner", false);
+    expect(await total()).toEqual({ count: 2, status: "MISS" });
+    expect(await total()).toEqual({ count: 2, status: "HIT" });
+    expect(driver).toHaveBeenCalledTimes(1);
+    await create();
+    await vi.waitFor(async () => expect((await total()).count).toBe(3));
+    expect(driver).toHaveBeenCalledTimes(2);
+  });
+
+  it("with the kit's plugin: the kit caches and arc stores nothing", async () => {
+    const { total, driver, stored } = await boot("AggKitCacheOwner", true);
+    expect(await total()).toEqual({ count: 2, status: undefined });
+    expect(await total()).toEqual({ count: 2, status: undefined });
+    expect(driver).toHaveBeenCalledTimes(1);
+    expect(stored).not.toHaveBeenCalled();
   });
 });

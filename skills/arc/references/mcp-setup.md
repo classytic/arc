@@ -41,7 +41,7 @@ Names read resource first, so one resource's tools sort together (`database_list
 - Route/action tools: `mcp: false` hides, `mcp: { name, title, description, annotations }` customizes. `defineResource({ mcp: false })` removes the whole resource.
 - `tools/list` is per caller: a tool whose gate definitely refuses this caller (the `callable` verdict in `arc://schemas/{name}`) is left out. A gate that reads the record or body is `conditional` and stays listed; every call still runs its gate.
 - An action handler's `req.scope` is the `RequestScope` union on MCP as on HTTP, so `getOrgId(req.scope)` and the other accessors answer the same on both.
-- `create_*` / `update_*` take the body REST takes: the adapter's schema (list item types, nested objects) with `fieldRules` layered on it. A field with no rule is still offered; hide one with `overrides: { <resource>: { hideFields } }`. Without an adapter schema the typed `fieldRules` are the body (`type: 'array'` takes `items`)
+- `create_*` / `update_*` take the body REST takes: the resource's own `customSchemas.<op>.body` whole when it declares one, else the adapter's schema (list item types, nested objects) with `fieldRules` layered on it. A field with no rule is still offered; hide one with `overrides: { <resource>: { hideFields } }`. Without an adapter schema the typed `fieldRules` are the body (`type: 'array'` takes `items`)
 - Input schemas keep `integer`, `minimum`/`maximum` (`min`/`max` in `fieldRules`), `pattern` and `default` (applied to actions, routes and create bodies, never to update or filters). A field with no `description` gets none. An invalid `pattern` refuses the build (`mcp-invalid-pattern`).
 
 ## McpPluginOptions

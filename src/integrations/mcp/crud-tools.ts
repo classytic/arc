@@ -11,6 +11,7 @@
  * `invokeController` eliminates that drift.
  */
 
+import type { InputRules } from "../../core/inputRules.js";
 import type { FieldPermissionMap } from "../../permissions/fields.js";
 import type { ResourcePermissions } from "../../types/index.js";
 import { pluralize } from "../../utils/pluralize.js";
@@ -102,6 +103,8 @@ export function createCrudHandler(
     /** The resource's HTTP rate limit, per caller. */
     allow?: ToolAdmission;
     toolName?: string;
+    /** The rules the operation's route runs beyond JSON Schema. */
+    inputRules?: InputRules | undefined;
   },
 ): ToolDefinition["handler"] {
   const permission = permissions?.[op as keyof ResourcePermissions];
@@ -136,6 +139,7 @@ export function createCrudHandler(
       schemaOptions: extras?.schemaOptions,
       idField: extras?.idField,
       idempotencyKey,
+      inputRules: extras?.inputRules,
     });
   };
 }

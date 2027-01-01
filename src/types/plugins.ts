@@ -58,6 +58,8 @@ export interface CrudRouterOptions {
   tag?: string;
   /** JSON schemas for CRUD operations */
   schemas?: Partial<CrudSchemas>;
+  /** The slots as the resource declared them (zod), for the rules `schemas` cannot carry. */
+  declaredSchemas?: Partial<CrudSchemas>;
   /** Middlewares for each CRUD operation */
   middlewares?: MiddlewareConfig;
   /** Custom routes (from presets or user-defined) */

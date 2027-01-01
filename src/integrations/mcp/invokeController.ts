@@ -28,6 +28,7 @@
  * internal subpath.
  */
 
+import { applyInputRules, type InputParts, type InputRules } from "../../core/inputRules.js";
 import type { FieldPermissionMap } from "../../permissions/fields.js";
 import type { PermissionCheck } from "../../permissions/types.js";
 import type { RequestScope } from "../../scope/types.js";
@@ -35,6 +36,7 @@ import type { ServerAccessor } from "../../types/handlers.js";
 import type { ArcInternalMetadata, IControllerResponse } from "../../types/index.js";
 import {
   buildRequestContext as buildRequestContextInternal,
+  expandOperatorKeys,
   type McpContextExtras,
   type McpOperation,
 } from "./buildRequestContext.js";
@@ -127,6 +129,8 @@ export interface InvokeControllerOptions {
    * A concurrent call with the same key gets a 409 `arc.idempotency_conflict`.
    */
   readonly idempotencyKey?: string;
+  /** The slot rules of the operation's HTTP route (`inputRulesOf`), run after the permission. */
+  readonly inputRules?: InputRules | undefined;
 }
 
 /**
@@ -155,6 +159,15 @@ function buildContextExtras(options: InvokeControllerOptions): McpContextExtras 
       log: wiring.log as ServerAccessor["log"],
     },
   };
+}
+
+/** The request parts a CRUD tool's flat input stands for. */
+function crudParts(op: McpOperation, input: Record<string, unknown>): InputParts {
+  if (op === "list") return { querystring: expandOperatorKeys(input) };
+  if (op === "create") return { body: { ...input } };
+  const { id: _id, ...rest } = input;
+  if (op === "get") return { querystring: expandOperatorKeys(rest) };
+  return op === "update" ? { body: rest } : {};
 }
 
 /**
@@ -233,13 +246,16 @@ export async function invokeController(
       });
     }
 
+    const parts = options.inputRules
+      ? await applyInputRules(options.inputRules, crudParts(op, input))
+      : undefined;
     const reqCtx = buildRequestContextInternal(
       input,
       session,
       op,
       permResult?.policy,
       permResult?.scope as RequestScope | undefined,
-      buildContextExtras(options),
+      { ...buildContextExtras(options), parts },
     );
     if (
       options.allow &&

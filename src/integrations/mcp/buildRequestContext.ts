@@ -6,6 +6,7 @@
  * as REST requests (AccessControl, BodySanitizer, QueryResolver, HookSystem).
  */
 
+import type { InputParts } from "../../core/inputRules.js";
 import { prepareTenantContext } from "../../permissions/tenantPreparation.js";
 import { buildRequestScopeProjection } from "../../scope/projection.js";
 import type { RequestScope } from "../../scope/types.js";
@@ -47,6 +48,8 @@ export interface McpContextExtras {
   };
   /** Server accessor — `ctx.server.events/audit/log`, mirroring HTTP. */
   server?: ServerAccessor;
+  /** The parts as the route's own schema read them; each replaces what `operation` would derive. */
+  parts?: InputParts | undefined;
 }
 
 // ============================================================================
@@ -108,7 +111,14 @@ export function buildRequestContext(
     ...(extras?.server ? { server: extras.server } : {}),
   };
 
-  const prepared = (ctx: IRequestContext): IRequestContext => {
+  const prepared = (derived: IRequestContext): IRequestContext => {
+    const { params, querystring, body } = extras?.parts ?? {};
+    const ctx: IRequestContext = {
+      ...derived,
+      ...(params === undefined ? {} : { params: params as IRequestContext["params"] }),
+      ...(querystring === undefined ? {} : { query: querystring as IRequestContext["query"] }),
+      ...(body === undefined ? {} : { body }),
+    };
     prepareTenantContext(ctx, extras?.tenantMiddlewares);
     return ctx;
   };
@@ -232,7 +242,7 @@ const OPERATOR_SUFFIXES = new Set([
   "geoWithin",
 ]);
 
-function expandOperatorKeys(input: Record<string, unknown>): Record<string, unknown> {
+export function expandOperatorKeys(input: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(input)) {
     const lastUnderscore = key.lastIndexOf("_");

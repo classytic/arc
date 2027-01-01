@@ -480,7 +480,8 @@ const webhookPlugin: FastifyPluginAsync<WebhookPluginOptions> = async (
             subscriptionId: sub.id,
             event: { type: event.type, payload: event.payload, meta: event.meta },
           } satisfies WebhookDeliveryPayload,
-          { id: deliveryId },
+          // One endpoint's deliveries stay in order when the relay runs several at a time.
+          { id: deliveryId, partitionKey: sub.id },
         );
         await durableStore.save(delivery, { dedupeKey: deliveryId });
       }

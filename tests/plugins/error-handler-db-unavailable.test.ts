@@ -9,6 +9,7 @@
  * (`service_unavailable` + `retryAfter`) keeps its code and gets the header the same way.
  */
 
+import { createRequire } from "node:module";
 import Fastify, { type FastifyInstance } from "fastify";
 import mongoose from "mongoose";
 import { afterEach, describe, expect, it } from "vitest";
@@ -18,7 +19,16 @@ import {
   errorHandlerPlugin,
 } from "../../src/plugins/index.js";
 
-const { MongoNetworkError, MongoServerError, MongoServerSelectionError } = mongoose.mongo;
+const {
+  MongoNetworkError,
+  MongoOperationTimeoutError,
+  MongoServerError,
+  MongoServerSelectionError,
+} = mongoose.mongo;
+// The driver exports this class as a type only, so the real one comes from its own file.
+const { WaitQueueTimeoutError } = createRequire(import.meta.url)("mongodb/lib/cmap/errors.js") as {
+  WaitQueueTimeoutError: new (message: string, address: string) => Error;
+};
 
 let app: FastifyInstance;
 const logs: Array<{ level: number; msg?: string }> = [];
@@ -53,6 +63,9 @@ const notPrimary = () =>
     codeName: "NotWritablePrimary",
   });
 
+const poolExhausted = () =>
+  new WaitQueueTimeoutError("Timed out while checking out a connection", "10.0.0.3:27017");
+
 afterEach(async () => {
   await app?.close();
 });
@@ -65,6 +78,15 @@ describe("a raw driver availability error", () => {
     ],
     ["NotWritablePrimary", notPrimary],
     ["network drop", () => new MongoNetworkError("connection 4 to 10.0.0.3:27017 closed")],
+    ["connection pool wait limit", poolExhausted],
+    [
+      "connection pool wait limit under `timeoutMS`",
+      () => new MongoOperationTimeoutError("Timed out during checkout", { cause: poolExhausted() }),
+    ],
+    [
+      "connection pool wait limit wrapped on `cause`",
+      () => new Error("query failed", { cause: poolExhausted() }),
+    ],
     ["wrapped by an ORM on `cause`", () => new Error("query failed", { cause: notPrimary() })],
   ])("%s → 503 arc.service_unavailable + Retry-After, logged at warn", async (_label, make) => {
     await appThrowing(make);
@@ -112,6 +134,12 @@ describe("defaultIsDatabaseUnavailableError", () => {
     ).toBe(false);
     // A non-Mongo error that happens to carry a small numeric code is not a Mongo state change.
     expect(defaultIsDatabaseUnavailableError(Object.assign(new Error("x"), { code: 7 }))).toBe(
+      false,
+    );
+  });
+
+  it("does not match a `timeoutMS` expiry whose command may have been sent", () => {
+    expect(defaultIsDatabaseUnavailableError(new MongoOperationTimeoutError("Timed out"))).toBe(
       false,
     );
   });

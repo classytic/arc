@@ -106,16 +106,27 @@ describe("resolveCorsOptions — pure CORS policy", () => {
     expect(options.allowedHeaders).toBeUndefined();
   });
 
-  it("always exposes arc auth response headers — creating exposedHeaders when absent", () => {
+  it("always exposes arc's response headers — creating exposedHeaders when absent", () => {
     const { options } = resolveCorsOptions({ cors: {} });
-    expect(options.exposedHeaders).toEqual(["set-auth-token", "x-request-id"]);
+    expect(options.exposedHeaders).toEqual([
+      "set-auth-token",
+      "x-request-id",
+      "x-facets-truncated",
+      "x-facets-capped",
+    ]);
   });
 
   it("normalizes string-form exposedHeaders and merges without dupes", () => {
     const { options } = resolveCorsOptions({
       cors: { exposedHeaders: "x-total-count, Set-Auth-Token" },
     });
-    expect(options.exposedHeaders).toEqual(["x-total-count", "Set-Auth-Token", "x-request-id"]);
+    expect(options.exposedHeaders).toEqual([
+      "x-total-count",
+      "Set-Auth-Token",
+      "x-request-id",
+      "x-facets-truncated",
+      "x-facets-capped",
+    ]);
   });
 
   it("defaults preflight maxAge to 24h; respects an explicit 0", () => {
